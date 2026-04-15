@@ -18,14 +18,9 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
   end
 
   defp collect_from_repo(repo_pid, pool_size) do
-    case Supervisor.which_children(repo_pid) do
-      children when is_list(children) ->
-        pool_info = find_pool_child(children)
-        collect_from_pool(pool_info, pool_size)
-
-      _ ->
-        report_pool_metrics_idle(pool_size)
-    end
+    children = Supervisor.which_children(repo_pid)
+    pool_info = find_pool_child(children)
+    collect_from_pool(pool_info, pool_size)
   end
 
   defp find_pool_child(children) do

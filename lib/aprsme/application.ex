@@ -189,11 +189,12 @@ defmodule Aprsme.Application do
 
     Logger.info("Starting ETS-based caching and rate limiting")
 
-    # Create ETS tables for caching
-    :ets.new(:query_cache, [:set, :protected, :named_table, read_concurrency: true])
-    :ets.new(:device_cache, [:set, :protected, :named_table, read_concurrency: true])
-    :ets.new(:symbol_cache, [:set, :protected, :named_table, read_concurrency: true])
-    :ets.new(:aprsme, [:set, :protected, :named_table, read_concurrency: true])
+    # Create ETS tables for caching — use :public so the Cache GenServer (a separate process)
+    # can write to these tables; write_concurrency improves throughput under concurrent writes.
+    :ets.new(:query_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    :ets.new(:device_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    :ets.new(:symbol_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    :ets.new(:aprsme, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
     :ets.insert(:aprsme, {:message_number, 0})
 
     [

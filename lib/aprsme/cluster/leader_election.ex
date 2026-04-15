@@ -209,11 +209,7 @@ defmodule Aprsme.Cluster.LeaderElection do
             :global.register_name(@election_key, self(), &resolve_conflict/3)
 
           pid ->
-            if pid == self() do
-              :yes
-            else
-              :no
-            end
+            check_own_registration(pid)
         end
       end)
 
@@ -230,6 +226,10 @@ defmodule Aprsme.Cluster.LeaderElection do
         :persistent_term.put({__MODULE__, :is_leader}, false)
         {:noreply, %{state | is_leader: false, leader_node: leader_node}}
     end
+  end
+
+  defp check_own_registration(pid) do
+    if pid == self(), do: :yes, else: :no
   end
 
   # Conflict resolution - prefer the process on the lexicographically lower node

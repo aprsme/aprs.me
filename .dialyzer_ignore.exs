@@ -4,19 +4,37 @@
   ~r/lib\/aprsme_web\/live\/info_live\/show\.html\.heex/,
   ~r/lib\/aprsme_web\/live\/weather_live\/callsign_view\.html\.heex/,
 
-  # Ignore guard_test warnings from packet_consumer.ex (already resolved)
-  {"lib/aprsme/packet_consumer.ex", :guard_test},
-
-  # Overloaded function spec - dialyzer doesn't handle multiple function heads with different types well
-  # The filter_packets_by_bounds function has two clauses for map and list inputs
-  ~r/lib\/aprsme_web\/live\/map_live\/index\.ex.*The pattern.*can never match/,
+  # False positive: The nil pattern is handled in the case statement above, dialyzer doesn't track this correctly
+  {"lib/aprsme/packets.ex"},
 
   # False positive: Aprs.parse/1 does return {:ok, _} but dialyzer can't see the vendored library types
   {"lib/aprsme/is/is.ex"},
 
-  # False positive: The nil pattern is handled in the case statement above, dialyzer doesn't track this correctly
-  {"lib/aprsme/packets.ex"},
-
   # False positive: PacketUtils.get_weather_field can return various types including nil
-  {"lib/aprsme_web/live/weather_live/callsign_view.ex"}
+  {"lib/aprsme_web/live/weather_live/callsign_view.ex"},
+
+  # False positive: Ecto.Multi uses opaque internal types — call_without_opaque on Ecto.Multi.update/3
+  # is a known dialyzer limitation with Ecto.Multi's opaque MapSet-backed names field
+  {"lib/aprsme/accounts.ex", :call_without_opaque},
+
+  # False positive: Gettext uses Expo.PluralForms opaque types internally; Gettext.Plural.plural/2
+  # is called with a tuple that satisfies the runtime contract but violates the opaque type spec
+  {"lib/aprsme_web/gettext.ex", :call_without_opaque},
+
+  # False positive: MapSet.t() is opaque; the @spec is correct at the semantic level but dialyzer
+  # sees through the opaque wrapper to the underlying map representation
+  {"lib/aprsme/packets/prepared_queries.ex", :contract_with_opaque},
+
+  # False positive: to_float/1 has a %Decimal{} clause for completeness but dialyzer infers
+  # nil | number() from the call sites in mobile_channel — the clause is defensive dead code
+  {"lib/aprsme_web/channels/mobile_channel.ex"},
+
+  # False positive: symbol_table_id is typed as binary() by dialyzer at this call site; the nil
+  # guard in the && expression can't match binary(), but the function can receive nil in practice
+  {"lib/aprsme_web/live/info_live/show.ex", :guard_fail},
+
+  # Mix.Task PLT limitations: Mix.Task behaviour types and Mix.shell/0 are not available
+  # in the dialyzer PLT; also the aprs library's return type is inferred incorrectly from
+  # the compiled beam without full type specs
+  {"lib/mix/tasks/aprs.parse_file.ex"}
 ]

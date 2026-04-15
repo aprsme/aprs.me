@@ -4,6 +4,8 @@ defmodule Aprsme.Accounts.User do
 
   import Ecto.Changeset
 
+  @type t :: %__MODULE__{}
+
   schema "users" do
     field(:email, :string)
     field(:callsign, :string)

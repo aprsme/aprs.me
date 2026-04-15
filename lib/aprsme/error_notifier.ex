@@ -51,7 +51,7 @@ defmodule Aprsme.ErrorNotifier do
     first_line = get_first_stack_line(occurrence)
     file = if first_line, do: first_line.file, else: "unknown_file"
     line = if first_line, do: first_line.line, else: "?"
-    error_name = String.slice(occurrence.reason, 0, 80) || "Unknown error"
+    error_name = String.slice(occurrence.reason, 0, 80)
 
     subject = "[APRS.me] Error: #{error_name} - #{file} - #{line}"
 
