@@ -57,6 +57,9 @@ defmodule Aprsme.Cluster.ConnectionManager do
   end
 
   @impl true
+  def handle_info(_msg, state), do: {:noreply, state}
+
+  @impl true
   def terminate(_reason, _state) do
     Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "cluster:leadership")
     :ok

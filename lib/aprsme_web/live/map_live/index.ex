@@ -1878,6 +1878,10 @@ defmodule AprsmeWeb.MapLive.Index do
     # Unsubscribe from StreamingPacketsPubSub
     Aprsme.StreamingPacketsPubSub.unsubscribe(self())
 
+    # Unsubscribe from Endpoint/PubSub topics subscribed in mount
+    Endpoint.unsubscribe("aprs_messages")
+    Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+
     if socket.assigns.buffer_timer, do: Process.cancel_timer(socket.assigns.buffer_timer)
     # Clean up any pending bounds update timer
     if socket.assigns[:bounds_update_timer] do
