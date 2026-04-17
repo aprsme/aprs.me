@@ -277,8 +277,9 @@ defmodule Aprsme.PacketConsumer do
     insert_opts = [
       # Don't return IDs for better performance
       returning: false,
-      # Skip conflicts to avoid blocking
+      # Skip conflicts on the composite PK; any other error surfaces to the rescue below
       on_conflict: :nothing,
+      conflict_target: [:id, :received_at],
       # Increased timeout for large batches
       timeout: 60_000
     ]
@@ -314,7 +315,7 @@ defmodule Aprsme.PacketConsumer do
       try do
         changeset = Aprsme.Packet.changeset(%Aprsme.Packet{}, packet_attrs)
 
-        case Repo.insert(changeset, on_conflict: :nothing) do
+        case Repo.insert(changeset, on_conflict: :nothing, conflict_target: [:id, :received_at]) do
           {:ok, _record} ->
             {count + 1, [packet_attrs | inserted]}
 
@@ -425,12 +426,23 @@ defmodule Aprsme.PacketConsumer do
     |> truncate_datetimes_to_second()
     # Create PostGIS geometry for location field BEFORE filtering
     |> create_location_geometry()
+    |> set_has_weather()
     # Remove all non-schema fields - do this LAST to ensure all processing is done
     |> remove_non_schema_fields()
   rescue
     error ->
       Logger.error("Failed to prepare packet for batch insert: #{inspect(error)}")
       nil
+  end
+
+  # Compute has_weather from any populated weather field (replaces DB trigger)
+  defp set_has_weather(attrs) do
+    has_weather? =
+      Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
+        not is_nil(Map.get(attrs, field))
+      end)
+
+    Map.put(attrs, :has_weather, has_weather?)
   end
 
   # Create PostGIS geometry from lat/lon coordinates
