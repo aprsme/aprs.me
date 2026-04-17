@@ -60,6 +60,57 @@ defmodule AprsmeWeb.PageController do
     end
   end
 
+  @sitemap_paths ~w(/ /about /api /status /packets)
+
+  def sitemap(conn, _params) do
+    base_url = AprsmeWeb.Endpoint.url()
+
+    urls =
+      Enum.map(@sitemap_paths, fn path ->
+        "  <url><loc>#{base_url}#{path}</loc></url>"
+      end)
+
+    xml = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+    #{Enum.join(urls, "\n")}
+    </urlset>
+    """
+
+    conn
+    |> put_resp_content_type("application/xml")
+    |> send_resp(200, xml)
+  end
+
+  def api_catalog(conn, _params) do
+    base_url = AprsmeWeb.Endpoint.url()
+    ws_url = String.replace(base_url, ~r/^http/, "ws")
+
+    body = %{
+      linkset: [
+        %{
+          anchor: "#{base_url}/api/v1",
+          "service-doc": [%{href: "#{base_url}/api", type: "text/html"}],
+          status: [%{href: "#{base_url}/status.json", type: "application/json"}]
+        },
+        %{
+          anchor: "#{ws_url}/mobile/websocket",
+          "service-doc": [
+            %{
+              href: "https://github.com/gmcintire/aprs.me/blob/main/docs/mobile-api.md",
+              type: "text/markdown"
+            }
+          ],
+          status: [%{href: "#{base_url}/status.json", type: "application/json"}]
+        }
+      ]
+    }
+
+    conn
+    |> put_resp_content_type("application/linkset+json")
+    |> send_resp(200, Jason.encode!(body))
+  end
+
   def ready(conn, _params) do
     # Simple readiness check without database dependency
     # This is faster for startup health checks

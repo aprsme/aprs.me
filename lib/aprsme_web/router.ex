@@ -29,6 +29,7 @@ defmodule AprsmeWeb.Router do
     plug AprsmeWeb.Plugs.SetLocale
     plug IPGeolocation
     plug RateLimiter, scale: 60_000, limit: 200
+    plug AprsmeWeb.Plugs.AgentDiscoveryLinks
   end
 
   pipeline :public_api do
@@ -69,6 +70,12 @@ defmodule AprsmeWeb.Router do
     pipe_through :accepts_json
     get "/ready", PageController, :ready
     get "/status.json", PageController, :status_json
+  end
+
+  # Agent/crawler discovery endpoints
+  scope "/", AprsmeWeb do
+    get "/sitemap.xml", PageController, :sitemap
+    get "/.well-known/api-catalog", PageController, :api_catalog
   end
 
   ## Authentication routes
