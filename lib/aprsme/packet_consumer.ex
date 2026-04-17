@@ -355,23 +355,41 @@ defmodule Aprsme.PacketConsumer do
         true -> packet_attrs[:sender]
       end
 
-    packet = %{
-      sender: identifier,
-      latitude: packet_attrs[:lat],
-      longitude: packet_attrs[:lon],
-      received_at: packet_attrs[:received_at],
-      data_type: packet_attrs[:data_type],
-      altitude: packet_attrs[:altitude],
-      speed: packet_attrs[:speed],
-      course: packet_attrs[:course],
-      comment: packet_attrs[:comment]
-    }
+    # Build a rich packet payload that replaces the JSON produced by the old
+    # packets_notify_insert trigger. Includes latitude/longitude aliases so
+    # downstream consumers that expect either :lat/:lon or :latitude/:longitude work.
+    packet =
+      packet_attrs
+      |> Map.drop([:location, :inserted_at, :updated_at])
+      |> Map.merge(%{
+        sender: identifier,
+        latitude: packet_attrs[:lat],
+        longitude: packet_attrs[:lon]
+      })
 
     if cluster_enabled do
       PacketDistributor.distribute_packet(packet)
     else
       Aprsme.StreamingPacketsPubSub.broadcast_packet(packet)
       Aprsme.SpatialPubSub.broadcast_packet(packet)
+    end
+
+    broadcast_legacy_topics(packet, packet_attrs)
+  end
+
+  # Replaces the `aprs_packets` pg_notify path (removed as a DB trigger).
+  defp broadcast_legacy_topics(packet, packet_attrs) do
+    Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, packet})
+
+    callsign = packet_attrs[:sender] || packet_attrs[:base_callsign]
+
+    if is_binary(callsign) and callsign != "" do
+      normalized = callsign |> String.trim() |> String.upcase()
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:#{normalized}", {:postgres_packet, packet})
+
+      if packet_attrs[:has_weather] do
+        Phoenix.PubSub.broadcast(Aprsme.PubSub, "weather:#{normalized}", {:weather_packet, packet})
+      end
     end
   end
 
@@ -418,7 +436,8 @@ defmodule Aprsme.PacketConsumer do
     |> sanitize_packet_strings()
     |> Map.put(:inserted_at, current_time)
     |> Map.put(:updated_at, current_time)
-    |> Map.delete(:id)
+    # Generate id in Elixir so post-insert broadcasts can reference it
+    |> Map.put(:id, Ecto.UUID.generate())
     |> Map.delete("id")
     # Remove embedded field for batch insert
     |> Map.delete(:data_extended)
