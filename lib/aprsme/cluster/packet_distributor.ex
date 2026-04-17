@@ -38,6 +38,12 @@ defmodule Aprsme.Cluster.PacketDistributor do
   end
 
   @impl true
+  def handle_info({:distributed_packet, _packet} = msg, state) do
+    handle_distributed_packet(msg)
+    {:noreply, state}
+  end
+
+  @impl true
   def init(_opts) do
     Phoenix.PubSub.subscribe(Aprsme.PubSub, @pubsub_topic)
     {:ok, %{}}
