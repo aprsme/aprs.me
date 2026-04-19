@@ -577,9 +577,6 @@ defmodule Aprsme.Is do
             Logger.debug("Parsed message: #{inspect(parsed_message)}")
         end
 
-        # Broadcast to live clients
-        AprsmeWeb.Endpoint.broadcast("aprs_messages", "packet", parsed_message)
-
       {:error, :invalid_packet} ->
         Logger.debug("PARSE ERROR: invalid packet")
 

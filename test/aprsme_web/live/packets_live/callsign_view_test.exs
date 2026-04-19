@@ -34,7 +34,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
         }
       }
 
-      AprsmeWeb.Endpoint.broadcast!("aprs_messages", "packet", raw_payload)
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:DB0WUN-13", {:postgres_packet, raw_payload})
 
       # Should render without crashing
       html = render(view)

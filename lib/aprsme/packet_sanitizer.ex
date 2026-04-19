@@ -47,10 +47,7 @@ defmodule Aprsme.PacketSanitizer do
   """
   @spec sanitize_packet(map()) :: map()
   def sanitize_packet(packet) when is_map(packet) do
-    Enum.reduce(packet, %{}, fn {key, value}, acc ->
-      sanitized_value = sanitize_field(key, value)
-      Map.put(acc, key, sanitized_value)
-    end)
+    Map.new(packet, fn {key, value} -> {key, sanitize_field(key, value)} end)
   end
 
   defp sanitize_field(:data, value) when is_map(value) do
@@ -71,17 +68,17 @@ defmodule Aprsme.PacketSanitizer do
   defp sanitize_field(_key, value), do: value
 
   defp sanitize_data_map(data) when is_map(data) do
-    Enum.reduce(data, %{}, fn {key, value}, acc ->
-      sanitized =
-        case {is_binary(value), Map.get(@data_string_max_lengths, key)} do
-          {true, nil} -> strip_null_bytes(value)
-          {true, max_length} -> value |> strip_null_bytes() |> truncate_string(max_length)
-          _ -> value
-        end
-
-      Map.put(acc, key, sanitized)
-    end)
+    Map.new(data, fn {key, value} -> {key, sanitize_data_value(key, value)} end)
   end
+
+  defp sanitize_data_value(key, value) when is_binary(value) do
+    case Map.get(@data_string_max_lengths, key) do
+      nil -> strip_null_bytes(value)
+      max_length -> value |> strip_null_bytes() |> truncate_string(max_length)
+    end
+  end
+
+  defp sanitize_data_value(_key, value), do: value
 
   # PostgreSQL JSONB does not support \u0000 (null bytes)
   defp strip_null_bytes(string) when is_binary(string) do

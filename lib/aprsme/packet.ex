@@ -147,9 +147,22 @@ defmodule Aprsme.Packet do
     changeset
     |> maybe_create_geometry_from_lat_lon()
     |> maybe_set_has_position()
+    |> maybe_set_has_weather()
     |> normalize_symbols()
     |> normalize_course()
     |> normalize_wind_direction()
+  end
+
+  # Mirrors PacketConsumer.set_has_weather/1 so direct changeset inserts
+  # (tests, backfills, anything bypassing the GenStage pipeline) still get
+  # has_weather populated — previously a DB trigger did this.
+  defp maybe_set_has_weather(changeset) do
+    has_weather? =
+      Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
+        not is_nil(get_field(changeset, field))
+      end)
+
+    put_change(changeset, :has_weather, has_weather?)
   end
 
   defp normalize_symbols(changeset) do

@@ -13,7 +13,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   alias Aprsme.Packets
   alias Aprsme.Packets.Clustering
-  alias AprsmeWeb.Endpoint
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
@@ -156,7 +155,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp do_setup_additional_subscriptions(socket, true) do
-    Endpoint.subscribe("aprs_messages")
     Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
     socket
   end
@@ -972,9 +970,6 @@ defmodule AprsmeWeb.MapLive.Index do
       {:noreply, socket}
     end
   end
-
-  def handle_info(%Broadcast{topic: "aprs_messages", event: "packet", payload: packet}, socket),
-    do: handle_info({:postgres_packet, packet}, socket)
 
   def handle_info({:show_error, message}, socket) do
     socket = put_flash(socket, :error, message)
@@ -1878,8 +1873,7 @@ defmodule AprsmeWeb.MapLive.Index do
     # Unsubscribe from StreamingPacketsPubSub
     Aprsme.StreamingPacketsPubSub.unsubscribe(self())
 
-    # Unsubscribe from Endpoint/PubSub topics subscribed in mount
-    Endpoint.unsubscribe("aprs_messages")
+    # Unsubscribe from PubSub topic subscribed in mount
     Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
 
     if socket.assigns.buffer_timer, do: Process.cancel_timer(socket.assigns.buffer_timer)

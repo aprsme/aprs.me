@@ -9,7 +9,6 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   alias Aprsme.EncodingUtils
   alias Aprsme.Packet
   alias Aprsme.Repo
-  alias AprsmeWeb.Endpoint
   alias AprsmeWeb.Live.SharedPacketHandler
 
   @impl true
@@ -18,9 +17,9 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     normalized_callsign = Callsign.normalize(callsign)
 
     if Callsign.valid?(normalized_callsign) do
-      # Subscribe to live packet updates if connected
+      # Subscribe to live packet updates for this callsign only
       if connected?(socket) do
-        Endpoint.subscribe("aprs_messages")
+        Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{normalized_callsign}")
       end
 
       # Get stored packets for this callsign (up to 100)
@@ -56,9 +55,9 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   end
 
   @impl true
-  def handle_info(%{event: "packet", payload: payload}, socket) do
+  def handle_info({:postgres_packet, payload}, socket) do
     SharedPacketHandler.handle_packet_update(payload, socket,
-      filter_fn: SharedPacketHandler.callsign_filter(socket.assigns.callsign),
+      filter_fn: fn _packet, _socket -> true end,
       process_fn: &process_matching_packet/2
     )
   end
