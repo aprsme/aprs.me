@@ -1648,14 +1648,33 @@ let MapAPRSMap = {
         self.heatLayer = undefined;
       }
 
-      // If we have less than 2 points, don't draw a line
-      if (data.points.length < 2) {
-        console.debug(`Not enough points for trail line: ${data.points.length}`);
+      // Filter out any invalid coordinates before building the polyline —
+      // NaN / Infinity / out-of-range values make Leaflet render junk.
+      const validPoints = data.points.filter((point) =>
+        isValidCoordinate(point.lat, point.lng),
+      );
+
+      // If we have less than 2 valid points, don't draw a line
+      if (validPoints.length < 2) {
+        console.debug(
+          `Not enough valid points for trail line: ${validPoints.length} of ${data.points.length}`,
+        );
         return;
       }
 
-      // Extract coordinates for polyline
-      const latlngs = data.points.map(point => [point.lat, point.lng] as [number, number]);
+      // Unwrap longitudes so a trail that crosses the antimeridian draws as a
+      // short hop instead of a polyline that spans the whole world.
+      const latlngs: [number, number][] = [
+        [validPoints[0].lat, validPoints[0].lng],
+      ];
+      let offset = 0;
+      for (let i = 1; i < validPoints.length; i++) {
+        const prevRawLng = validPoints[i - 1].lng;
+        const delta = validPoints[i].lng - prevRawLng;
+        if (delta > 180) offset -= 360;
+        else if (delta < -180) offset += 360;
+        latlngs.push([validPoints[i].lat, validPoints[i].lng + offset]);
+      }
 
       // Access Leaflet from window
       const L = (window as any).L;
@@ -1673,7 +1692,7 @@ let MapAPRSMap = {
       // Add to map
       self.trailLine.addTo(self.map);
 
-      console.debug(`Trail line added for ${data.callsign} with ${data.points.length} points`);
+      console.debug(`Trail line added for ${data.callsign} with ${validPoints.length} points`);
     });
 
     // Handle clearing trail line
@@ -2137,7 +2156,7 @@ let MapAPRSMap = {
       if (data.lat && data.lng) {
         const lat = parseFloat(data.lat.toString());
         const lng = parseFloat(data.lng.toString());
-        if (self.isValidCoordinate(lat, lng)) {
+        if (isValidCoordinate(lat, lng)) {
           const currentPos = existingMarker.getLatLng();
           const positionChanged =
             Math.abs(currentPos.lat - lat) > 0.0001 ||
@@ -2499,6 +2518,7 @@ let MapAPRSMap = {
 
     if (self.boundsTimer !== undefined) {
       clearTimeout(self.boundsTimer);
+      self.boundsTimer = undefined;
     }
     if (self.resizeHandler !== undefined) {
       window.removeEventListener("resize", self.resizeHandler);

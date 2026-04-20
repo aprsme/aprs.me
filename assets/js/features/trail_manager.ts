@@ -54,8 +54,11 @@ export class TrailManager {
   ];
   private proximityThreshold: number = 5.5; // kilometers
   private minMovementThreshold: number = 0.1; // km - minimum total distance to show a trail
-  private maxHopDistance: number = 10; // km - max distance between consecutive points before breaking
-  private minSegmentPoints: number = 3; // minimum points in a segment to draw it
+  // km - max distance between consecutive points before breaking the trail.
+  // Must tolerate legitimately fast movers (aircraft, balloons, high-altitude)
+  // reporting ~1/min — too-tight values leave gaps between real movements.
+  private maxHopDistance: number = 100;
+  private minSegmentPoints: number = 2; // minimum points in a segment to draw it
   private onTrailHover?: (lat: number, lng: number, path: string) => void;
   private onTrailHoverEnd?: () => void;
   private trailHoverDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -263,7 +266,13 @@ export class TrailManager {
   ): number {
     const R = 6371; // Earth's radius in km
     const dLat = ((lat2 - lat1) * Math.PI) / 180;
-    const dLng = ((lng2 - lng1) * Math.PI) / 180;
+    // Normalize longitude delta to [-180, 180] so antimeridian-crossing pairs
+    // (e.g. 179.9 → -179.9) compute the real short-way distance instead of a
+    // bogus near-global one that would spuriously split the trail.
+    let lngDiff = lng2 - lng1;
+    if (lngDiff > 180) lngDiff -= 360;
+    else if (lngDiff < -180) lngDiff += 360;
+    const dLng = (lngDiff * Math.PI) / 180;
     const a =
       Math.sin(dLat / 2) * Math.sin(dLat / 2) +
       Math.cos((lat1 * Math.PI) / 180) *
@@ -272,6 +281,27 @@ export class TrailManager {
         Math.sin(dLng / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     return R * c;
+  }
+
+  // Unwrap a longitude sequence so polylines drawn across the antimeridian
+  // render as a short hop rather than a line wrapping around the world.
+  // Each point's longitude is shifted by a cumulative multiple of 360 so the
+  // delta between consecutive points is always the short-way difference.
+  private unwrapLongitudes(
+    positions: [number, number][],
+  ): [number, number][] {
+    if (positions.length === 0) return [];
+    const unwrapped: [number, number][] = [[positions[0][0], positions[0][1]]];
+    let offset = 0;
+    for (let i = 1; i < positions.length; i++) {
+      const [lat, lng] = positions[i];
+      const prevRawLng = positions[i - 1][1];
+      const delta = lng - prevRawLng;
+      if (delta > 180) offset -= 360;
+      else if (delta < -180) offset += 360;
+      unwrapped.push([lat, lng + offset]);
+    }
+    return unwrapped;
   }
 
   // Get the average position of a trail
@@ -365,8 +395,12 @@ export class TrailManager {
     trailState: TrailState,
     immediate: boolean = false,
   ) {
-    // Remove old trail and dots
+    // Remove old trail and dots. Unbind listeners first so any queued mouse
+    // events on the outgoing polyline can't fire after we've dropped the
+    // state they close over.
     if (trailState.trail) {
+      trailState.trail.off("mousemove");
+      trailState.trail.off("mouseout");
       this.trailLayer.removeLayer(trailState.trail);
     }
     if (trailState.dots) {
@@ -412,21 +446,27 @@ export class TrailManager {
         return;
       }
 
-      // Break trail into segments at giant jumps (bad data / different igates)
+      // Unwrap longitudes so segments that cross the antimeridian are drawn as
+      // a short local line rather than a polyline stretched across the world.
+      const unwrappedPositions = this.unwrapLongitudes(validPositions);
+
+      // Break trail into segments at giant jumps (bad data / different igates).
+      // Hop distance uses the Haversine calculator which normalizes the lng
+      // delta, so antimeridian-crossing hops are measured correctly.
       const segments: [number, number][][] = [[]];
-      segments[0].push(validPositions[0]);
-      for (let i = 1; i < validPositions.length; i++) {
+      segments[0].push(unwrappedPositions[0]);
+      for (let i = 1; i < unwrappedPositions.length; i++) {
         const hopDist = this.calculateDistance(
-          validPositions[i - 1][0],
-          validPositions[i - 1][1],
-          validPositions[i][0],
-          validPositions[i][1],
+          unwrappedPositions[i - 1][0],
+          unwrappedPositions[i - 1][1],
+          unwrappedPositions[i][0],
+          unwrappedPositions[i][1],
         );
         if (hopDist > this.maxHopDistance) {
           // Start a new segment
-          segments.push([validPositions[i]]);
+          segments.push([unwrappedPositions[i]]);
         } else {
-          segments[segments.length - 1].push(validPositions[i]);
+          segments[segments.length - 1].push(unwrappedPositions[i]);
         }
       }
 
