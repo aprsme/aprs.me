@@ -304,12 +304,13 @@ export class TrailManager {
     return unwrapped;
   }
 
-  // Get the average position of a trail
+  // Get the average position of a trail. Returns null for empty arrays so
+  // callers can't accidentally treat null island (0, 0) as a real center.
   private getTrailCenter(positions: PositionHistory[]): {
     lat: number;
     lng: number;
-  } {
-    if (positions.length === 0) return { lat: 0, lng: 0 };
+  } | null {
+    if (positions.length === 0) return null;
 
     const sum = positions.reduce(
       (acc, pos) => ({
@@ -341,6 +342,8 @@ export class TrailManager {
         return;
 
       const otherCenter = this.getTrailCenter(trailState.positions);
+      if (!otherCenter) return;
+
       const distance = this.calculateDistance(
         center.lat,
         center.lng,
@@ -377,8 +380,8 @@ export class TrailManager {
     }
 
     // All 15 colors in use — pick one not used by nearby trails
-    if (positions.length > 0) {
-      const center = this.getTrailCenter(positions);
+    const center = this.getTrailCenter(positions);
+    if (center) {
       const nearbyColors = this.getNearbyTrailColors(baseCallsign, center);
       for (const color of this.colorPalette) {
         if (!nearbyColors.has(color)) {

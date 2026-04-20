@@ -1575,16 +1575,26 @@ let MapAPRSMap = {
           }
         }
 
-        // Convert heat points to format expected by Leaflet.heat
-        // Intensity is pre-normalized to 0-1 range by the server
-        const heatData = data.heat_points.map(
-          (point) =>
-            [point.lat, point.lng, point.intensity] as [
-              number,
-              number,
-              number,
-            ],
-        );
+        // Convert heat points to format expected by Leaflet.heat.
+        // Server pre-normalizes intensity to [0, 1] but validate defensively
+        // so malformed rows can't distort the whole heat layer.
+        const heatData = data.heat_points
+          .filter(
+            (point) =>
+              isValidCoordinate(point.lat, point.lng) &&
+              typeof point.intensity === "number" &&
+              isFinite(point.intensity) &&
+              point.intensity >= 0 &&
+              point.intensity <= 1,
+          )
+          .map(
+            (point) =>
+              [point.lat, point.lng, point.intensity] as [
+                number,
+                number,
+                number,
+              ],
+          );
 
         // Update heat layer data
         self.heatLayer.setLatLngs(heatData);
