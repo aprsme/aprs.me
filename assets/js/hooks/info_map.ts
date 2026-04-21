@@ -1,23 +1,12 @@
 // Simple map hook for displaying a single station on the info page
 
+import { isValidCoordinate } from "../map_helpers";
+
 declare const L: typeof import("leaflet");
 
 // ~1.1 m at the equator — enough to ignore float noise but still notice any
 // real position change from the server.
 const POSITION_EPSILON = 0.00001;
-
-function isValidLatLng(lat: number, lng: number): boolean {
-  return (
-    !isNaN(lat) &&
-    !isNaN(lng) &&
-    isFinite(lat) &&
-    isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
-  );
-}
 
 interface InfoMapContext {
   el: HTMLElement;
@@ -46,7 +35,7 @@ export const InfoMap = {
     const symbolHtml = this.el.dataset.symbolHtml || null;
     const callsign = this.el.dataset.callsign || "unknown";
 
-    if (!isValidLatLng(lat, lon)) {
+    if (!isValidCoordinate(lat, lon)) {
       console.warn(
         `InfoMap: Invalid coordinates lat=${lat}, lon=${lon} for ${callsign} during update`,
       );
@@ -117,7 +106,7 @@ function initializeMap(this: InfoMapContext) {
   const callsign = this.el.dataset.callsign || "unknown";
   const symbolHtml = this.el.dataset.symbolHtml || null;
 
-  if (!isValidLatLng(lat, lon)) {
+  if (!isValidCoordinate(lat, lon)) {
     console.warn(
       `InfoMap: Invalid coordinates lat=${lat}, lon=${lon} for ${callsign}`,
     );

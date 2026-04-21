@@ -65,6 +65,8 @@ import {
   safePushEvent,
   getLiveSocket,
   escapeHtml,
+  isValidCoordinate,
+  unwrapLongitudes,
 } from "./map_helpers";
 
 // APRS Map Hook - handles only basic map interaction
@@ -1674,17 +1676,9 @@ let MapAPRSMap = {
 
       // Unwrap longitudes so a trail that crosses the antimeridian draws as a
       // short hop instead of a polyline that spans the whole world.
-      const latlngs: [number, number][] = [
-        [validPoints[0].lat, validPoints[0].lng],
-      ];
-      let offset = 0;
-      for (let i = 1; i < validPoints.length; i++) {
-        const prevRawLng = validPoints[i - 1].lng;
-        const delta = validPoints[i].lng - prevRawLng;
-        if (delta > 180) offset -= 360;
-        else if (delta < -180) offset += 360;
-        latlngs.push([validPoints[i].lat, validPoints[i].lng + offset]);
-      }
+      const latlngs = unwrapLongitudes(
+        validPoints.map((p) => [p.lat, p.lng] as [number, number]),
+      );
 
       // Access Leaflet from window
       const L = (window as any).L;
@@ -2650,19 +2644,6 @@ function extractCoordinate(value: any): number {
   return NaN;
 }
 
-// Helper to validate coordinates
-function isValidCoordinate(lat: number, lng: number): boolean {
-  return (
-    !isNaN(lat) &&
-    !isNaN(lng) &&
-    isFinite(lat) &&
-    isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
-  );
-}
 
 // Helper to create divIcon with common defaults
 function createDivIcon(

@@ -149,3 +149,46 @@ export function isLiveViewConnected(): boolean {
 export function getLiveSocket(): LiveSocket | null {
   return typeof window !== 'undefined' ? window.liveSocket || null : null;
 }
+
+/**
+ * Validate that a lat/lng pair is a real, in-range, finite coordinate.
+ * Used everywhere we receive coordinates from the server or the DOM, so
+ * NaN / Infinity / out-of-range values never reach Leaflet.
+ */
+export function isValidCoordinate(lat: number, lng: number): boolean {
+  return (
+    typeof lat === "number" &&
+    typeof lng === "number" &&
+    !isNaN(lat) &&
+    !isNaN(lng) &&
+    isFinite(lat) &&
+    isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+}
+
+/**
+ * Unwrap a sequence of [lat, lng] points so a polyline that crosses the
+ * antimeridian renders as a short hop instead of a line looping around the
+ * world. Each point's lng is shifted by a cumulative multiple of 360 so the
+ * delta between consecutive points is always the short-way difference.
+ */
+export function unwrapLongitudes(
+  positions: [number, number][],
+): [number, number][] {
+  if (positions.length === 0) return [];
+  const unwrapped: [number, number][] = [[positions[0][0], positions[0][1]]];
+  let offset = 0;
+  for (let i = 1; i < positions.length; i++) {
+    const [lat, lng] = positions[i];
+    const prevRawLng = positions[i - 1][1];
+    const delta = lng - prevRawLng;
+    if (delta > 180) offset -= 360;
+    else if (delta < -180) offset += 360;
+    unwrapped.push([lat, lng + offset]);
+  }
+  return unwrapped;
+}

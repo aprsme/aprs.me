@@ -7,6 +7,8 @@ import type {
   PolylineOptions,
 } from "leaflet";
 
+import { isValidCoordinate, unwrapLongitudes } from "../map_helpers";
+
 // Declare Leaflet as a global
 declare const L: typeof import("leaflet");
 
@@ -137,19 +139,7 @@ export class TrailManager {
   ) {
     if (!this.showTrails) return;
 
-    // Validate coordinates before processing
-    if (
-      typeof lat !== "number" ||
-      typeof lng !== "number" ||
-      isNaN(lat) ||
-      isNaN(lng) ||
-      !isFinite(lat) ||
-      !isFinite(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
-    ) {
+    if (!isValidCoordinate(lat, lng)) {
       console.warn("Invalid coordinates provided to addPosition:", {
         markerId,
         lat,
@@ -283,27 +273,6 @@ export class TrailManager {
     return R * c;
   }
 
-  // Unwrap a longitude sequence so polylines drawn across the antimeridian
-  // render as a short hop rather than a line wrapping around the world.
-  // Each point's longitude is shifted by a cumulative multiple of 360 so the
-  // delta between consecutive points is always the short-way difference.
-  private unwrapLongitudes(
-    positions: [number, number][],
-  ): [number, number][] {
-    if (positions.length === 0) return [];
-    const unwrapped: [number, number][] = [[positions[0][0], positions[0][1]]];
-    let offset = 0;
-    for (let i = 1; i < positions.length; i++) {
-      const [lat, lng] = positions[i];
-      const prevRawLng = positions[i - 1][1];
-      const delta = lng - prevRawLng;
-      if (delta > 180) offset -= 360;
-      else if (delta < -180) offset += 360;
-      unwrapped.push([lat, lng + offset]);
-    }
-    return unwrapped;
-  }
-
   // Get the average position of a trail. Returns null for empty arrays so
   // callers can't accidentally treat null island (0, 0) as a real center.
   private getTrailCenter(positions: PositionHistory[]): {
@@ -415,21 +384,7 @@ export class TrailManager {
     if (trailState.positions.length >= 2) {
       // Filter out positions with invalid coordinates and create coordinate pairs
       const validPositions: [number, number][] = trailState.positions
-        .filter((pos) => {
-          return (
-            pos &&
-            typeof pos.lat === "number" &&
-            typeof pos.lng === "number" &&
-            !isNaN(pos.lat) &&
-            !isNaN(pos.lng) &&
-            isFinite(pos.lat) &&
-            isFinite(pos.lng) &&
-            pos.lat >= -90 &&
-            pos.lat <= 90 &&
-            pos.lng >= -180 &&
-            pos.lng <= 180
-          );
-        })
+        .filter((pos) => pos && isValidCoordinate(pos.lat, pos.lng))
         .map((pos) => [pos.lat, pos.lng]);
 
       // Calculate total path distance to determine if station is actually moving
@@ -451,7 +406,7 @@ export class TrailManager {
 
       // Unwrap longitudes so segments that cross the antimeridian are drawn as
       // a short local line rather than a polyline stretched across the world.
-      const unwrappedPositions = this.unwrapLongitudes(validPositions);
+      const unwrappedPositions = unwrapLongitudes(validPositions);
 
       // Break trail into segments at giant jumps (bad data / different igates).
       // Hop distance uses the Haversine calculator which normalizes the lng
