@@ -9,18 +9,26 @@ defmodule Aprsme.CircuitBreaker do
   require Logger
 
   @type state :: :closed | :open | :half_open
-  @type service_state :: %{
-          state: state(),
-          failure_count: non_neg_integer(),
-          failure_threshold: non_neg_integer(),
-          timeout: non_neg_integer(),
-          last_failure_time: DateTime.t() | nil,
-          recovery_timeout: non_neg_integer()
-        }
 
   @default_failure_threshold 5
   @default_timeout 5000
   @default_recovery_timeout 30_000
+
+  defstruct state: :closed,
+            failure_count: 0,
+            failure_threshold: @default_failure_threshold,
+            timeout: @default_timeout,
+            last_failure_time: nil,
+            recovery_timeout: @default_recovery_timeout
+
+  @type service_state :: %__MODULE__{
+          state: state(),
+          failure_count: non_neg_integer(),
+          failure_threshold: pos_integer(),
+          timeout: pos_integer(),
+          last_failure_time: DateTime.t() | nil,
+          recovery_timeout: pos_integer()
+        }
 
   # Public API
 
@@ -223,14 +231,7 @@ defmodule Aprsme.CircuitBreaker do
   end
 
   defp default_service_state do
-    %{
-      state: :closed,
-      failure_count: 0,
-      failure_threshold: @default_failure_threshold,
-      timeout: @default_timeout,
-      last_failure_time: nil,
-      recovery_timeout: @default_recovery_timeout
-    }
+    %__MODULE__{}
   end
 
   defp calculate_current_state(%{

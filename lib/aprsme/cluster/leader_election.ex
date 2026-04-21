@@ -12,6 +12,18 @@ defmodule Aprsme.Cluster.LeaderElection do
   # Maximum time to wait for cluster formation before proceeding with election (30 seconds)
   @max_cluster_wait 30_000
 
+  defstruct is_leader: false,
+            leader_node: nil,
+            cluster_enabled: false,
+            election_forced: false
+
+  @type t :: %__MODULE__{
+          is_leader: boolean(),
+          leader_node: node() | nil,
+          cluster_enabled: boolean(),
+          election_forced: boolean()
+        }
+
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
@@ -72,7 +84,7 @@ defmodule Aprsme.Cluster.LeaderElection do
     # Initialize cached leadership state
     :persistent_term.put({__MODULE__, :is_leader}, false)
 
-    {:ok, %{is_leader: false, leader_node: nil, cluster_enabled: cluster_enabled, election_forced: false}}
+    {:ok, %__MODULE__{cluster_enabled: cluster_enabled}}
   end
 
   @impl true

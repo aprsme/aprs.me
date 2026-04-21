@@ -2,26 +2,39 @@ defmodule Aprsme.Is do
   @moduledoc false
   use GenServer
 
+  alias Aprsme.Is.LoginParams
+  alias Aprsme.Is.PacketStats
+
   require Logger
 
   @aprs_timeout 60 * 1000
   @keepalive_interval 20 * 1000
   @backpressure_safety_valve_timeout 30_000
 
-  @type state :: %{
+  defstruct [
+    :server,
+    :port,
+    :socket,
+    :timer,
+    :keepalive_timer,
+    :connected_at,
+    :packet_stats,
+    :login_params,
+    :safety_valve_timer,
+    buffer: "",
+    backpressure_active: false
+  ]
+
+  @type t :: %__MODULE__{
           server: charlist() | String.t(),
           port: pos_integer(),
           socket: :ssl.sslsocket() | nil,
           timer: reference() | nil,
           keepalive_timer: reference() | nil,
-          connected_at: DateTime.t(),
-          packet_stats: map(),
+          connected_at: DateTime.t() | nil,
+          packet_stats: PacketStats.t(),
           buffer: String.t(),
-          login_params: %{
-            user_id: String.t(),
-            passcode: String.t(),
-            filter: String.t()
-          },
+          login_params: LoginParams.t(),
           backpressure_active: boolean(),
           safety_valve_timer: reference() | nil
         }
@@ -66,31 +79,19 @@ defmodule Aprsme.Is do
     connected_at = DateTime.utc_now()
 
     # Initialize packet statistics
-    packet_stats = %{
-      total_packets: 0,
-      last_packet_at: nil,
-      packets_per_second: 0,
-      last_second_count: 0,
-      last_second_timestamp: System.system_time(:second)
-    }
+    packet_stats = %PacketStats{last_second_timestamp: System.system_time(:second)}
 
     # Initialize state without requiring immediate connection
-    state = %{
+    state = %__MODULE__{
       server: server,
       port: port,
-      socket: nil,
-      timer: nil,
-      keepalive_timer: nil,
       connected_at: connected_at,
       packet_stats: packet_stats,
-      buffer: "",
-      login_params: %{
+      login_params: %LoginParams{
         user_id: aprs_user_id,
         passcode: aprs_passcode,
         filter: default_filter
-      },
-      backpressure_active: false,
-      safety_valve_timer: nil
+      }
     }
 
     # Try to connect initially, but don't fail if it doesn't work
@@ -591,13 +592,13 @@ defmodule Aprsme.Is do
     end
   end
 
-  @spec update_packet_stats(map(), integer()) :: map()
+  @spec update_packet_stats(PacketStats.t(), integer()) :: PacketStats.t()
   defp update_packet_stats(stats, current_time) do
     new_total = stats.total_packets + 1
 
     # Check if we need to reset the per-second counter
     if current_time - stats.last_second_timestamp >= 1 do
-      %{
+      %PacketStats{
         total_packets: new_total,
         last_packet_at: DateTime.utc_now(),
         packets_per_second: 1,
@@ -608,11 +609,11 @@ defmodule Aprsme.Is do
       new_second_count = stats.last_second_count + 1
 
       %{
-        total_packets: new_total,
-        last_packet_at: DateTime.utc_now(),
-        packets_per_second: new_second_count,
-        last_second_count: new_second_count,
-        last_second_timestamp: stats.last_second_timestamp
+        stats
+        | total_packets: new_total,
+          last_packet_at: DateTime.utc_now(),
+          packets_per_second: new_second_count,
+          last_second_count: new_second_count
       }
     end
   end
@@ -622,15 +623,9 @@ defmodule Aprsme.Is do
   defp server_to_string(server) when is_binary(server), do: server
   defp server_to_string(server), do: to_string(server)
 
-  @spec default_packet_stats() :: map()
+  @spec default_packet_stats() :: PacketStats.t()
   defp default_packet_stats do
-    %{
-      total_packets: 0,
-      last_packet_at: nil,
-      packets_per_second: 0,
-      last_second_count: 0,
-      last_second_timestamp: System.system_time(:second)
-    }
+    %PacketStats{last_second_timestamp: System.system_time(:second)}
   end
 
   # Helper function to recursively convert structs to maps

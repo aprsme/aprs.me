@@ -11,12 +11,19 @@ defmodule Aprsme.PacketConsumer do
 
   require Logger
 
-  @type state :: %{
-          batch: list(map()),
+  defstruct batch: [],
+            batch_length: 0,
+            batch_size: 100,
+            batch_timeout: 1000,
+            max_batch_size: 1000,
+            timer: nil
+
+  @type t :: %__MODULE__{
+          batch: [map()],
           batch_length: non_neg_integer(),
-          batch_size: integer(),
-          batch_timeout: integer(),
-          max_batch_size: integer(),
+          batch_size: pos_integer(),
+          batch_timeout: pos_integer(),
+          max_batch_size: pos_integer(),
           timer: reference() | nil
         }
 
@@ -46,7 +53,7 @@ defmodule Aprsme.PacketConsumer do
     subscribe_to = opts[:subscribe_to] || [{Aprsme.PacketProducer, max_demand: opts[:max_demand] || 250}]
 
     {:consumer,
-     %{
+     %__MODULE__{
        batch: [],
        batch_length: 0,
        batch_size: batch_size,
@@ -110,11 +117,7 @@ defmodule Aprsme.PacketConsumer do
       )
     end
 
-    new_state =
-      state
-      |> reset_batch_timer()
-      |> Map.put(:batch, carryover_batch)
-      |> Map.put(:batch_length, carryover_length)
+    new_state = %{reset_batch_timer(state) | batch: carryover_batch, batch_length: carryover_length}
 
     {:noreply, [], new_state}
   end
@@ -135,7 +138,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   # Helper functions with pattern matching
-  @spec reset_batch_timer(state()) :: state()
+  @spec reset_batch_timer(t()) :: t()
   defp reset_batch_timer(%{timer: nil} = state) do
     new_timer = Process.send_after(self(), :process_batch, state.batch_timeout)
     %{state | batch: [], batch_length: 0, timer: new_timer}
@@ -166,7 +169,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   # Helper to start batch timer
-  @spec start_batch_timer(state()) :: state()
+  @spec start_batch_timer(t()) :: t()
   defp start_batch_timer(%{batch_timeout: timeout} = state) do
     timer = Process.send_after(self(), :process_batch, timeout)
     %{state | timer: timer}
