@@ -1882,6 +1882,13 @@ defmodule AprsmeWeb.MapLive.Index do
       Process.cancel_timer(socket.assigns.bounds_update_timer)
     end
 
+    # Clean up pending hover-end timer — set when the mouse leaves a marker
+    # and only cleared when it re-enters; if the LV terminates between the two,
+    # the timer would otherwise outlive the socket.
+    if socket.assigns[:hover_end_timer] do
+      Process.cancel_timer(socket.assigns.hover_end_timer)
+    end
+
     # Clean up any pending batch tasks
     if socket.assigns[:pending_batch_tasks] do
       Enum.each(socket.assigns.pending_batch_tasks, &Process.cancel_timer/1)

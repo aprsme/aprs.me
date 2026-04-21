@@ -84,16 +84,38 @@ defmodule Aprsme.PacketConsumer do
     handle_partial_batch(batch, new_batch_length, state)
   end
 
-  # Handle oversized batch with pattern matching
+  # Handle oversized batch with pattern matching.
+  # Process the oldest `max_size` packets now and keep the rest for the next
+  # batch cycle — dropping them here would silently lose packets that the
+  # producer has already acknowledged.
   defp handle_oversized_batch(batch, max_size, state) do
-    # Reverse once for processing
+    # Reverse once to process in arrival order
     reversed_batch = Enum.reverse(batch)
-    {process_batch, drop_batch} = Enum.split(reversed_batch, max_size)
+    {process_now, remainder} = Enum.split(reversed_batch, max_size)
 
-    process_batch(process_batch)
-    log_dropped_packets(drop_batch, process_batch)
+    process_batch(process_now)
 
-    new_state = reset_batch_timer(state)
+    # Keep the remainder queued. Internal batch is stored reversed
+    # (newest-at-head) so re-reverse the leftover arrival-order slice.
+    carryover_batch = Enum.reverse(remainder)
+    carryover_length = length(remainder)
+
+    if carryover_length > 0 do
+      Logger.info("Carrying over #{carryover_length} packets past batch-size limit to next cycle",
+        batch_info:
+          LogSanitizer.log_data(
+            carryover_count: carryover_length,
+            processed_count: length(process_now)
+          )
+      )
+    end
+
+    new_state =
+      state
+      |> reset_batch_timer()
+      |> Map.put(:batch, carryover_batch)
+      |> Map.put(:batch_length, carryover_length)
+
     {:noreply, [], new_state}
   end
 
@@ -123,21 +145,6 @@ defmodule Aprsme.PacketConsumer do
     Process.cancel_timer(timer)
     new_timer = Process.send_after(self(), :process_batch, state.batch_timeout)
     %{state | batch: [], batch_length: 0, timer: new_timer}
-  end
-
-  # Pattern matching for logging
-  @spec log_dropped_packets(list(), list()) :: :ok
-  defp log_dropped_packets([], _), do: :ok
-
-  defp log_dropped_packets(dropped, processed) do
-    Logger.warning("Dropped #{length(dropped)} packets due to batch size limit",
-      batch_info:
-        LogSanitizer.log_data(
-          dropped_count: length(dropped),
-          processed_count: length(processed),
-          reason: "batch_size_limit_exceeded"
-        )
-    )
   end
 
   @impl true
@@ -329,11 +336,28 @@ defmodule Aprsme.PacketConsumer do
     end)
   end
 
-  # Broadcast packets asynchronously using supervised task pool
+  # Broadcast packets asynchronously using supervised task pool.
+  # Failures here were previously silent — the Task died, the broadcast never
+  # reached subscribers, and there was no log trail. Rescue and log so
+  # operational issues (PubSub down, serialization bugs) are observable.
   defp broadcast_packets_async(bcasts) do
     fun = fn ->
       cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
-      Enum.each(bcasts, &broadcast_single_packet(&1, cluster_enabled))
+
+      Enum.each(bcasts, fn bcast ->
+        try do
+          broadcast_single_packet(bcast, cluster_enabled)
+        rescue
+          error ->
+            Logger.error("Packet broadcast failed: #{inspect(error)}",
+              broadcast_error:
+                LogSanitizer.log_data(
+                  error: Exception.message(error),
+                  routing_callsign: Map.get(bcast, :routing_callsign)
+                )
+            )
+        end
+      end)
     end
 
     if test_env?() do

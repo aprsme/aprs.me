@@ -315,16 +315,16 @@ defmodule Aprsme.PacketConsumerTest do
       assert packet.sender == "BROADCAST1"
     end
 
-    test "respects max_batch_size and drops excess packets" do
+    test "respects max_batch_size and carries excess packets over to the next cycle" do
       import ExUnit.CaptureLog
 
-      # Temporarily enable warning level for this test
-      Logger.configure(level: :warning)
+      # Temporarily enable info level so we can see the carryover log line
+      Logger.configure(level: :info)
       # Create more packets than max_batch_size
       events =
         for i <- 1..150 do
           %{
-            sender: "K#{i}DROP",
+            sender: "K#{i}CARRY",
             lat: 35.0,
             lon: -75.0,
             data_type: "position"
@@ -336,25 +336,31 @@ defmodule Aprsme.PacketConsumerTest do
         batch_length: 0,
         batch_size: 50,
         batch_timeout: 1000,
-        # Only 100 will be processed
+        # Only 100 will be processed this cycle; 50 carry over
         max_batch_size: 100,
         timer: nil
       }
 
-      # Capture logs to verify warning
-      log =
-        capture_log(fn ->
-          {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      # Capture logs to verify carryover notice
+      {new_state, log} =
+        with_log(fn ->
+          {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
           Process.sleep(20)
+          new_state
         end)
 
-      # Should log warning about dropped packets
-      assert log =~ "Dropped 50 packets due to batch size limit"
+      # Should log that 50 packets carried over to the next cycle
+      assert log =~ "Carrying over 50 packets past batch-size limit to next cycle"
+
+      # The remaining 50 packets should still be in the consumer's batch,
+      # waiting for the next tick — they were not silently dropped.
+      assert new_state.batch_length == 50
+      assert length(new_state.batch) == 50
 
       # Reset log level
       Logger.configure(level: :error)
 
-      # Only max_batch_size packets should be processed
+      # Only max_batch_size packets should have been inserted this cycle
       packet_count = Repo.aggregate(Packet, :count)
       assert packet_count <= 100
     end

@@ -88,8 +88,9 @@ defmodule Aprsme.Packets.PreparedQueries do
       from(p in Packet,
         where: p.has_position == true,
         where: p.received_at >= ^time_ago,
-        where: fragment("ST_Y(?) BETWEEN ? AND ?", p.location, ^south, ^north),
-        where: fragment("ST_X(?) BETWEEN ? AND ?", p.location, ^west, ^east),
+        # Use the && operator with ST_MakeEnvelope so PostGIS can hit the GIST
+        # index on `location`. ST_Y / ST_X in the WHERE clause force a seq scan.
+        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
         order_by: [desc: p.received_at],
         limit: 500,
         select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
@@ -208,8 +209,7 @@ defmodule Aprsme.Packets.PreparedQueries do
       from(p in Packet,
         where: p.has_position == true,
         where: p.received_at >= ^time_ago,
-        where: fragment("ST_Y(?) BETWEEN ? AND ?", p.location, ^south, ^north),
-        where: fragment("ST_X(?) BETWEEN ? AND ?", p.location, ^west, ^east),
+        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
         select: count(p.id)
       )
 
