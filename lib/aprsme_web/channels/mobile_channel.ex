@@ -57,6 +57,11 @@ defmodule AprsmeWeb.MobileChannel do
 
   require Logger
 
+  # Per-socket rate limits on the expensive operations. Streaming packet
+  # delivery is unaffected — these only guard client-initiated queries.
+  @expensive_op_limit 30
+  @expensive_op_scale 60_000
+
   @impl true
   def join("mobile:packets", _payload, socket) do
     Logger.info("Mobile client joined packets channel")
@@ -71,38 +76,40 @@ defmodule AprsmeWeb.MobileChannel do
       ) do
     Logger.info("Mobile websocket received subscribe_bounds: #{inspect(payload)}")
 
-    bounds = %{
-      north: ensure_float(north),
-      south: ensure_float(south),
-      east: ensure_float(east),
-      west: ensure_float(west)
-    }
+    with :ok <- check_rate_limit(socket, "subscribe_bounds") do
+      bounds = %{
+        north: ensure_float(north),
+        south: ensure_float(south),
+        east: ensure_float(east),
+        west: ensure_float(west)
+      }
 
-    # Validate bounds
-    case validate_bounds(bounds) do
-      :ok ->
-        # Generate unique client ID
-        client_id = "mobile_#{:erlang.phash2(self())}"
+      # Validate bounds
+      case validate_bounds(bounds) do
+        :ok ->
+          # Generate unique client ID
+          client_id = "mobile_#{:erlang.phash2(self())}"
 
-        # Subscribe to StreamingPacketsPubSub with bounds
-        Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+          # Subscribe to StreamingPacketsPubSub with bounds
+          Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
 
-        # Store client info in socket
-        socket =
-          socket
-          |> assign(:client_id, client_id)
-          |> assign(:bounds, bounds)
-          |> assign(:subscribed, true)
+          # Store client info in socket
+          socket =
+            socket
+            |> assign(:client_id, client_id)
+            |> assign(:bounds, bounds)
+            |> assign(:subscribed, true)
 
-        Logger.info("Mobile client #{client_id} subscribed to bounds: #{inspect(bounds)}")
+          Logger.info("Mobile client #{client_id} subscribed to bounds: #{inspect(bounds)}")
 
-        # Load and send historical packets
-        socket = load_historical_packets(socket, bounds, payload)
+          # Load and send historical packets
+          socket = load_historical_packets(socket, bounds, payload)
 
-        {:reply, {:ok, %{bounds: bounds, message: "Subscribed to packet stream"}}, socket}
+          {:reply, {:ok, %{bounds: bounds, message: "Subscribed to packet stream"}}, socket}
 
-      {:error, reason} ->
-        {:reply, {:error, %{message: reason}}, socket}
+        {:error, reason} ->
+          {:reply, {:error, %{message: reason}}, socket}
+      end
     end
   end
 
@@ -160,37 +167,41 @@ defmodule AprsmeWeb.MobileChannel do
   def handle_in("search_callsign", %{"query" => query} = payload, socket) do
     Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
 
-    # Trim whitespace and control characters from query
-    query = String.trim(query)
+    with :ok <- check_rate_limit(socket, "search_callsign") do
+      # Trim whitespace and control characters from query
+      query = String.trim(query)
 
-    limit = payload |> Map.get("limit", 50) |> ensure_integer(50)
-    limit = min(limit, 500)
+      limit = payload |> Map.get("limit", 50) |> ensure_integer(50)
+      limit = min(limit, 500)
 
-    results = search_callsign(query, limit)
+      results = search_callsign(query, limit)
 
-    {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+      {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+    end
   end
 
   @impl true
   def handle_in("subscribe_callsign", %{"callsign" => callsign} = payload, socket) do
     Logger.info("Mobile websocket received subscribe_callsign: #{inspect(payload)}")
 
-    hours_back = payload |> Map.get("hours_back", 24) |> ensure_integer(24)
-    # Max 1 week
-    hours_back = min(hours_back, 168)
+    with :ok <- check_rate_limit(socket, "subscribe_callsign") do
+      hours_back = payload |> Map.get("hours_back", 24) |> ensure_integer(24)
+      # Max 1 week
+      hours_back = min(hours_back, 168)
 
-    # Normalize callsign - trim whitespace and convert to uppercase
-    callsign = callsign |> String.trim() |> String.upcase()
+      # Normalize callsign - trim whitespace and convert to uppercase
+      callsign = callsign |> String.trim() |> String.upcase()
 
-    # Load historical packets for this callsign
-    socket = load_callsign_history(socket, callsign, hours_back)
+      # Load historical packets for this callsign
+      socket = load_callsign_history(socket, callsign, hours_back)
 
-    socket = ensure_callsign_subscription(socket)
+      socket = ensure_callsign_subscription(socket)
 
-    # Store tracked callsign in socket
-    socket = assign(socket, :tracked_callsign, callsign)
+      # Store tracked callsign in socket
+      socket = assign(socket, :tracked_callsign, callsign)
 
-    {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+      {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+    end
   end
 
   @impl true
@@ -247,6 +258,40 @@ defmodule AprsmeWeb.MobileChannel do
     end
 
     {:noreply, socket}
+  end
+
+  # Per-socket limiter for the expensive client-initiated handlers
+  # (subscribe_bounds, subscribe_callsign, search_callsign). Returns :ok on
+  # allow or a {:reply, ..., socket} tuple that propagates straight out of the
+  # with block to the channel reply path on deny.
+  defp check_rate_limit(socket, op) do
+    key = "mobile_channel:#{op}:#{:erlang.phash2(self())}"
+
+    case Aprsme.RateLimiter.hit(key, @expensive_op_scale, @expensive_op_limit) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, retry_after} ->
+        Logger.warning("Mobile channel rate-limited op=#{op} client=#{inspect(self())}")
+
+        {:reply, {:error, %{message: "Rate limit exceeded; retry later", retry_after_ms: retry_after}}, socket}
+    end
+  end
+
+  # Push packets to the client in moderately sized batches under the new
+  # `packets` event. Keeps the per-packet `packet` event format intact for
+  # streaming deliveries; bulk historical loads move through this path so
+  # clients don't get hit with 5000 individual WebSocket frames.
+  @packets_batch_size 100
+  defp push_packets_batch(_socket, []), do: :ok
+
+  defp push_packets_batch(socket, packets) do
+    packets
+    |> Stream.map(&build_mobile_packet/1)
+    |> Stream.chunk_every(@packets_batch_size)
+    |> Enum.each(fn chunk ->
+      push(socket, "packets", %{packets: chunk, count: length(chunk)})
+    end)
   end
 
   # Clean up on terminate
@@ -411,14 +456,10 @@ defmodule AprsmeWeb.MobileChannel do
 
     Logger.info("Loaded #{length(packets)} historical packets for mobile client")
 
-    # Send historical packets to client
-    if packets != [] do
-      # Convert packets to mobile format and send them
-      Enum.each(packets, fn packet ->
-        packet_data = build_mobile_packet(packet)
-        push(socket, "packet", packet_data)
-      end)
-    end
+    # Send historical packets as batched "packets" events rather than one
+    # "packet" frame per row — previously a single subscription could queue
+    # thousands of WebSocket frames.
+    push_packets_batch(socket, packets)
 
     socket
   end
@@ -508,13 +549,8 @@ defmodule AprsmeWeb.MobileChannel do
 
     Logger.info("Loaded #{length(packets)} historical packets for callsign #{callsign}")
 
-    # Send historical packets to client
-    if packets != [] do
-      Enum.each(packets, fn packet ->
-        packet_data = build_mobile_packet(packet)
-        push(socket, "packet", packet_data)
-      end)
-    end
+    # Send batched "packets" events — see push_packets_batch/2.
+    push_packets_batch(socket, packets)
 
     socket
   end

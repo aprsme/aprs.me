@@ -52,8 +52,12 @@ defmodule AprsmeWeb.MobileChannelTest do
   end
 
   describe "join" do
-    test "successful join returns welcome message", %{socket: socket} do
-      assert socket.assigns == %{}
+    test "successful join stamps the peer ip and has no other assigns", %{socket: socket} do
+      # Socket test client has no real peer_data, so the IP helper falls back
+      # to "unknown"; the important part is that the assign is present and
+      # no extra per-subscription state has been set yet.
+      assert socket.assigns.peer_ip == "unknown"
+      assert Map.delete(socket.assigns, :peer_ip) == %{}
     end
   end
 

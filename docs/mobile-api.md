@@ -189,6 +189,46 @@ Once subscribed, you'll receive packets within your bounds. Historical packets a
 
 **Note:** Optional fields are omitted from the payload entirely when their value is `nil`.
 
+### Receiving Batched Packets (Historical Loads)
+
+When the server delivers historical packets in bulk (for example, the replay
+that follows `subscribe_bounds` or `subscribe_callsign`), they arrive as a
+batched `packets` event instead of many individual `packet` events. Live
+streaming packets continue to use the single `packet` event described above.
+
+**Event:** `packets`
+
+**Payload:**
+```json
+{
+  "packets": [
+    { "id": "...", "callsign": "...", "lat": 33.1, "lng": -96.1, "timestamp": "2025-10-25T16:17:20Z", "symbol_table_id": "/", "symbol_code": ">" },
+    { "id": "...", "callsign": "...", "lat": 33.2, "lng": -96.2, "timestamp": "2025-10-25T16:17:25Z", "symbol_table_id": "/", "symbol_code": "#" }
+  ],
+  "count": 2
+}
+```
+
+Each entry inside `packets` has the same schema as the single-packet `packet`
+event above. Batch sizes are capped at 100 entries per frame, so a 1,000-packet
+history load arrives as ~10 `packets` events.
+
+**Migration guidance:** existing clients that only listen for the `packet`
+event will still receive live updates correctly — they simply won't populate
+the historical backlog. To show history, add a handler for `packets` that
+iterates over `payload.packets` and applies the same rendering logic.
+
+### Rate Limiting
+
+- **Connect:** up to 30 new socket connections per IP per minute. Exceeding the
+  limit returns an immediate `:error` from the socket handshake; retry after
+  the minute window elapses.
+- **Channel requests:** the expensive operations (`subscribe_bounds`,
+  `subscribe_callsign`, `search_callsign`) are rate-limited to 30 calls per
+  socket per minute. Exceeding the limit returns
+  `{ "status": "error", "response": { "message": "Rate limit exceeded; retry later", "retry_after_ms": <ms> } }`.
+- Streaming packet delivery is *not* rate-limited.
+
 ### Unsubscribing
 
 Stop receiving packets.

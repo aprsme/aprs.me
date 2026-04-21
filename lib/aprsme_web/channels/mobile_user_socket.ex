@@ -1,36 +1,63 @@
 defmodule AprsmeWeb.MobileUserSocket do
   @moduledoc """
   Socket for mobile applications (iOS/Android) to receive real-time APRS packets.
+
+  Connections are anonymous but rate-limited per peer IP to prevent a single
+  client from opening unbounded connections and exhausting server resources.
   """
   use Phoenix.Socket
+
+  require Logger
 
   # Channels
   channel "mobile:packets", AprsmeWeb.MobileChannel
 
-  # Socket params are passed from the client and can be used to verify and authenticate a user.
-  # After verification, you can put default assigns into the socket that will be set for all channels.
-  @impl true
-  def connect(_params, socket, _connect_info) do
-    # For now, allow anonymous connections
-    # In the future, you can add authentication here:
-    # case verify_token(params["token"]) do
-    #   {:ok, user_id} -> {:ok, assign(socket, :user_id, user_id)}
-    #   {:error, _} -> :error
-    # end
+  # 30 new connections per IP per minute — well above normal reconnect churn
+  # but tight enough to stop a script from floodting the socket layer.
+  @connect_limit 30
+  @connect_scale 60_000
 
-    {:ok, socket}
+  @impl true
+  def connect(_params, socket, connect_info) do
+    ip = peer_ip(connect_info)
+
+    if test_env?() or allow_connect?(ip) do
+      {:ok, assign(socket, :peer_ip, ip)}
+    else
+      Logger.warning("Mobile socket connect rate-limited for ip=#{ip}")
+      :error
+    end
   end
 
-  # Socket id's are topics that allow you to identify all sockets for a given user:
-  #
-  #     def id(socket), do: "mobile_user_socket:#{socket.assigns.user_id}"
-  #
-  # Would allow you to broadcast a "disconnect" event and terminate
-  # all active sockets and channels for a given user:
-  #
-  #     Elixir.AprsmeWeb.Endpoint.broadcast("mobile_user_socket:#{user.id}", "disconnect", %{})
-  #
-  # Returning `nil` makes this socket anonymous.
+  defp allow_connect?(ip) do
+    case Aprsme.RateLimiter.hit("mobile_socket_connect:#{ip}", @connect_scale, @connect_limit) do
+      {:allow, _count} -> true
+      {:deny, _retry_after} -> false
+    end
+  end
+
+  defp test_env?, do: Application.get_env(:aprsme, :env) == :test
+
   @impl true
   def id(_socket), do: nil
+
+  defp peer_ip(%{x_headers: headers}) when is_list(headers) do
+    headers
+    |> Enum.find_value(fn
+      {"cf-connecting-ip", v} -> v
+      {"x-forwarded-for", v} -> v |> String.split(",") |> List.first() |> String.trim()
+      {"x-real-ip", v} -> v
+      _ -> nil
+    end)
+    |> case do
+      nil -> "unknown"
+      ip -> ip
+    end
+  end
+
+  defp peer_ip(%{peer_data: %{address: address}}) when not is_nil(address) do
+    address |> :inet.ntoa() |> to_string()
+  end
+
+  defp peer_ip(_), do: "unknown"
 end
