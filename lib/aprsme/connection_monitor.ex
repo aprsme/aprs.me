@@ -22,6 +22,13 @@ defmodule Aprsme.ConnectionMonitor do
     :last_check
   ]
 
+  @type t :: %__MODULE__{
+          node_stats: %{optional(node()) => map()},
+          local_connections: non_neg_integer(),
+          draining: boolean(),
+          last_check: integer()
+        }
+
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end

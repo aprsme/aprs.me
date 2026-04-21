@@ -14,6 +14,12 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
 
   defstruct [:parent_pid, :buffer, :timer_ref]
 
+  @type t :: %__MODULE__{
+          parent_pid: pid(),
+          buffer: [map()],
+          timer_ref: reference() | nil
+        }
+
   @doc """
   Start the packet batcher for a LiveView process.
   """
