@@ -484,21 +484,49 @@ defmodule Aprsme.Packets do
   @doc """
   Gets recent packets for initial map load.
   This uses an efficient query pattern for the most common use case.
+
+  Ordering is `received_at DESC, id DESC`. Pagination is keyset/cursor-based:
+
+    * `:cursor` - Optional `%{received_at: DateTime.t(), id: Ecto.UUID.t()}` marking
+      the last row from the previous page. When present, only rows strictly older
+      than the cursor are returned. When absent, the first page is returned.
+    * `:limit` - Maximum number of packets to return (default 200).
+
+  Offset-based pagination is no longer supported; callers doing deep paging must
+  thread `{received_at, id}` from the last returned packet back in as `:cursor`.
+  Passing `offset: 0` (or omitting it) is still accepted and behaves as "first page".
   """
   @impl true
   @spec get_recent_packets(map()) :: [struct()]
   def get_recent_packets(opts \\ %{}) do
-    require Logger
+    opts
+    |> build_recent_packets_query()
+    |> QueryBuilder.with_coordinates()
+    |> Repo.all()
+  end
 
-    # Use hours_back from opts if provided, otherwise default to 24 hours
+  @doc """
+  Gets recent packets for map display with only the columns needed for rendering.
+  Returns maps (not full Packet structs) to avoid loading all 73 columns.
+
+  Pagination is cursor/keyset-based — see `get_recent_packets/1`.
+  """
+  @spec get_recent_packets_for_map(map()) :: [map()]
+  def get_recent_packets_for_map(opts \\ %{}) do
+    opts
+    |> build_recent_packets_query()
+    |> QueryBuilder.select_map_fields()
+    |> Repo.all()
+  end
+
+  # Shared query construction for get_recent_packets/1 and get_recent_packets_for_map/1.
+  # Applies time filter, position/callsign/bounds/region filters, cursor keyset,
+  # and ordering/limit. The two public functions differ only in their select shape.
+  defp build_recent_packets_query(opts) do
     hours_back = Map.get(opts, :hours_back, 24)
     time_ago = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
     limit = Map.get(opts, :limit, 200)
-    offset = Map.get(opts, :offset, 0)
 
-    # Build base query with time filter
-    # Only filter by position if not tracking a specific callsign
-    # Also normalize callsign to handle edge cases
     callsign = opts[:callsign]
     normalized_callsign = if is_binary(callsign), do: String.trim(callsign), else: ""
 
@@ -516,61 +544,28 @@ defmodule Aprsme.Packets do
         )
       end
 
-    # Apply spatial and other filters BEFORE limiting
-    # This ensures we get the most recent packets within the specified bounds
-    bounds = Map.get(opts, :bounds)
-
-    query =
-      base_query
-      |> QueryBuilder.maybe_filter_region(opts)
-      |> maybe_filter_by_callsign(opts)
-      |> maybe_filter_by_bounds(bounds)
-      |> order_by(desc: :received_at)
-      |> limit(^limit)
-      |> offset(^offset)
-      |> QueryBuilder.with_coordinates()
-
-    Repo.all(query)
-  end
-
-  @doc """
-  Gets recent packets for map display with only the columns needed for rendering.
-  Returns maps (not full Packet structs) to avoid loading all 73 columns.
-  """
-  @spec get_recent_packets_for_map(map()) :: [map()]
-  def get_recent_packets_for_map(opts \\ %{}) do
-    hours_back = Map.get(opts, :hours_back, 24)
-    time_ago = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
-    limit = Map.get(opts, :limit, 200)
-    offset = Map.get(opts, :offset, 0)
-
-    callsign = opts[:callsign]
-    normalized_callsign = if is_binary(callsign), do: String.trim(callsign), else: ""
-
-    base_query =
-      if normalized_callsign == "" do
-        from(p in Packet,
-          where: p.has_position == true,
-          where: p.received_at >= ^time_ago
-        )
-      else
-        from(p in Packet,
-          where: p.received_at >= ^time_ago
-        )
-      end
-
     bounds = Map.get(opts, :bounds)
 
     base_query
     |> QueryBuilder.maybe_filter_region(opts)
     |> maybe_filter_by_callsign(opts)
     |> maybe_filter_by_bounds(bounds)
-    |> order_by(desc: :received_at)
+    |> maybe_apply_cursor(Map.get(opts, :cursor))
+    |> order_by([p], desc: p.received_at, desc: p.id)
     |> limit(^limit)
-    |> offset(^offset)
-    |> QueryBuilder.select_map_fields()
-    |> Repo.all()
   end
+
+  # Keyset pagination: only rows strictly older than the cursor in the
+  # (received_at DESC, id DESC) ordering.
+  defp maybe_apply_cursor(query, %{received_at: %DateTime{} = cursor_received_at, id: cursor_id})
+       when is_binary(cursor_id) do
+    from p in query,
+      where:
+        p.received_at < ^cursor_received_at or
+          (p.received_at == ^cursor_received_at and p.id < ^cursor_id)
+  end
+
+  defp maybe_apply_cursor(query, _), do: query
 
   @doc """
   Gets the closest stations to a given point.

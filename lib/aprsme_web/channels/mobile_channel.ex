@@ -439,7 +439,6 @@ defmodule AprsmeWeb.MobileChannel do
     params = %{
       bounds: bounds_list,
       limit: limit,
-      offset: 0,
       hours_back: hours_back
     }
 

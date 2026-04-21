@@ -69,29 +69,23 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       |> assign(:total_batches, 1)
       |> assign(:historical_loading, true)
       |> assign(:loading_generation, new_generation)
+      |> assign(:historical_cursor, nil)
       |> load_historical_batch(0, new_generation)
     else
-      # Low zoom - use progressive loading to prevent overwhelming
+      # Low zoom - use progressive loading to prevent overwhelming.
+      # Batches are keyset-paginated via :historical_cursor, so they MUST run
+      # sequentially — each batch's cursor comes from the tail of the previous
+      # batch. Subsequent batches are scheduled from process_loaded_packets/4
+      # (and the empty-batch branch) after the previous batch completes.
       total_batches = calculate_batch_count_for_zoom(zoom)
 
-      # Start with first batch
-      socket =
-        socket
-        |> assign(:loading_batch, 0)
-        |> assign(:total_batches, total_batches)
-        |> assign(:historical_loading, true)
-        |> assign(:loading_generation, new_generation)
-        |> load_historical_batch(0, new_generation)
-
-      # Schedule remaining batches with generation check
-      batch_refs =
-        Enum.map(1..(total_batches - 1), fn batch_index ->
-          Process.send_after(self(), {:load_historical_batch, batch_index, new_generation}, batch_index * 50)
-        end)
-
-      socket = assign(socket, :pending_batch_tasks, batch_refs)
-
       socket
+      |> assign(:loading_batch, 0)
+      |> assign(:total_batches, total_batches)
+      |> assign(:historical_loading, true)
+      |> assign(:loading_generation, new_generation)
+      |> assign(:historical_cursor, nil)
+      |> load_historical_batch(0, new_generation)
     end
   end
 
@@ -149,22 +143,26 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     # Calculate zoom-based batch size - higher zoom = smaller batches for faster response
     zoom = socket.assigns.map_zoom || 5
     batch_size = calculate_batch_size_for_zoom(zoom)
-    offset = batch_offset * batch_size
+
+    # Track cumulative packets loaded so far (batch_offset * batch_size is the
+    # pre-keyset approximation; we stop when we've fetched at least
+    # max_packets_for_zoom rows.)
+    packets_so_far = batch_offset * batch_size
 
     # Get total packet limit based on zoom level
     max_packets_for_zoom = get_packet_limit_for_zoom(zoom)
 
     # Check if we've reached the zoom-based limit
-    if offset >= max_packets_for_zoom do
+    if packets_so_far >= max_packets_for_zoom do
       finish_historical_loading(socket)
     else
       # Adjust batch size if it would exceed the limit
-      adjusted_batch_size = min(batch_size, max_packets_for_zoom - offset)
+      adjusted_batch_size = min(batch_size, max_packets_for_zoom - packets_so_far)
 
       query_params = %{
         bounds: bounds_list,
         limit: adjusted_batch_size,
-        offset: offset,
+        cursor: socket.assigns[:historical_cursor],
         zoom: zoom,
         callsign: socket.assigns.tracked_callsign,
         hours_back: socket.assigns.historical_hours || "1"
@@ -197,7 +195,15 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         # If tracking a callsign and this is the first batch, also load RF path stations
         socket = maybe_load_rf_path_stations(socket, batch_offset, historical_packets)
 
-        process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset)
+        # Advance the cursor to the last packet returned (packets are ordered
+        # received_at DESC, id DESC, so the tail is the next page's boundary).
+        socket = advance_historical_cursor(socket, historical_packets)
+
+        # Signal "there may be more" when the batch was fully saturated; an
+        # under-full batch means we've drained the result set for this window.
+        has_more = length(historical_packets) >= adjusted_batch_size
+
+        process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset, has_more)
       else
         # No packets found - handle this as a completed batch to prevent infinite loading
         require Logger
@@ -206,19 +212,38 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
           "No historical packets found for batch #{batch_offset}, hours_back: #{Map.get(socket.assigns, :historical_hours, "1")}, callsign: #{Map.get(socket.assigns, :tracked_callsign, "")}"
         )
 
-        total_batches = socket.assigns.total_batches || 1
-        is_final_batch = batch_offset >= total_batches - 1
+        # Empty batch → we've drained the window; stop regardless of batch count.
+        socket =
+          socket
+          |> assign(:loading_batch, batch_offset + 1)
+          |> update_loading_status(true)
 
-        # Update progress for user feedback
-        socket = assign(socket, :loading_batch, batch_offset + 1)
-
-        # Mark loading as complete if this was the final batch or if we're doing single-batch loading
-        socket = update_loading_status(socket, is_final_batch)
-
-        # Process any pending bounds update if loading is complete
-        handle_pending_bounds(socket, is_final_batch)
+        # Process any pending bounds update
+        handle_pending_bounds(socket, true)
       end
     end
+  end
+
+  # Extract the next keyset cursor from the last packet in the list.
+  defp advance_historical_cursor(socket, packets) do
+    case List.last(packets) do
+      nil ->
+        socket
+
+      last ->
+        received_at = get_cursor_field(last, :received_at)
+        id = get_cursor_field(last, :id)
+
+        if is_struct(received_at, DateTime) and is_binary(id) do
+          assign(socket, :historical_cursor, %{received_at: received_at, id: id})
+        else
+          socket
+        end
+    end
+  end
+
+  defp get_cursor_field(packet, key) when is_map(packet) do
+    Map.get(packet, key) || Map.get(packet, to_string(key))
   end
 
   defp query_historical_packets(query_params, batch_offset) do
@@ -240,7 +265,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         packets_module.get_recent_packets(%{
           bounds: query_params.bounds,
           limit: query_params.limit,
-          offset: query_params.offset
+          cursor: query_params.cursor
         })
       end
     rescue
@@ -257,7 +282,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     params = %{
       bounds: query_params.bounds,
       limit: query_params.limit,
-      offset: query_params.offset,
+      cursor: query_params.cursor,
       zoom: query_params.zoom,
       hours_back: historical_hours
     }
@@ -283,12 +308,15 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   defp maybe_include_latest_packet(recent_packets, _callsign, _batch_offset), do: recent_packets
 
-  defp process_loaded_packets(socket, _historical_packets, [], _batch_offset), do: socket
+  defp process_loaded_packets(socket, _historical_packets, [], _batch_offset, _has_more), do: socket
 
-  defp process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset) do
+  defp process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset, has_more) do
     # Check zoom level to decide between heat map and markers
     total_batches = socket.assigns.total_batches || 4
-    is_final_batch = batch_offset >= total_batches - 1
+
+    # A batch is final when: we've hit the configured batch count, or the
+    # result set has been fully drained (has_more = false).
+    is_final_batch = batch_offset >= total_batches - 1 or not has_more
 
     socket = handle_zoom_based_display(socket, historical_packets, packet_data_list, is_final_batch, batch_offset)
 
@@ -298,8 +326,22 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     # Mark loading as complete if this was the final batch
     socket = update_loading_status(socket, is_final_batch)
 
+    # Schedule the next batch if there's more to load. Batches run sequentially
+    # because each inherits the :historical_cursor advanced by the previous one.
+    socket = maybe_schedule_next_batch(socket, batch_offset, is_final_batch)
+
     # Process any pending bounds update if loading is complete
     handle_pending_bounds(socket, is_final_batch)
+  end
+
+  defp maybe_schedule_next_batch(socket, _batch_offset, true), do: socket
+
+  defp maybe_schedule_next_batch(socket, batch_offset, false) do
+    next_batch = batch_offset + 1
+    generation = socket.assigns.loading_generation
+    timer_ref = Process.send_after(self(), {:load_historical_batch, next_batch, generation}, 50)
+
+    assign(socket, :pending_batch_tasks, [timer_ref | socket.assigns.pending_batch_tasks])
   end
 
   # Handle low zoom (heat map)
