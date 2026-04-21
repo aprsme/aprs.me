@@ -10,7 +10,7 @@ defmodule AprsmeWeb.Plugs.SetLocale do
   def call(conn, _opts) do
     locale = get_locale_from_header(conn) || "en"
     # Set the backend's locale for the current process
-    Gettext.put_locale(AprsmeWeb.Gettext, locale)
+    _ = Gettext.put_locale(AprsmeWeb.Gettext, locale)
     # Store locale in session for LiveView to access
     conn = put_session(conn, :locale, locale)
     conn

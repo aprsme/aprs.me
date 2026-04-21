@@ -77,7 +77,7 @@ defmodule Aprsme.DbOptimizer do
   def analyze_table(table_name) do
     validate_identifier!(table_name)
     quoted_name = quote_identifier(table_name)
-    SQL.query!(Repo, "ANALYZE #{quoted_name}", [])
+    _ = SQL.query!(Repo, "ANALYZE #{quoted_name}", [])
     :ok
   rescue
     error ->
@@ -100,7 +100,7 @@ defmodule Aprsme.DbOptimizer do
 
     query = "#{vacuum_type}#{analyze_clause} #{quoted_name}"
 
-    SQL.query!(Repo, query, [], timeout: :infinity)
+    _ = SQL.query!(Repo, query, [], timeout: :infinity)
     :ok
   rescue
     error ->

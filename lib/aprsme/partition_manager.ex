@@ -56,7 +56,7 @@ defmodule Aprsme.PartitionManager do
           if partition_exists?(name) do
             acc
           else
-            create_partition_with_lock(date)
+            _ = create_partition_with_lock(date)
             [name | acc]
           end
       end
@@ -68,13 +68,14 @@ defmodule Aprsme.PartitionManager do
     name = partition_name(date)
     lock_key = :erlang.phash2(name)
 
-    Repo.transaction(fn ->
-      Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
+    _ =
+      Repo.transaction(fn ->
+        _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
 
-      if !partition_exists?(name) do
-        create_partition(date)
-      end
-    end)
+        if !partition_exists?(name) do
+          create_partition(date)
+        end
+      end)
 
     name
   end
@@ -96,7 +97,7 @@ defmodule Aprsme.PartitionManager do
         end
       end)
       |> Enum.map(fn name ->
-        drop_partition(name)
+        _ = drop_partition(name)
         name
       end)
 
@@ -181,9 +182,10 @@ defmodule Aprsme.PartitionManager do
 
     validate_partition_name!(name)
 
-    Repo.query!(
-      "CREATE TABLE IF NOT EXISTS #{quote_identifier(name)} PARTITION OF packets FOR VALUES FROM ('#{from_str}') TO ('#{to_str}')"
-    )
+    _ =
+      Repo.query!(
+        "CREATE TABLE IF NOT EXISTS #{quote_identifier(name)} PARTITION OF packets FOR VALUES FROM ('#{from_str}') TO ('#{to_str}')"
+      )
 
     Logger.debug("Created partition #{name} [#{from_str}, #{to_str})")
     name
@@ -193,7 +195,7 @@ defmodule Aprsme.PartitionManager do
     # Validate partition name to prevent SQL injection
     validate_partition_name!(name)
 
-    Repo.query!("DROP TABLE IF EXISTS #{quote_identifier(name)}")
+    _ = Repo.query!("DROP TABLE IF EXISTS #{quote_identifier(name)}")
     Logger.debug("Dropped partition #{name}")
     name
   end

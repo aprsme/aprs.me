@@ -38,11 +38,12 @@ defmodule Aprsme.DeploymentNotifier do
     else
       Logger.info("Deployment timestamp changed from #{state.deployed_at} to #{current_deployed_at}")
 
-      Phoenix.PubSub.broadcast(
-        Aprsme.PubSub,
-        "deployment_events",
-        {:new_deployment, %{deployed_at: current_deployed_at}}
-      )
+      _ =
+        Phoenix.PubSub.broadcast(
+          Aprsme.PubSub,
+          "deployment_events",
+          {:new_deployment, %{deployed_at: current_deployed_at}}
+        )
 
       {:noreply, %{state | deployed_at: current_deployed_at}}
     end

@@ -31,9 +31,10 @@ defmodule Aprsme.ErrorNotifier do
     occurrence = metadata.occurrence
 
     # Only send email for first occurrence in production
-    if should_send_email?(occurrence) do
-      send_error_email(occurrence)
-    end
+    _ =
+      if should_send_email?(occurrence) do
+        send_error_email(occurrence)
+      end
 
     :ok
   end

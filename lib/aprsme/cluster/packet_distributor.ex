@@ -45,13 +45,13 @@ defmodule Aprsme.Cluster.PacketDistributor do
 
   @impl true
   def init(_opts) do
-    Phoenix.PubSub.subscribe(Aprsme.PubSub, @pubsub_topic)
+    :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, @pubsub_topic)
     {:ok, %{}}
   end
 
   @impl true
   def terminate(_reason, _state) do
-    Phoenix.PubSub.unsubscribe(Aprsme.PubSub, @pubsub_topic)
+    _ = Phoenix.PubSub.unsubscribe(Aprsme.PubSub, @pubsub_topic)
     :ok
   end
 end

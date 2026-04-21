@@ -26,7 +26,7 @@ defmodule Aprsme.PostgresNotifier do
 
   @impl true
   def handle_info({:notification, _conn, _pid, @event_channel, payload}, state) do
-    Phoenix.PubSub.broadcast(Aprsme.PubSub, @event_topic, {:postgres_notify, payload})
+    _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, @event_topic, {:postgres_notify, payload})
     {:noreply, state}
   end
 

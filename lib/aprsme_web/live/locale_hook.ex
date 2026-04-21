@@ -15,9 +15,10 @@ defmodule AprsmeWeb.LocaleHook do
         get_locale_from_session(session) || "en"
       end
 
-    if locale do
-      Gettext.put_locale(AprsmeWeb.Gettext, locale)
-    end
+    _ =
+      if locale do
+        Gettext.put_locale(AprsmeWeb.Gettext, locale)
+      end
 
     # Set map_page assign based on the view module
     map_page = map_page?(socket, params)

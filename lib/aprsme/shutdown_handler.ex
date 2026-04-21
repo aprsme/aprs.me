@@ -122,7 +122,7 @@ defmodule Aprsme.ShutdownHandler do
     log_connection_stats()
 
     # Terminate remaining connections
-    terminate_remaining_connections()
+    _ = terminate_remaining_connections()
 
     # Exit the application
     System.stop(0)

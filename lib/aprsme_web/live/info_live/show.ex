@@ -63,9 +63,10 @@ defmodule AprsmeWeb.InfoLive.Show do
     normalized_callsign = Callsign.normalize(callsign)
 
     # Subscribe to callsign-specific topic for live updates
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{normalized_callsign}")
-    end
+    _ =
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{normalized_callsign}")
+      end
 
     packet = get_latest_packet(normalized_callsign)
     packet = if packet, do: SharedPacketHandler.enrich_with_device_info(packet)

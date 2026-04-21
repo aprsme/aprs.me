@@ -101,7 +101,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   defp cancel_timer(%{timer_ref: nil} = state), do: state
 
   defp cancel_timer(%{timer_ref: ref} = state) do
-    Process.cancel_timer(ref)
+    _ = Process.cancel_timer(ref)
     %{state | timer_ref: nil}
   end
 

@@ -17,11 +17,11 @@ defmodule Aprsme.Cluster.ConnectionManager do
   @impl true
   def init(_opts) do
     # Subscribe to leadership changes
-    Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+    :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
 
     # Check initial leadership state
     delay = Application.get_env(:aprsme, :connection_manager_init_delay, 1000)
-    Process.send_after(self(), :check_initial_state, delay)
+    _ = Process.send_after(self(), :check_initial_state, delay)
 
     {:ok, %{connection_started: false}}
   end

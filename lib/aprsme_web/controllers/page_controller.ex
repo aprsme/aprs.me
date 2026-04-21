@@ -34,7 +34,7 @@ defmodule AprsmeWeb.PageController do
         # Normal health check
         db_healthy =
           try do
-            Aprsme.Repo.query!("SELECT 1")
+            _ = Aprsme.Repo.query!("SELECT 1")
             true
           rescue
             _ -> false

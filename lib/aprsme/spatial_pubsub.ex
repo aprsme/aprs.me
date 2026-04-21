@@ -190,10 +190,11 @@ defmodule Aprsme.SpatialPubSub do
           |> Enum.map(& &1.topic)
 
         # Use dedicated broadcast task supervisor for better performance
-        Aprsme.BroadcastTaskSupervisor.broadcast_async(
-          topics,
-          {:spatial_packet, packet}
-        )
+        _ =
+          Aprsme.BroadcastTaskSupervisor.broadcast_async(
+            topics,
+            {:spatial_packet, packet}
+          )
 
         # Update statistics (immediately return control to GenServer)
         state =

@@ -48,7 +48,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   @doc """
   Parse trail duration with validation and bounds checking.
   """
-  @spec parse_trail_duration(binary() | any()) :: integer()
+  @spec parse_trail_duration(any()) :: 1 | 6 | 12 | 24 | 48 | 168
   def parse_trail_duration(duration) when is_binary(duration) do
     case Integer.parse(duration) do
       {hours, ""} when hours in [1, 6, 12, 24, 48, 168] ->
@@ -65,7 +65,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   @doc """
   Parse historical hours with validation.
   """
-  @spec parse_historical_hours(binary() | any()) :: integer()
+  @spec parse_historical_hours(any()) :: 1 | 3 | 6 | 12 | 24
   def parse_historical_hours(hours) when is_binary(hours) do
     case Integer.parse(hours) do
       {h, ""} when h in [1, 3, 6, 12, 24] ->

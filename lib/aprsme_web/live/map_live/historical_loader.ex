@@ -384,13 +384,13 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   # Very zoomed out - smaller batches, more of them
   defp get_loading_params_for_zoom(_), do: {50, 5}
 
-  @spec calculate_batch_size_for_zoom(integer()) :: integer()
+  @spec calculate_batch_size_for_zoom(integer()) :: 50 | 75 | 100 | 500
   defp calculate_batch_size_for_zoom(zoom) do
     {batch_size, _} = get_loading_params_for_zoom(zoom)
     batch_size
   end
 
-  @spec calculate_batch_count_for_zoom(integer()) :: integer()
+  @spec calculate_batch_count_for_zoom(integer()) :: 2 | 3 | 4 | 5
   defp calculate_batch_count_for_zoom(zoom) do
     {_, batch_count} = get_loading_params_for_zoom(zoom)
     batch_count
@@ -437,10 +437,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       # Limit to prevent too many queries
       |> Enum.take(20)
 
-    if Enum.any?(rf_path_stations) do
-      # Schedule loading of RF path station packets
-      Process.send_after(self(), {:load_rf_path_station_packets, rf_path_stations}, 100)
-    end
+    _ =
+      if Enum.any?(rf_path_stations) do
+        # Schedule loading of RF path station packets
+        Process.send_after(self(), {:load_rf_path_station_packets, rf_path_stations}, 100)
+      end
 
     socket
   end

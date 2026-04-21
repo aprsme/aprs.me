@@ -142,7 +142,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp reset_batch_timer(%{timer: timer} = state) do
-    Process.cancel_timer(timer)
+    _ = Process.cancel_timer(timer)
     new_timer = Process.send_after(self(), :process_batch, state.batch_timeout)
     %{state | batch: [], batch_length: 0, timer: new_timer}
   end
@@ -294,7 +294,7 @@ defmodule Aprsme.PacketConsumer do
     try do
       {inserted_count, _} = Repo.insert_all(Aprsme.Packet, valid_inserts, insert_opts)
 
-      broadcast_packets_async(Enum.map(valid_pairs, fn {_insert, bcast} -> bcast end))
+      _ = broadcast_packets_async(Enum.map(valid_pairs, fn {_insert, bcast} -> bcast end))
 
       {inserted_count, invalid_count}
     rescue
@@ -305,9 +305,10 @@ defmodule Aprsme.PacketConsumer do
         {fallback_inserted, fallback_bcasts} = insert_individually(valid_pairs)
 
         # Broadcast whatever was successfully inserted
-        if fallback_bcasts != [] do
-          broadcast_packets_async(fallback_bcasts)
-        end
+        _ =
+          if fallback_bcasts != [] do
+            broadcast_packets_async(fallback_bcasts)
+          end
 
         {fallback_inserted, invalid_count + length(valid_pairs) - fallback_inserted}
     end
@@ -384,15 +385,19 @@ defmodule Aprsme.PacketConsumer do
 
   # Replaces the `aprs_packets` pg_notify path (removed as a DB trigger).
   defp broadcast_legacy_topics(packet, routing_callsign, has_weather?) do
-    Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, packet})
+    # Hot path: PubSub.broadcast failures tolerated (logged by PubSub itself).
+    _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, packet})
 
-    if is_binary(routing_callsign) and routing_callsign != "" do
-      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:#{routing_callsign}", {:postgres_packet, packet})
+    _ =
+      if is_binary(routing_callsign) and routing_callsign != "" do
+        _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:#{routing_callsign}", {:postgres_packet, packet})
 
-      if has_weather? do
-        Phoenix.PubSub.broadcast(Aprsme.PubSub, "weather:#{routing_callsign}", {:weather_packet, packet})
+        if has_weather? do
+          Phoenix.PubSub.broadcast(Aprsme.PubSub, "weather:#{routing_callsign}", {:weather_packet, packet})
+        end
       end
-    end
+
+    :ok
   end
 
   defp test_env? do

@@ -105,8 +105,8 @@ defmodule AprsmeWeb.Api.V1.WeatherController do
     end
   end
 
-  @spec validate_optional_integer(map(), String.t(), integer()) ::
-          {:ok, integer()} | {:error, :bad_request, String.t()}
+  @spec validate_optional_integer(map(), <<_::40>>, 6 | 50) ::
+          {:ok, integer()} | {:error, :bad_request, <<_::64, _::_*8>>}
   defp validate_optional_integer(params, key, default) do
     case Map.get(params, key) do
       nil ->

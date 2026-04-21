@@ -11,7 +11,7 @@ defmodule AprsmeWeb.BadPacketsLive.Index do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       # Subscribe to Postgres notifications for bad packets
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_events")
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_events")
       # Load initial bad packets
       bad_packets = fetch_bad_packets()
       # Extra safeguard to ensure we never show more than 100

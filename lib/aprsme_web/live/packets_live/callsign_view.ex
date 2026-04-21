@@ -18,9 +18,10 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
 
     if Callsign.valid?(normalized_callsign) do
       # Subscribe to live packet updates for this callsign only
-      if connected?(socket) do
-        Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{normalized_callsign}")
-      end
+      _ =
+        if connected?(socket) do
+          Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{normalized_callsign}")
+        end
 
       # Get stored packets for this callsign (up to 100)
       stored_packets = get_stored_packets(normalized_callsign, 100)

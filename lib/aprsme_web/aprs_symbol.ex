@@ -346,7 +346,7 @@ defmodule AprsmeWeb.AprsSymbol do
   end
 
   # Helper function to safely extract a value from a packet or data_extended map
-  @spec get_packet_field(map(), atom(), any()) :: any()
+  @spec get_packet_field(map(), atom(), String.t()) :: String.t()
   defp get_packet_field(packet, field, default) do
     data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended", %{})) || %{}
 

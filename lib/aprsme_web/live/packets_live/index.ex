@@ -7,9 +7,10 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-    end
+    _ =
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+      end
 
     {:ok, assign(socket, :packets, [])}
   end

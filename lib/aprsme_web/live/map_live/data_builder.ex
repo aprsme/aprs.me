@@ -86,16 +86,16 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   @doc """
   Build packet data with default locale.
   """
-  @spec build_packet_data(map(), boolean()) :: map() | nil
-  def build_packet_data(packet, is_most_recent_for_callsign) do
+  @spec build_packet_data(map(), boolean()) :: nil | %{<<_::16, _::_*8>> => any()}
+  def build_packet_data(packet, is_most_recent_for_callsign) when is_boolean(is_most_recent_for_callsign) do
     build_packet_data(packet, is_most_recent_for_callsign, "en")
   end
 
   @doc """
   Build packet data with default parameters.
   """
-  @spec build_packet_data(map()) :: map() | nil
-  def build_packet_data(packet) do
+  @spec build_packet_data(map()) :: nil | %{<<_::16, _::_*8>> => any()}
+  def build_packet_data(packet) when is_map(packet) do
     build_packet_data(packet, false, "en")
   end
 
@@ -161,7 +161,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   end
 
   # Validate coordinates are numeric and within valid ranges
-  @spec valid_coordinates?(any(), any()) :: boolean()
+  @spec valid_coordinates?(number() | nil, number() | nil) :: boolean()
   defp valid_coordinates?(lat, lon) when is_number(lat) and is_number(lon) do
     # Range checks ensure finite values; infinity would be outside these ranges
     lat >= -90 and lat <= 90 and lon >= -180 and lon <= 180
@@ -363,7 +363,20 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
-  @spec build_standard_popup_html(map(), float(), float()) :: String.t()
+  @spec build_standard_popup_html(
+          %{
+            :callsign => binary(),
+            :callsign_group => binary(),
+            :comment => any(),
+            :is_weather_packet => boolean(),
+            :safe_data_extended => any(),
+            :symbol_code => any(),
+            :symbol_table_id => any(),
+            :timestamp => binary()
+          },
+          float(),
+          float()
+        ) :: binary()
   defp build_standard_popup_html(packet_info, _lat, _lon) do
     timestamp_dt = TimeHelpers.to_datetime(packet_info.timestamp)
     cache_buster = System.system_time(:millisecond)
@@ -435,7 +448,22 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     |> IO.iodata_to_binary()
   end
 
-  @spec build_packet_result(map(), map(), float(), float(), String.t()) :: map()
+  @spec build_packet_result(
+          map(),
+          %{
+            :callsign => binary(),
+            :callsign_group => binary(),
+            :comment => any(),
+            :is_weather_packet => boolean(),
+            :safe_data_extended => any(),
+            :symbol_code => nil | binary(),
+            :symbol_table_id => nil | binary(),
+            :timestamp => binary()
+          },
+          float(),
+          float(),
+          binary()
+        ) :: %{<<_::16, _::_*8>> => any()}
   defp build_packet_result(packet, packet_info, lat, lon, popup) do
     # Generate unique ID for live packets to prevent conflicts
     packet_id =
@@ -479,7 +507,11 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
   # Utility functions for packet field access
 
-  @spec get_packet_field(map(), atom() | String.t(), any()) :: any()
+  @spec get_packet_field(
+          map(),
+          :base_callsign | :comment | :data_type | :path | :ssid | :symbol_code | :symbol_table_id,
+          nil | binary()
+        ) :: any()
   defp get_packet_field(packet, field, default) do
     SharedPacketUtils.get_packet_field(packet, field, default)
   end
@@ -489,7 +521,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     SharedPacketUtils.get_timestamp(packet)
   end
 
-  @spec to_float(any()) :: float()
+  @spec to_float(number() | nil) :: float()
   defp to_float(value) do
     ParamUtils.to_float(value)
   end

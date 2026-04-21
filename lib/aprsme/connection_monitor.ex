@@ -188,11 +188,12 @@ defmodule Aprsme.ConnectionMonitor do
     Logger.info("Draining #{to_drain} connections from node #{Node.self()}")
 
     # Broadcast drain event to LiveViews
-    Phoenix.PubSub.broadcast(
-      Aprsme.PubSub,
-      "connection:drain:#{Node.self()}",
-      {:drain_connections, to_drain}
-    )
+    _ =
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "connection:drain:#{Node.self()}",
+        {:drain_connections, to_drain}
+      )
 
     state
   end

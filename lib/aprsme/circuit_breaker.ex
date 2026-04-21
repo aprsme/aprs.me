@@ -180,7 +180,7 @@ defmodule Aprsme.CircuitBreaker do
       {:ok, result}
     catch
       :exit, {:timeout, _} ->
-        Task.shutdown(task, :brutal_kill)
+        _ = Task.shutdown(task, :brutal_kill)
         record_failure(service_name)
 
         Logger.warning("Service call timed out",

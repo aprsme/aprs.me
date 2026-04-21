@@ -64,7 +64,7 @@ defmodule Aprsme.Release do
   end
 
   def rollback(repo, version) do
-    load_app()
+    _ = load_app()
     {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
   end
 
@@ -104,24 +104,25 @@ defmodule Aprsme.Release do
 
     # Notify about deployment after a short delay to ensure PubSub is started
     # In k8s, this will notify all connected clients about the new deployment
-    if System.get_env("DEPLOYED_AT") do
-      Task.start(fn ->
-        # Wait for application to start
-        Process.sleep(10_000)
+    _ =
+      if System.get_env("DEPLOYED_AT") do
+        Task.start(fn ->
+          # Wait for application to start
+          Process.sleep(10_000)
 
-        try do
-          require Logger
-
-          Aprsme.DeploymentNotifier.notify_deployment(deployed_at)
-          Logger.info("Deployment notification sent for timestamp: #{deployed_at}")
-        rescue
-          error ->
+          try do
             require Logger
 
-            Logger.warning("Failed to send deployment notification: #{inspect(error)}")
-        end
-      end)
-    end
+            _ = Aprsme.DeploymentNotifier.notify_deployment(deployed_at)
+            Logger.info("Deployment notification sent for timestamp: #{deployed_at}")
+          rescue
+            error ->
+              require Logger
+
+              Logger.warning("Failed to send deployment notification: #{inspect(error)}")
+          end
+        end)
+      end
 
     deployed_at
   end
@@ -158,7 +159,7 @@ defmodule Aprsme.Release do
         Aprsme.Repo,
         fn repo ->
           timeout_seconds = div(timeout, 1000)
-          SQL.query!(repo, "SET statement_timeout = '#{timeout_seconds}s'", [])
+          _ = SQL.query!(repo, "SET statement_timeout = '#{timeout_seconds}s'", [])
           Ecto.Migrator.run(repo, :up, all: true)
         end,
         timeout: timeout

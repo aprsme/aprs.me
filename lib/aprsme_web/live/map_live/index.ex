@@ -114,11 +114,12 @@ defmodule AprsmeWeb.MapLive.Index do
       client_id = "liveview_#{:erlang.phash2(self())}"
 
       # Register with connection monitor
-      if Application.get_env(:aprsme, :cluster_enabled, false) do
-        Aprsme.ConnectionMonitor.register_connection()
-        # Subscribe to drain events for this node
-        Phoenix.PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
-      end
+      _ =
+        if Application.get_env(:aprsme, :cluster_enabled, false) do
+          _ = Aprsme.ConnectionMonitor.register_connection()
+          # Subscribe to drain events for this node
+          Phoenix.PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
+        end
 
       # Register with spatial PubSub (will get viewport later)
       # Start with a default viewport that will be updated when we get actual bounds
@@ -126,20 +127,20 @@ defmodule AprsmeWeb.MapLive.Index do
       {:ok, spatial_topic} = Aprsme.SpatialPubSub.register_viewport(client_id, default_bounds)
 
       # Subscribe to the spatial topic for this client
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, spatial_topic)
 
       # Still subscribe to bad packets (they don't have location)
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "bad_packets")
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "bad_packets")
 
       # Subscribe to deployment events
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "deployment_events")
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "deployment_events")
 
       # Subscribe to StreamingPacketsPubSub with initial bounds
-      Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), default_bounds)
+      _ = Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), default_bounds)
 
-      Process.send_after(self(), :cleanup_old_packets, 60_000)
+      _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
       # Schedule UI update timer to refresh "time ago" display every 30 seconds
-      Process.send_after(self(), :update_time_display, 30_000)
+      _ = Process.send_after(self(), :update_time_display, 30_000)
 
       socket
       |> assign(:spatial_client_id, client_id)
@@ -155,7 +156,7 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp do_setup_additional_subscriptions(socket, true) do
-    Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+    :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
     socket
   end
 
@@ -410,7 +411,7 @@ defmodule AprsmeWeb.MapLive.Index do
     # Cancel any pending hover end timer
     socket =
       if socket.assigns[:hover_end_timer] do
-        Process.cancel_timer(socket.assigns.hover_end_timer)
+        _ = Process.cancel_timer(socket.assigns.hover_end_timer)
         assign(socket, hover_end_timer: nil)
       else
         socket
@@ -833,33 +834,36 @@ defmodule AprsmeWeb.MapLive.Index do
 
   def handle_info({:postgres_packet, packet}, socket) do
     # Add packet to batcher instead of processing immediately
-    if socket.assigns[:batcher_pid] do
-      PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-    else
-      handle_info_postgres_packet(packet, socket)
-    end
+    _ =
+      if socket.assigns[:batcher_pid] do
+        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
+      else
+        handle_info_postgres_packet(packet, socket)
+      end
 
     {:noreply, socket}
   end
 
   def handle_info({:spatial_packet, packet}, socket) do
     # Add packet to batcher instead of processing immediately
-    if socket.assigns[:batcher_pid] do
-      PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-    else
-      handle_info_postgres_packet(packet, socket)
-    end
+    _ =
+      if socket.assigns[:batcher_pid] do
+        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
+      else
+        handle_info_postgres_packet(packet, socket)
+      end
 
     {:noreply, socket}
   end
 
   def handle_info({:streaming_packet, packet}, socket) do
     # Add packet to batcher instead of processing immediately
-    if socket.assigns[:batcher_pid] do
-      PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-    else
-      handle_info_postgres_packet(packet, socket)
-    end
+    _ =
+      if socket.assigns[:batcher_pid] do
+        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
+      else
+        handle_info_postgres_packet(packet, socket)
+      end
 
     {:noreply, socket}
   end
@@ -1860,39 +1864,45 @@ defmodule AprsmeWeb.MapLive.Index do
   @impl true
   def terminate(_reason, socket) do
     # Unregister from connection monitor
-    if Application.get_env(:aprsme, :cluster_enabled, false) and
-         not socket.assigns[:connection_draining] do
-      Aprsme.ConnectionMonitor.unregister_connection()
-    end
+    _ =
+      if Application.get_env(:aprsme, :cluster_enabled, false) and
+           not socket.assigns[:connection_draining] do
+        Aprsme.ConnectionMonitor.unregister_connection()
+      end
 
     # Cleanup spatial registration if we have a client ID
-    if socket.assigns[:spatial_client_id] do
-      Aprsme.SpatialPubSub.unregister_client(socket.assigns.spatial_client_id)
-    end
+    _ =
+      if socket.assigns[:spatial_client_id] do
+        Aprsme.SpatialPubSub.unregister_client(socket.assigns.spatial_client_id)
+      end
 
     # Unsubscribe from StreamingPacketsPubSub
-    Aprsme.StreamingPacketsPubSub.unsubscribe(self())
+    _ = Aprsme.StreamingPacketsPubSub.unsubscribe(self())
 
     # Unsubscribe from PubSub topic subscribed in mount
-    Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+    _ = Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
 
-    if socket.assigns.buffer_timer, do: Process.cancel_timer(socket.assigns.buffer_timer)
+    _ = if socket.assigns.buffer_timer, do: Process.cancel_timer(socket.assigns.buffer_timer)
+
     # Clean up any pending bounds update timer
-    if socket.assigns[:bounds_update_timer] do
-      Process.cancel_timer(socket.assigns.bounds_update_timer)
-    end
+    _ =
+      if socket.assigns[:bounds_update_timer] do
+        Process.cancel_timer(socket.assigns.bounds_update_timer)
+      end
 
     # Clean up pending hover-end timer — set when the mouse leaves a marker
     # and only cleared when it re-enters; if the LV terminates between the two,
     # the timer would otherwise outlive the socket.
-    if socket.assigns[:hover_end_timer] do
-      Process.cancel_timer(socket.assigns.hover_end_timer)
-    end
+    _ =
+      if socket.assigns[:hover_end_timer] do
+        Process.cancel_timer(socket.assigns.hover_end_timer)
+      end
 
     # Clean up any pending batch tasks
-    if socket.assigns[:pending_batch_tasks] do
-      Enum.each(socket.assigns.pending_batch_tasks, &Process.cancel_timer/1)
-    end
+    _ =
+      if socket.assigns[:pending_batch_tasks] do
+        Enum.each(socket.assigns.pending_batch_tasks, &Process.cancel_timer/1)
+      end
 
     :ok
   end

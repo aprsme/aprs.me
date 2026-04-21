@@ -86,7 +86,7 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
   end
 
   defp check_pubsub do
-    Phoenix.PubSub.broadcast(Aprsme.PubSub, "health_check", :ping)
+    _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, "health_check", :ping)
     :ok
   rescue
     _ -> {:error, "PubSub check failed"}

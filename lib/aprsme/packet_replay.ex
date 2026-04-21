@@ -197,13 +197,14 @@ defmodule Aprsme.PacketReplay do
     )
 
     # Send notification to client that replay is starting
-    Endpoint.broadcast(state.replay_topic, "replay_started", %{
-      total_packets: Packets.get_historical_packet_count(Map.new(replay_opts)),
-      start_time: state.start_time,
-      end_time: state.end_time,
-      replay_speed: state.replay_speed,
-      bounds: state.bounds
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "replay_started", %{
+        total_packets: Packets.get_historical_packet_count(Map.new(replay_opts)),
+        start_time: state.start_time,
+        end_time: state.end_time,
+        replay_speed: state.replay_speed,
+        bounds: state.bounds
+      })
 
     # Get packets and start streaming
     replay_opts_map =
@@ -224,10 +225,11 @@ defmodule Aprsme.PacketReplay do
 
       [] ->
         # No packets found, end replay immediately
-        Endpoint.broadcast(state.replay_topic, "replay_complete", %{
-          packets_sent: 0,
-          message: "No matching packets found for replay"
-        })
+        _ =
+          Endpoint.broadcast(state.replay_topic, "replay_complete", %{
+            packets_sent: 0,
+            message: "No matching packets found for replay"
+          })
 
         {:stop, :normal, state}
     end
@@ -243,11 +245,12 @@ defmodule Aprsme.PacketReplay do
   @impl true
   def handle_info({:send_packet, packet, stream}, state) do
     # Send the packet to the client
-    Endpoint.broadcast(state.replay_topic, "historical_packet", %{
-      packet: sanitize_packet_for_transport(packet),
-      timestamp: packet.received_at,
-      is_historical: true
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "historical_packet", %{
+        packet: sanitize_packet_for_transport(packet),
+        timestamp: packet.received_at,
+        is_historical: true
+      })
 
     # Update counter
     new_packets_sent = state.packets_sent + 1
@@ -264,10 +267,11 @@ defmodule Aprsme.PacketReplay do
 
       [] ->
         # No more packets, end replay
-        Endpoint.broadcast(state.replay_topic, "replay_complete", %{
-          packets_sent: new_packets_sent,
-          message: "Replay complete"
-        })
+        _ =
+          Endpoint.broadcast(state.replay_topic, "replay_complete", %{
+            packets_sent: new_packets_sent,
+            message: "Replay complete"
+          })
 
         {:stop, :normal, state}
     end
@@ -276,14 +280,16 @@ defmodule Aprsme.PacketReplay do
   @impl true
   @spec handle_call(any(), {pid(), any()}, state()) :: {:reply, any(), state()}
   def handle_call(:pause, _from, state) do
-    if state.replay_timer do
-      Process.cancel_timer(state.replay_timer)
-    end
+    _ =
+      if state.replay_timer do
+        Process.cancel_timer(state.replay_timer)
+      end
 
-    Endpoint.broadcast(state.replay_topic, "replay_paused", %{
-      packets_sent: state.packets_sent,
-      last_packet_time: state.last_packet_time
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "replay_paused", %{
+        packets_sent: state.packets_sent,
+        last_packet_time: state.last_packet_time
+      })
 
     {:reply, :ok, %{state | paused: true, replay_timer: nil}}
   end
@@ -293,10 +299,11 @@ defmodule Aprsme.PacketReplay do
     # Force the next packet to be sent soon
     send(self(), {:continue_replay})
 
-    Endpoint.broadcast(state.replay_topic, "replay_resumed", %{
-      packets_sent: state.packets_sent,
-      last_packet_time: state.last_packet_time
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "replay_resumed", %{
+        packets_sent: state.packets_sent,
+        last_packet_time: state.last_packet_time
+      })
 
     {:reply, :ok, %{state | paused: false}}
   end
@@ -310,9 +317,10 @@ defmodule Aprsme.PacketReplay do
   @impl true
   def handle_call({:set_speed, speed}, _from, state) do
     # Update speed and notify client
-    Endpoint.broadcast(state.replay_topic, "replay_speed_changed", %{
-      replay_speed: speed
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "replay_speed_changed", %{
+        replay_speed: speed
+      })
 
     {:reply, :ok, %{state | replay_speed: speed}}
   end
@@ -320,9 +328,10 @@ defmodule Aprsme.PacketReplay do
   @impl true
   def handle_call({:update_filters, filters}, _from, state) do
     # Update filters - this requires restarting the replay
-    if state.replay_timer do
-      Process.cancel_timer(state.replay_timer)
-    end
+    _ =
+      if state.replay_timer do
+        Process.cancel_timer(state.replay_timer)
+      end
 
     # Update state with new filters
     new_state =
@@ -378,15 +387,17 @@ defmodule Aprsme.PacketReplay do
   @spec terminate(any(), state()) :: :ok
   def terminate(_reason, state) do
     # Clean up any timers
-    if state.replay_timer do
-      Process.cancel_timer(state.replay_timer)
-    end
+    _ =
+      if state.replay_timer do
+        Process.cancel_timer(state.replay_timer)
+      end
 
     # Notify client that replay has ended
-    Endpoint.broadcast(state.replay_topic, "replay_stopped", %{
-      packets_sent: state.packets_sent,
-      message: "Replay stopped"
-    })
+    _ =
+      Endpoint.broadcast(state.replay_topic, "replay_stopped", %{
+        packets_sent: state.packets_sent,
+        message: "Replay stopped"
+      })
 
     :ok
   end
@@ -398,7 +409,7 @@ defmodule Aprsme.PacketReplay do
     {:via, Registry, {Aprsme.ReplayRegistry, "replay:#{user_id}"}}
   end
 
-  @spec sanitize_packet_for_transport(any()) :: map()
+  @spec sanitize_packet_for_transport(struct()) :: map()
   defp sanitize_packet_for_transport(packet) do
     # Convert to map and ensure all fields are JSON-safe
     packet

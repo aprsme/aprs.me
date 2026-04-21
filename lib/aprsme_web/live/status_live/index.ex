@@ -25,13 +25,14 @@ defmodule AprsmeWeb.StatusLive.Index do
         loading: false
       )
 
-    if connected?(socket) do
-      # Subscribe to status updates via PubSub
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "aprs_status")
+    _ =
+      if connected?(socket) do
+        # Subscribe to status updates via PubSub
+        :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "aprs_status")
 
-      # Schedule the first refresh with a slight delay
-      Process.send_after(self(), :refresh_status, 500)
-    end
+        # Schedule the first refresh with a slight delay
+        Process.send_after(self(), :refresh_status, 500)
+      end
 
     {:ok, socket}
   end
@@ -41,31 +42,32 @@ defmodule AprsmeWeb.StatusLive.Index do
     # Refresh status asynchronously using supervised task
     self_pid = self()
 
-    Task.Supervisor.start_child(Aprsme.BroadcastTaskSupervisor, fn ->
-      try do
-        status = get_aprs_status()
-        send(self_pid, {:status_updated, status})
-      rescue
-        error ->
-          Logger.error("Failed to refresh APRS status: #{inspect(error)}")
-          # Send empty/default status on error
-          send(
-            self_pid,
-            {:status_updated,
-             %{
-               connected: false,
-               uptime_seconds: 0,
-               data_rate: 0,
-               packet_stats: %{
-                 packets_per_second: 0,
-                 last_packet_at: nil
-               },
-               stored_packet_count: 0,
-               error: "Failed to fetch status"
-             }}
-          )
-      end
-    end)
+    _ =
+      Task.Supervisor.start_child(Aprsme.BroadcastTaskSupervisor, fn ->
+        try do
+          status = get_aprs_status()
+          send(self_pid, {:status_updated, status})
+        rescue
+          error ->
+            Logger.error("Failed to refresh APRS status: #{inspect(error)}")
+            # Send empty/default status on error
+            send(
+              self_pid,
+              {:status_updated,
+               %{
+                 connected: false,
+                 uptime_seconds: 0,
+                 data_rate: 0,
+                 packet_stats: %{
+                   packets_per_second: 0,
+                   last_packet_at: nil
+                 },
+                 stored_packet_count: 0,
+                 error: "Failed to fetch status"
+               }}
+            )
+        end
+      end)
 
     # Schedule next refresh
     schedule_refresh()

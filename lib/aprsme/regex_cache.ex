@@ -25,7 +25,7 @@ defmodule Aprsme.RegexCache do
   @impl true
   def init(_) do
     # Table stores {pattern, regex, last_access_counter}
-    :ets.new(@table_name, [:set, :protected, :named_table, read_concurrency: true])
+    _table = :ets.new(@table_name, [:set, :protected, :named_table, read_concurrency: true])
     {:ok, %{counter: 0}}
   end
 

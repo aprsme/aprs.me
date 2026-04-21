@@ -18,7 +18,7 @@ defmodule Aprsme.Cluster.PacketReceiver do
   @impl true
   def init(_opts) do
     # Subscribe to distributed packets
-    PacketDistributor.subscribe()
+    :ok = PacketDistributor.subscribe()
 
     Logger.info("Started packet receiver on node #{node()}")
 

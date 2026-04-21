@@ -13,7 +13,7 @@ defmodule AprsmeWeb.MapLive.UrlParams do
   Parse map state from URL parameters.
   Returns {map_center, zoom} tuple with validated coordinates.
   """
-  @spec parse_map_params(map()) :: {map(), integer()}
+  @spec parse_map_params(map()) :: {%{lat: float(), lng: float()}, integer()}
   def parse_map_params(params) do
     lat = parse_latitude(Map.get(params, "lat"))
     lng = parse_longitude(Map.get(params, "lng"))
@@ -72,12 +72,12 @@ defmodule AprsmeWeb.MapLive.UrlParams do
   @doc """
   Get default map center coordinates.
   """
-  @spec default_center() :: map()
+  @spec default_center() :: %{lat: float(), lng: float()}
   def default_center, do: @default_center
 
   @doc """
   Get default zoom level.
   """
-  @spec default_zoom() :: integer()
+  @spec default_zoom() :: 5
   def default_zoom, do: @default_zoom
 end

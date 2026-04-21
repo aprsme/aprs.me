@@ -210,7 +210,19 @@ defmodule Aprsme.EncodingUtils do
       iex> :foo in Aprsme.EncodingUtils.weather_fields()
       false
   """
-  @spec weather_fields() :: [atom()]
+  @spec weather_fields() :: [
+          :temperature
+          | :humidity
+          | :wind_speed
+          | :wind_direction
+          | :wind_gust
+          | :pressure
+          | :rain_1h
+          | :rain_24h
+          | :rain_since_midnight
+          | :snow,
+          ...
+        ]
   def weather_fields do
     [
       :temperature,
@@ -371,7 +383,12 @@ defmodule Aprsme.EncodingUtils do
       iex> Aprsme.EncodingUtils.encoding_info(<<72, 101, 211, 108, 111>>)
       %{valid_utf8: false, byte_count: 5, char_count: nil, invalid_at: 2}
   """
-  @spec encoding_info(binary()) :: map()
+  @spec encoding_info(binary()) :: %{
+          valid_utf8: boolean(),
+          byte_count: non_neg_integer(),
+          char_count: non_neg_integer() | nil,
+          invalid_at: non_neg_integer() | nil
+        }
   def encoding_info(binary) when is_binary(binary) do
     Encoding.encoding_info(binary)
   end

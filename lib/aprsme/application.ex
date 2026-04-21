@@ -10,7 +10,7 @@ defmodule Aprsme.Application do
   @impl true
   def start(_type, _args) do
     # Initialize deployment timestamp
-    Aprsme.Release.init()
+    _ = Aprsme.Release.init()
 
     # Run migrations on startup
     migrate()
@@ -83,17 +83,18 @@ defmodule Aprsme.Application do
     {:ok, sup} = Supervisor.start_link(children, opts)
 
     # Attach error notification telemetry handler
-    Aprsme.ErrorNotifier.attach()
+    _ = Aprsme.ErrorNotifier.attach()
 
     # Now that the Repo is started, run the refresh in a background task
     # Skip in test environment to avoid DBConnection.OwnershipError
     env = Application.get_env(:aprsme, :env)
 
-    if env != :test do
-      Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
-        Aprsme.DeviceIdentification.maybe_refresh_devices()
-      end)
-    end
+    _ =
+      if env != :test do
+        Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+          Aprsme.DeviceIdentification.maybe_refresh_devices()
+        end)
+      end
 
     {:ok, sup}
   end
@@ -191,11 +192,11 @@ defmodule Aprsme.Application do
 
     # Create ETS tables for caching — use :public so the Cache GenServer (a separate process)
     # can write to these tables; write_concurrency improves throughput under concurrent writes.
-    :ets.new(:query_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
-    :ets.new(:device_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
-    :ets.new(:symbol_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
-    :ets.new(:aprsme, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
-    :ets.insert(:aprsme, {:message_number, 0})
+    _ = :ets.new(:query_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    _ = :ets.new(:device_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    _ = :ets.new(:symbol_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    _ = :ets.new(:aprsme, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
+    _ = :ets.insert(:aprsme, {:message_number, 0})
 
     [
       # ETS-based rate limiter

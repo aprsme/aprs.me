@@ -15,6 +15,7 @@ defmodule Aprsme.MixProject do
       listeners: [Phoenix.CodeReloader],
       dialyzer: [
         ignore_warnings: ".dialyzer_ignore.exs",
+        flags: [:error_handling, :underspecs, :unmatched_returns],
         plt_file:
           {:no_warn,
            "_build/dev/dialyxir_erlang-#{:erlang.system_info(:otp_release)}_elixir-#{System.version()}_deps-dev.plt"}
