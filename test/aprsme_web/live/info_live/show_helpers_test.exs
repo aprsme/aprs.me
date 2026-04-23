@@ -99,4 +99,47 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
       assert d > 0
     end
   end
+
+  describe "parse_path_with_links/1" do
+    test "returns empty list for non-binary input" do
+      assert Show.parse_path_with_links(nil) == []
+      assert Show.parse_path_with_links("") == []
+      assert Show.parse_path_with_links(123) == []
+    end
+
+    test "splits on commas and links plain callsigns" do
+      result = Show.parse_path_with_links("K5ABC-1,W1XYZ")
+      assert [{:link, "K5ABC-1", "K5ABC-1"}, {:link, "W1XYZ", "W1XYZ"}] = result
+    end
+
+    test "preserves the heard-via asterisk in the display text" do
+      assert [{:link, "K5ABC", "K5ABC*"}] = Show.parse_path_with_links("K5ABC*")
+    end
+
+    test "does not link WIDE/TRACE/RELAY/TCPIP path aliases" do
+      assert [{:text, "WIDE1-1", "WIDE1-1"}] = Show.parse_path_with_links("WIDE1-1")
+      assert [{:text, "TRACE3-3", "TRACE3-3"}] = Show.parse_path_with_links("TRACE3-3")
+      assert [{:text, "RELAY", "RELAY"}] = Show.parse_path_with_links("RELAY")
+      assert [{:text, "TCPIP*", "TCPIP*"}] = Show.parse_path_with_links("TCPIP*")
+    end
+
+    test "does not link q-constructs" do
+      assert [{:text, "qAC", "qAC"}] = Show.parse_path_with_links("qAC")
+      assert [{:text, "qAR", "qAR"}] = Show.parse_path_with_links("qAR")
+    end
+
+    test "trims whitespace before linking" do
+      assert [{:link, "K5ABC", "K5ABC"}] = Show.parse_path_with_links(" K5ABC ")
+    end
+
+    test "mixes links and text in a single path" do
+      result = Show.parse_path_with_links("K5ABC*,WIDE1-1,W1XYZ")
+
+      assert [
+               {:link, "K5ABC", "K5ABC*"},
+               {:text, "WIDE1-1", "WIDE1-1"},
+               {:link, "W1XYZ", "W1XYZ"}
+             ] = result
+    end
+  end
 end

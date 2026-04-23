@@ -599,23 +599,34 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp parse_path_element_with_link(element) do
     element = String.trim(element)
-
-    # Check if it's a callsign (with or without SSID)
-    if Regex.match?(~r/^[A-Z0-9]{1,6}(-\d{1,2})?(\*)?$/, element) and
-         not String.starts_with?(element, "WIDE") and
-         not String.starts_with?(element, "TRACE") and
-         not String.starts_with?(element, "RELAY") and
-         not String.starts_with?(element, "TCPIP") and
-         not String.starts_with?(element, "q") do
-      # Remove asterisk if present (indicates the packet was digipeated through this station)
-      callsign = String.replace(element, "*", "")
-      display = if String.ends_with?(element, "*"), do: "#{callsign}*", else: callsign
-      {:link, callsign, display}
-    else
-      # Not a linkable callsign, just return as text
-      {:text, element, element}
-    end
+    classify_path_element(linkable_callsign?(element), element)
   end
+
+  # Only real callsigns (not digipeater aliases or q-constructs) become links.
+  defp linkable_callsign?(element) do
+    Regex.match?(~r/^[A-Z0-9]{1,6}(-\d{1,2})?(\*)?$/, element) and
+      not path_alias?(element)
+  end
+
+  defp path_alias?(element) do
+    String.starts_with?(element, "WIDE") or
+      String.starts_with?(element, "TRACE") or
+      String.starts_with?(element, "RELAY") or
+      String.starts_with?(element, "TCPIP") or
+      String.starts_with?(element, "q")
+  end
+
+  # Strip the trailing `*` from the canonical callsign while preserving it
+  # in the display string so the UI still shows "was-heard-via" markers.
+  defp classify_path_element(true, element) do
+    callsign = String.replace(element, "*", "")
+    {:link, callsign, display_for_element(String.ends_with?(element, "*"), callsign)}
+  end
+
+  defp classify_path_element(false, element), do: {:text, element, element}
+
+  defp display_for_element(true, callsign), do: "#{callsign}*"
+  defp display_for_element(false, callsign), do: callsign
 
   defp decode_path_element(element) do
     element = String.trim(element)
