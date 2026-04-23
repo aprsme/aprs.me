@@ -172,11 +172,9 @@ defmodule Aprsme.Cache do
   @impl true
   def handle_call({:stats, cache_name}, _from, state) do
     result =
-      try do
-        info = :ets.info(cache_name)
-        {:ok, %{size: Keyword.get(info, :size, 0)}}
-      rescue
-        ArgumentError -> {:error, :no_cache}
+      case :ets.info(cache_name) do
+        :undefined -> {:error, :no_cache}
+        info when is_list(info) -> {:ok, %{size: Keyword.get(info, :size, 0)}}
       end
 
     {:reply, result, state}
