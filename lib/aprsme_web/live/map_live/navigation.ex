@@ -21,25 +21,32 @@ defmodule AprsmeWeb.MapLive.Navigation do
   def determine_map_location(params, session) do
     {url_center, url_zoom} = UrlParams.parse_map_params(params)
     has_explicit_url_params = UrlParams.has_explicit_url_params?(params)
+    geo = session["ip_geolocation"]
 
     Logger.info(
-      "determine_map_location: session ip_geolocation=#{inspect(session["ip_geolocation"])}, has_explicit_url_params=#{has_explicit_url_params}"
+      "determine_map_location: session ip_geolocation=#{inspect(geo)}, has_explicit_url_params=#{has_explicit_url_params}"
     )
 
-    case session["ip_geolocation"] do
-      %{"lat" => lat, "lng" => lng} when is_number(lat) and is_number(lng) ->
-        if has_explicit_url_params do
-          Logger.info("Using URL params over geolocation: center=#{inspect(url_center)}, zoom=#{url_zoom}")
-          {url_center, url_zoom, false}
-        else
-          Logger.info("Using IP geolocation: lat=#{lat}, lng=#{lng}, zoom=11")
-          {%{lat: lat, lng: lng}, 11, true}
-        end
+    resolve_location(geo, has_explicit_url_params, url_center, url_zoom)
+  end
 
-      _ ->
-        Logger.info("No IP geolocation in session, using defaults")
-        {url_center, url_zoom, !has_explicit_url_params}
-    end
+  # Explicit URL params always win over geolocation.
+  defp resolve_location(_geo, true, url_center, url_zoom) do
+    Logger.info("Using URL params over geolocation: center=#{inspect(url_center)}, zoom=#{url_zoom}")
+    {url_center, url_zoom, false}
+  end
+
+  # Valid geolocation + no explicit URL params → use the geolocation.
+  defp resolve_location(%{"lat" => lat, "lng" => lng}, false, _url_center, _url_zoom)
+       when is_number(lat) and is_number(lng) do
+    Logger.info("Using IP geolocation: lat=#{lat}, lng=#{lng}, zoom=11")
+    {%{lat: lat, lng: lng}, 11, true}
+  end
+
+  # No usable geolocation → fall back to URL/defaults.
+  defp resolve_location(_geo, has_explicit_url_params, url_center, url_zoom) do
+    Logger.info("No IP geolocation in session, using defaults")
+    {url_center, url_zoom, !has_explicit_url_params}
   end
 
   @doc """
@@ -47,27 +54,20 @@ defmodule AprsmeWeb.MapLive.Navigation do
   Returns {final_map_center, final_map_zoom}.
   """
   @spec handle_callsign_tracking(binary(), map(), integer(), boolean()) :: {map(), integer()}
-  def handle_callsign_tracking(tracked_callsign, map_center, map_zoom, has_explicit_url_params) do
-    if tracked_callsign != "" and not has_explicit_url_params do
-      try do
-        case Packets.get_latest_packet_for_callsign(tracked_callsign) do
-          %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
-            {%{lat: lat, lng: lon}, 12}
+  def handle_callsign_tracking("", map_center, map_zoom, _), do: {map_center, map_zoom}
+  def handle_callsign_tracking(_, map_center, map_zoom, true), do: {map_center, map_zoom}
 
-          _ ->
-            {map_center, map_zoom}
-        end
-      rescue
-        # Handle database connection errors gracefully (especially in tests)
-        DBConnection.OwnershipError ->
-          {map_center, map_zoom}
+  def handle_callsign_tracking(tracked_callsign, map_center, map_zoom, false) do
+    case Packets.get_latest_packet_for_callsign(tracked_callsign) do
+      %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
+        {%{lat: lat, lng: lon}, 12}
 
-        _ ->
-          {map_center, map_zoom}
-      end
-    else
-      {map_center, map_zoom}
+      _ ->
+        {map_center, map_zoom}
     end
+  rescue
+    # Handle database connection errors gracefully (especially in tests).
+    _error -> {map_center, map_zoom}
   end
 
   @doc """
@@ -77,12 +77,15 @@ defmodule AprsmeWeb.MapLive.Navigation do
   def handle_callsign_search("", socket), do: {:noreply, socket}
 
   def handle_callsign_search(callsign, socket) do
-    if ParamUtils.valid_callsign?(callsign) do
-      # Navigate to the new URL structure with the callsign as a path param
-      {:noreply, LiveView.push_navigate(socket, to: "/#{callsign}")}
-    else
-      {:noreply, LiveView.put_flash(socket, :error, "Invalid callsign format")}
-    end
+    dispatch_callsign_search(ParamUtils.valid_callsign?(callsign), callsign, socket)
+  end
+
+  defp dispatch_callsign_search(true, callsign, socket) do
+    {:noreply, LiveView.push_navigate(socket, to: "/#{callsign}")}
+  end
+
+  defp dispatch_callsign_search(false, _callsign, socket) do
+    {:noreply, LiveView.put_flash(socket, :error, "Invalid callsign format")}
   end
 
   @doc """

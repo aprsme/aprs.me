@@ -75,14 +75,11 @@ defmodule Aprsme.Performance.InsertOptimizer do
 
   @impl true
   def handle_cast({:record_metrics, batch_size, duration_ms, success_count}, state) do
-    # Calculate throughput (packets per second)
-    throughput = if duration_ms > 0, do: success_count / (duration_ms / 1000), else: 0
-
     metric = %{
       batch_size: batch_size,
       duration_ms: duration_ms,
       success_count: success_count,
-      throughput: throughput,
+      throughput: throughput(success_count, duration_ms),
       timestamp: System.monotonic_time(:millisecond)
     }
 
@@ -91,6 +88,11 @@ defmodule Aprsme.Performance.InsertOptimizer do
 
     {:noreply, %{state | performance_history: new_history}}
   end
+
+  # Packets-per-second, or 0 when the batch completed instantly (avoid div-by-0).
+  defp throughput(_count, 0), do: 0
+  defp throughput(_count, duration_ms) when duration_ms < 0, do: 0
+  defp throughput(count, duration_ms), do: count / (duration_ms / 1000)
 
   @impl true
   def handle_info(:optimize_settings, state) do
@@ -103,43 +105,44 @@ defmodule Aprsme.Performance.InsertOptimizer do
     Process.send_after(self(), :optimize_settings, @optimization_check_interval)
   end
 
-  defp optimize_based_on_performance(state) do
-    if length(state.performance_history) >= 3 do
-      # Analyze recent performance
-      recent_metrics = Enum.take(state.performance_history, 5)
-      total_throughput = recent_metrics |> Enum.map(& &1.throughput) |> Enum.sum()
-      avg_throughput = total_throughput / length(recent_metrics)
-      total_duration = recent_metrics |> Enum.map(& &1.duration_ms) |> Enum.sum()
-      avg_duration = total_duration / length(recent_metrics)
+  # Require at least three samples before doing anything — match directly on the
+  # list prefix instead of calling length/1 so we short-circuit for short lists.
+  defp optimize_based_on_performance(%{performance_history: [_, _, _ | _] = history} = state) do
+    recent_metrics = Enum.take(history, 5)
+    sample_size = length(recent_metrics)
+    avg_throughput = average(recent_metrics, & &1.throughput, sample_size)
+    avg_duration = average(recent_metrics, & &1.duration_ms, sample_size)
 
-      # Adjust batch size based on performance
-      new_batch_size = calculate_optimal_batch_size(avg_throughput, avg_duration, state.current_batch_size)
+    new_batch_size = calculate_optimal_batch_size(avg_throughput, avg_duration, state.current_batch_size)
+    new_insert_options = calculate_insert_options(avg_duration)
 
-      # Adjust INSERT options based on system load
-      new_insert_options = calculate_insert_options(avg_duration)
+    Logger.debug(
+      "INSERT optimization: batch_size=#{new_batch_size}, avg_throughput=#{Float.round(avg_throughput, 2)} pps"
+    )
 
-      Logger.debug(
-        "INSERT optimization: batch_size=#{new_batch_size}, avg_throughput=#{Float.round(avg_throughput, 2)} pps"
-      )
+    :telemetry.execute([:aprsme, :insert_optimizer, :batch_size], %{value: new_batch_size}, %{})
+    :telemetry.execute([:aprsme, :insert_optimizer, :throughput], %{value: avg_throughput}, %{})
+    :telemetry.execute([:aprsme, :insert_optimizer, :duration], %{value: avg_duration}, %{})
+    maybe_emit_optimization(new_batch_size, state.current_batch_size)
 
-      # Emit telemetry for monitoring
-      :telemetry.execute([:aprsme, :insert_optimizer, :batch_size], %{value: new_batch_size}, %{})
-      :telemetry.execute([:aprsme, :insert_optimizer, :throughput], %{value: avg_throughput}, %{})
-      :telemetry.execute([:aprsme, :insert_optimizer, :duration], %{value: avg_duration}, %{})
-
-      if new_batch_size != state.current_batch_size do
-        :telemetry.execute([:aprsme, :insert_optimizer, :optimizations], %{count: 1}, %{})
-      end
-
-      %{
-        state
-        | current_batch_size: new_batch_size,
-          insert_options: new_insert_options,
-          last_optimization: System.monotonic_time(:millisecond)
-      }
-    else
+    %{
       state
-    end
+      | current_batch_size: new_batch_size,
+        insert_options: new_insert_options,
+        last_optimization: System.monotonic_time(:millisecond)
+    }
+  end
+
+  defp optimize_based_on_performance(state), do: state
+
+  defp average(items, getter, count) do
+    items |> Enum.map(getter) |> Enum.sum() |> Kernel./(count)
+  end
+
+  defp maybe_emit_optimization(same, same), do: :ok
+
+  defp maybe_emit_optimization(_new, _old) do
+    :telemetry.execute([:aprsme, :insert_optimizer, :optimizations], %{count: 1}, %{})
   end
 
   defp calculate_optimal_batch_size(avg_throughput, avg_duration, current_batch_size) do
@@ -158,20 +161,16 @@ defmodule Aprsme.Performance.InsertOptimizer do
     end
   end
 
-  defp calculate_insert_options(avg_duration) do
-    base_options = default_insert_options()
-
-    # If INSERTs are taking too long, use more aggressive optimizations
-    if avg_duration > 3000 do
-      Keyword.merge(base_options,
-        returning: false,
-        on_conflict: :nothing,
-        timeout: 30_000
-      )
-    else
-      base_options
-    end
+  # When INSERTs are slow (>3s avg), use a longer timeout; otherwise stick with defaults.
+  defp calculate_insert_options(avg_duration) when avg_duration > 3_000 do
+    Keyword.merge(default_insert_options(),
+      returning: false,
+      on_conflict: :nothing,
+      timeout: 30_000
+    )
   end
+
+  defp calculate_insert_options(_avg_duration), do: default_insert_options()
 
   defp default_insert_options do
     [
