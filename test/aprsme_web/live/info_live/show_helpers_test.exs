@@ -165,4 +165,33 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
       assert html =~ "<div"
     end
   end
+
+  describe "position_changed_for_test/2" do
+    test "returns true when current packet is nil" do
+      assert Show.position_changed_for_test(nil, %{lat: 1.0, lon: 1.0})
+    end
+
+    test "returns false when new packet is nil" do
+      refute Show.position_changed_for_test(%{lat: 1.0, lon: 1.0}, nil)
+    end
+
+    test "returns false when positions are identical" do
+      current = %{lat: 33.0, lon: -96.0}
+      new = %{lat: 33.0, lon: -96.0}
+      refute Show.position_changed_for_test(current, new)
+    end
+
+    test "returns true when position changes by more than threshold" do
+      current = %{lat: 33.0, lon: -96.0}
+      new = %{lat: 33.01, lon: -96.0}
+      assert Show.position_changed_for_test(current, new)
+    end
+
+    test "returns true when either coordinate is nil" do
+      assert Show.position_changed_for_test(%{lat: nil, lon: -96.0}, %{lat: 33.0, lon: -96.0})
+      assert Show.position_changed_for_test(%{lat: 33.0, lon: nil}, %{lat: 33.0, lon: -96.0})
+      assert Show.position_changed_for_test(%{lat: 33.0, lon: -96.0}, %{lat: nil, lon: -96.0})
+      assert Show.position_changed_for_test(%{lat: 33.0, lon: -96.0}, %{lat: 33.0, lon: nil})
+    end
+  end
 end

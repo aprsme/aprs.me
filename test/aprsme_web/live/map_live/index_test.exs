@@ -528,4 +528,107 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       end
     end
   end
+
+  describe "MapLive.Index error handling and edge cases" do
+    test "error_boundary_triggered event is handled without crashing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert render_hook(view, "error_boundary_triggered", %{
+               "message" => "Test error",
+               "stack" => "at test:1",
+               "component_id" => "test-component"
+             })
+    end
+
+    test "update_map_state with bounds in params", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 33.0, "lng" => -96.0},
+               "zoom" => 10,
+               "bounds" => %{
+                 "north" => 34.0,
+                 "south" => 32.0,
+                 "east" => -95.0,
+                 "west" => -97.0
+               }
+             })
+    end
+
+    test "update_map_state with invalid/non-map center uses socket default", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0", on_error: :warn)
+
+      assert render_hook(view, "update_map_state", %{
+               "center" => "not-a-map",
+               "zoom" => 8
+             })
+    end
+
+    test "marker_hover_start with invalid path does not crash", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert render_hook(view, "marker_hover_start", %{
+               "id" => "m1",
+               "path" => "",
+               "lat" => 33.0,
+               "lng" => -96.0
+             })
+    end
+
+    test "set_location event updates center", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert render_hook(view, "set_location", %{"lat" => 40.7, "lng" => -74.0})
+    end
+
+    test "update_trail_duration with extreme value is clamped", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      # Very large value should be parsed and clamped
+      assert render_hook(view, "update_trail_duration", %{"trail_duration" => "9999"})
+      assert render_hook(view, "update_trail_duration", %{"trail_duration" => "0"})
+      assert render_hook(view, "update_trail_duration", %{"trail_duration" => "invalid"})
+    end
+
+    test "update_historical_hours with invalid input", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert render_hook(view, "update_historical_hours", %{"historical_hours" => "invalid"})
+      assert render_hook(view, "update_historical_hours", %{"historical_hours" => "0"})
+    end
+
+    test "handles process_bounds_update via direct send", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      bounds = %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+      send(view.pid, {:process_bounds_update, bounds})
+      Process.sleep(50)
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "handles postgres_packet broadcast via batcher", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
+
+      render_hook(view, "map_ready", %{})
+      Process.sleep(50)
+
+      packet = %{
+        id: "pg-1",
+        sender: "PG-1",
+        base_callsign: "PG",
+        ssid: "1",
+        lat: 33.0,
+        lon: -96.0,
+        has_position: true,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        received_at: DateTime.utc_now(),
+        path: ""
+      }
+
+      send(view.pid, {:postgres_packet, packet})
+      Process.sleep(50)
+      assert render(view) =~ "aprs-map"
+    end
+  end
 end

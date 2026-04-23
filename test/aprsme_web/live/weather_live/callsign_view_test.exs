@@ -77,5 +77,68 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       # returned as-is.
       assert CallsignView.format_weather_value(%{humidity: "65"}, :humidity, "en") == "65"
     end
+
+    test "returns nil for unparseable string values on tracked keys" do
+      assert CallsignView.format_weather_value(%{temperature: "not-a-number"}, :temperature, "en") ==
+               nil
+    end
+
+    test "returns stringified value for untracked numeric keys" do
+      # humidity is numeric but not in the formatter map — passes through as string.
+      assert CallsignView.format_weather_value(%{humidity: 65}, :humidity, "en") == "65"
+    end
+
+    test "formats rain fields with units" do
+      result = CallsignView.format_weather_value(%{rain_1h: 0.25}, :rain_1h, "en")
+      assert is_binary(result)
+      assert String.contains?(result, " ")
+    end
+  end
+
+  describe "live packet broadcast handling" do
+    test "ignores non-matching postgres_packet broadcasts", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/OWNCALL", on_error: :warn)
+
+      # Broadcast an unrelated packet with no weather data
+      unrelated = %{
+        sender: "DIFFERENT",
+        temperature: nil,
+        humidity: nil,
+        pressure: nil,
+        wind_speed: nil,
+        wind_direction: nil,
+        rain_1h: nil
+      }
+
+      send(lv.pid, {:postgres_packet, unrelated})
+      Process.sleep(20)
+      assert Process.alive?(lv.pid)
+    end
+
+    test "ignores postgres_packet with wrong callsign", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/MYCALL", on_error: :warn)
+
+      wrong_call = %{
+        sender: "OTHER",
+        temperature: 72.5,
+        humidity: 50,
+        pressure: nil,
+        wind_speed: nil,
+        wind_direction: nil,
+        rain_1h: nil
+      }
+
+      send(lv.pid, {:postgres_packet, wrong_call})
+      Process.sleep(20)
+      assert Process.alive?(lv.pid)
+    end
+
+    test "ignores unknown messages without crashing", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/UNKCALL", on_error: :warn)
+
+      send(lv.pid, :some_unknown_message)
+      Process.sleep(20)
+      assert Process.alive?(lv.pid)
+    end
   end
 end

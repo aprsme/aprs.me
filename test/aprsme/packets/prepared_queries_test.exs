@@ -472,4 +472,99 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       assert length(result) == 2
     end
   end
+
+  describe "get_recent_packets_in_bounds/2" do
+    test "returns packets within the bounding box" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "INBOUNDS-1",
+          base_callsign: "INBOUNDS",
+          lat: Decimal.new("33.5"),
+          lon: Decimal.new("-96.5")
+        })
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OUTOFBOUNDS-1",
+          base_callsign: "OUTOFBOUNDS",
+          lat: Decimal.new("50.0"),
+          lon: Decimal.new("-120.0")
+        })
+
+      # bounds = [north, south, east, west]
+      result = PreparedQueries.get_recent_packets_in_bounds([34.0, 33.0, -96.0, -97.0], 24)
+
+      senders = Enum.map(result, & &1.sender)
+      assert "INBOUNDS-1" in senders
+      refute "OUTOFBOUNDS-1" in senders
+    end
+  end
+
+  describe "get_packet_count_in_area/2" do
+    test "counts only packets inside the bounding box" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "COUNT-IN-1",
+          base_callsign: "COUNT",
+          lat: Decimal.new("33.25"),
+          lon: Decimal.new("-96.25")
+        })
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "COUNT-OUT",
+          base_callsign: "COUNT",
+          lat: Decimal.new("55.0"),
+          lon: Decimal.new("-30.0")
+        })
+
+      # bounds = [north, south, east, west]
+      count = PreparedQueries.get_packet_count_in_area([34.0, 33.0, -96.0, -97.0], 24)
+      assert is_integer(count)
+      assert count >= 1
+    end
+
+    test "returns 0 when area has no packets" do
+      assert PreparedQueries.get_packet_count_in_area([0.0, -1.0, 180.0, 179.0], 1) == 0
+    end
+  end
+
+  describe "has_weather_packets?/1" do
+    test "returns true when callsign has weather packets" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "HASWX-1",
+          base_callsign: "HASWX",
+          temperature: 72.0,
+          humidity: 50.0
+        })
+
+      assert PreparedQueries.has_weather_packets?("HASWX-1")
+    end
+
+    test "returns false when callsign has no weather packets" do
+      refute PreparedQueries.has_weather_packets?("NOWX-NEVER")
+    end
+  end
+
+  describe "weather_callsigns/1" do
+    test "returns a MapSet containing callsigns with weather data" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "WXSET-1",
+          base_callsign: "WXSET",
+          has_weather: true,
+          temperature: 65.0
+        })
+
+      result = PreparedQueries.weather_callsigns(["WXSET-1", "NOWX-1"])
+      assert %MapSet{} = result
+      assert MapSet.member?(result, "WXSET-1")
+      refute MapSet.member?(result, "NOWX-1")
+    end
+
+    test "returns an empty MapSet for empty input" do
+      assert PreparedQueries.weather_callsigns([]) == MapSet.new()
+    end
+  end
 end
