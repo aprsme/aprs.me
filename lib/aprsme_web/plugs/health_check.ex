@@ -42,21 +42,19 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
   end
 
   defp check_health(:readiness) do
-    # Readiness probe - fails when shutting down to stop new traffic
+    # Readiness probe - fails when shutting down to stop new traffic.
     health_status = Application.get_env(:aprsme, :health_status, :healthy)
+    readiness_status(health_status, shutting_down?())
+  end
 
-    cond do
-      health_status == :draining ->
-        {:error, "Application is draining connections"}
+  defp readiness_status(:draining, _shutting_down?), do: {:error, "Application is draining connections"}
 
-      shutting_down?() ->
-        {:error, "Application is shutting down"}
+  defp readiness_status(_status, true), do: {:error, "Application is shutting down"}
 
-      true ->
-        case full_health_checks() do
-          :ok -> {:ok, "OK"}
-          {:error, reason} -> {:error, "Readiness check failed: #{reason}"}
-        end
+  defp readiness_status(_status, false) do
+    case full_health_checks() do
+      :ok -> {:ok, "OK"}
+      {:error, reason} -> {:error, "Readiness check failed: #{reason}"}
     end
   end
 
@@ -94,23 +92,21 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
 
   defp shutting_down? do
     # Check if ShutdownHandler process exists and is shutting down
-    case Process.whereis(Aprsme.ShutdownHandler) do
-      nil ->
-        # Process doesn't exist, not shutting down
-        false
+    Aprsme.ShutdownHandler |> Process.whereis() |> ask_shutting_down?()
+  end
 
-      pid when is_pid(pid) ->
-        # Process exists, check if alive and call it
-        if Process.alive?(pid) do
-          try do
-            GenServer.call(pid, :shutting_down?, 5000)
-          catch
-            :exit, _ -> false
-            _, _ -> false
-          end
-        else
-          false
-        end
-    end
+  # No ShutdownHandler process → definitely not shutting down.
+  defp ask_shutting_down?(nil), do: false
+
+  defp ask_shutting_down?(pid) when is_pid(pid) do
+    ask_if_alive(Process.alive?(pid), pid)
+  end
+
+  defp ask_if_alive(false, _pid), do: false
+
+  defp ask_if_alive(true, pid) do
+    GenServer.call(pid, :shutting_down?, 5000)
+  catch
+    _kind, _reason -> false
   end
 end

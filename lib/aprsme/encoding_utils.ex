@@ -293,35 +293,44 @@ defmodule Aprsme.EncodingUtils do
 
   defp sanitize_string_fields(packet) do
     Enum.reduce(@string_fields, packet, fn field, acc ->
-      string_key = to_string(field)
-      # Use sanitize_comment for comment field to strip Mic-E telemetry
-      sanitizer = if field == :comment, do: &sanitize_comment/1, else: &sanitize_string/1
-
-      cond do
-        Map.has_key?(acc, field) ->
-          Map.update(acc, field, nil, sanitizer)
-
-        Map.has_key?(acc, string_key) ->
-          Map.update(acc, string_key, nil, sanitizer)
-
-        true ->
-          acc
-      end
+      # sanitize_comment strips Mic-E telemetry; everything else uses the
+      # generic sanitizer.
+      sanitizer = field_sanitizer(field)
+      update_existing_key(acc, field, sanitizer)
     end)
   end
 
+  defp field_sanitizer(:comment), do: &sanitize_comment/1
+  defp field_sanitizer(_other), do: &sanitize_string/1
+
   defp sanitize_nested_map(packet, key, sanitizer) do
-    string_key = to_string(key)
+    update_existing_key(packet, key, nil_aware(sanitizer))
+  end
 
+  # Apply `sanitizer` to whichever key (atom or string) actually exists in the
+  # map. If neither is present, return the map unchanged.
+  defp update_existing_key(map, atom_key, sanitizer) do
+    string_key = to_string(atom_key)
+
+    case first_present_key(map, atom_key, string_key) do
+      nil -> map
+      key -> Map.update(map, key, nil, sanitizer)
+    end
+  end
+
+  defp first_present_key(map, atom_key, string_key) do
     cond do
-      Map.has_key?(packet, key) ->
-        Map.update(packet, key, nil, &if(is_nil(&1), do: nil, else: sanitizer.(&1)))
+      Map.has_key?(map, atom_key) -> atom_key
+      Map.has_key?(map, string_key) -> string_key
+      true -> nil
+    end
+  end
 
-      Map.has_key?(packet, string_key) ->
-        Map.update(packet, string_key, nil, &if(is_nil(&1), do: nil, else: sanitizer.(&1)))
-
-      true ->
-        packet
+  # Wraps a sanitizer so it passes `nil` values through unchanged.
+  defp nil_aware(sanitizer) do
+    fn
+      nil -> nil
+      value -> sanitizer.(value)
     end
   end
 

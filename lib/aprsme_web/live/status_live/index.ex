@@ -459,28 +459,20 @@ defmodule AprsmeWeb.StatusLive.Index do
     hours = div(rem(seconds, 86_400), 3600)
     minutes = div(rem(seconds, 3600), 60)
     secs = rem(seconds, 60)
-
-    cond do
-      days > 0 -> "#{days}d #{hours}h #{minutes}m #{secs}s"
-      hours > 0 -> "#{hours}h #{minutes}m #{secs}s"
-      minutes > 0 -> "#{minutes}m #{secs}s"
-      true -> "#{secs}s"
-    end
+    format_uptime_parts(days, hours, minutes, secs)
   end
 
-  defp calculate_health_score(aprs_status) do
-    cond do
-      not aprs_status.connected -> 1
-      # Less than 5 minutes
-      aprs_status.uptime_seconds < 300 -> 2
-      # Less than 1 hour
-      aprs_status.uptime_seconds < 3600 -> 3
-      # Less than 1 day
-      aprs_status.uptime_seconds < 86_400 -> 4
-      # More than 1 day
-      true -> 5
-    end
-  end
+  defp format_uptime_parts(d, h, m, s) when d > 0, do: "#{d}d #{h}h #{m}m #{s}s"
+  defp format_uptime_parts(_d, h, m, s) when h > 0, do: "#{h}h #{m}m #{s}s"
+  defp format_uptime_parts(_d, _h, m, s) when m > 0, do: "#{m}m #{s}s"
+  defp format_uptime_parts(_d, _h, _m, s), do: "#{s}s"
+
+  # Health score buckets: 1 = disconnected, 2–5 = connected by stability ramp.
+  defp calculate_health_score(%{connected: false}), do: 1
+  defp calculate_health_score(%{uptime_seconds: s}) when s < 300, do: 2
+  defp calculate_health_score(%{uptime_seconds: s}) when s < 3_600, do: 3
+  defp calculate_health_score(%{uptime_seconds: s}) when s < 86_400, do: 4
+  defp calculate_health_score(_), do: 5
 
   def get_health_description(score, connected) do
     case {score, connected} do
@@ -496,15 +488,13 @@ defmodule AprsmeWeb.StatusLive.Index do
   def format_time_ago(nil), do: gettext("Never")
 
   def format_time_ago(datetime) do
-    diff_seconds = DateTime.diff(DateTime.utc_now(), datetime)
-
-    cond do
-      diff_seconds < 60 -> gettext("%{count} seconds ago", count: diff_seconds)
-      diff_seconds < 3600 -> gettext("%{count} minutes ago", count: div(diff_seconds, 60))
-      diff_seconds < 86_400 -> gettext("%{count} hours ago", count: div(diff_seconds, 3600))
-      true -> gettext("%{count} days ago", count: div(diff_seconds, 86_400))
-    end
+    DateTime.utc_now() |> DateTime.diff(datetime) |> format_seconds_ago()
   end
+
+  defp format_seconds_ago(s) when s < 60, do: gettext("%{count} seconds ago", count: s)
+  defp format_seconds_ago(s) when s < 3_600, do: gettext("%{count} minutes ago", count: div(s, 60))
+  defp format_seconds_ago(s) when s < 86_400, do: gettext("%{count} hours ago", count: div(s, 3_600))
+  defp format_seconds_ago(s), do: gettext("%{count} days ago", count: div(s, 86_400))
 
   def format_number(number) when is_integer(number) do
     number
