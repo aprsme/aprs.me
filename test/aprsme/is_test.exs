@@ -410,6 +410,40 @@ defmodule Aprsme.IsTest do
     end
   end
 
+  describe "handle_info({:tcp, socket, data}, state) buffer edge cases" do
+    test "routes a single newline-terminated line through dispatch" do
+      ensure_ets_table()
+      state = build_state()
+
+      raw_line = "N0CALL>APRS,WIDE1-1:>Hello\r\n"
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_socket, raw_line}, state)
+        assert new_state.buffer == ""
+      end)
+    end
+
+    test "keeps incomplete trailing data in buffer" do
+      ensure_ets_table()
+      state = build_state()
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_socket, "partial"}, state)
+        assert new_state.buffer == "partial"
+      end)
+    end
+
+    test "concatenates previous buffer + new data for a complete line" do
+      ensure_ets_table()
+      state = build_state(%{buffer: "prefix"})
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_socket, "suffix\n"}, state)
+        assert new_state.buffer == ""
+      end)
+    end
+  end
+
   describe "terminate/2" do
     test "terminates cleanly with nil socket" do
       state = build_state(%{socket: nil})

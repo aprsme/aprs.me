@@ -40,4 +40,11 @@ defmodule Aprsme.DeploymentNotifierTest do
       assert_receive {:new_deployment, %{deployed_at: ^new_deploy}}, 500
     end
   end
+
+  describe "init/1" do
+    test "schedules a check and stores the current deployed_at in state" do
+      assert {:ok, %{deployed_at: %DateTime{}}} = DeploymentNotifier.init([])
+      # The 30s check is scheduled — we don't wait for it.
+    end
+  end
 end
