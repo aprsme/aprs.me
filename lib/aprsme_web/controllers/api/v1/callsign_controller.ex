@@ -44,18 +44,14 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
   end
 
   defp validate_callsign(callsign) when is_binary(callsign) do
-    # Remove any whitespace and convert to uppercase
     normalized = callsign |> String.trim() |> String.upcase()
-
-    if validate_callsign_format(normalized) do
-      {:ok, normalized}
-    else
-      {:error, :invalid_callsign}
-    end
+    check_callsign_format(validate_callsign_format(normalized), normalized)
   end
 
-  defp validate_callsign(nil), do: {:error, :invalid_callsign}
   defp validate_callsign(_), do: {:error, :invalid_callsign}
+
+  defp check_callsign_format(true, normalized), do: {:ok, normalized}
+  defp check_callsign_format(false, _normalized), do: {:error, :invalid_callsign}
 
   defp validate_callsign_format(callsign) do
     # Basic callsign validation

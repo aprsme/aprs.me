@@ -553,18 +553,17 @@ defmodule AprsmeWeb.CoreComponents do
     """
   end
 
-  # Helper function to safely generate row IDs
+  # Helper function to safely generate row IDs.
+  # Prefer the :id / "id" field on maps; hash the inspected row as a
+  # last-resort fallback. Non-map rows go through Phoenix.Param.
+  defp safe_row_id(%{id: id}), do: id
+  defp safe_row_id(%{"id" => id}), do: id
+
   defp safe_row_id(row) when is_map(row) do
-    cond do
-      Map.has_key?(row, :id) -> row.id
-      Map.has_key?(row, "id") -> row["id"]
-      true -> :md5 |> :crypto.hash(inspect(row)) |> Base.encode16() |> String.slice(0, 8)
-    end
+    :md5 |> :crypto.hash(inspect(row)) |> Base.encode16() |> String.slice(0, 8)
   end
 
-  defp safe_row_id(row) do
-    Phoenix.Param.to_param(row)
-  end
+  defp safe_row_id(row), do: Phoenix.Param.to_param(row)
 
   @doc ~S"""
   Renders a table with generic styling.
