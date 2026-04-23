@@ -74,11 +74,9 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   end
 
   defp dispatch_visibility({true, true}, packet, lat, lon, callsign_key, socket) do
-    existing_packet = socket.assigns.visible_packets[callsign_key]
-    {existing_lat, existing_lon, _} = CoordinateUtils.get_coordinates(existing_packet)
+    existing = socket.assigns.visible_packets[callsign_key]
 
-    if is_number(existing_lat) and is_number(existing_lon) and
-         GeoUtils.significant_movement?(existing_lat, existing_lon, lat, lon, 50) do
+    if moved_significantly?(existing, lat, lon) do
       handle_valid_postgres_packet(packet, lat, lon, socket)
     else
       new_visible_packets = Map.put(socket.assigns.visible_packets, callsign_key, packet)
@@ -88,23 +86,37 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
 
   defp dispatch_visibility(_, _packet, _lat, _lon, _callsign_key, socket), do: socket
 
+  # A station's marker is moved only if we can compare the two coordinates AND
+  # the delta exceeds the 50-meter significance threshold. Any missing/invalid
+  # existing coordinate means "not a significant move" (keep existing marker).
+  defp moved_significantly?(existing_packet, new_lat, new_lon) do
+    case CoordinateUtils.get_coordinates(existing_packet) do
+      {elat, elon, _} when is_number(elat) and is_number(elon) ->
+        GeoUtils.significant_movement?(elat, elon, new_lat, new_lon, 50)
+
+      _ ->
+        false
+    end
+  end
+
   @doc """
   Handle valid postgres packet by adding it to visible packets and displaying it.
   """
   @spec handle_valid_postgres_packet(map(), number() | nil, number() | nil, Socket.t()) :: Socket.t()
   def handle_valid_postgres_packet(packet, _lat, _lon, socket) do
     {socket, marker_data} = prepare_packet_state(packet, socket)
+    render_for_zoom(socket.assigns.map_zoom, marker_data, socket)
+  end
 
-    cond do
-      socket.assigns.map_zoom <= 8 ->
-        send_heat_map_for_current_bounds(socket)
+  # Zoom 8 and below use the heatmap instead of individual markers.
+  defp render_for_zoom(zoom, _marker_data, socket) when zoom <= 8 do
+    send_heat_map_for_current_bounds(socket)
+  end
 
-      marker_data ->
-        send_marker_with_popup_check(socket, marker_data)
+  defp render_for_zoom(_zoom, nil, socket), do: socket
 
-      true ->
-        socket
-    end
+  defp render_for_zoom(_zoom, marker_data, socket) do
+    send_marker_with_popup_check(socket, marker_data)
   end
 
   @doc """
@@ -143,13 +155,11 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     {socket, marker_data, nil}
   end
 
-  # In bounds, existing marker — update if significant movement
+  # In bounds, existing marker — update if significant movement.
   defp batch_dispatch({true, true}, packet, lat, lon, callsign_key, socket) do
-    existing_packet = socket.assigns.visible_packets[callsign_key]
-    {existing_lat, existing_lon, _} = CoordinateUtils.get_coordinates(existing_packet)
+    existing = socket.assigns.visible_packets[callsign_key]
 
-    if is_number(existing_lat) and is_number(existing_lon) and
-         GeoUtils.significant_movement?(existing_lat, existing_lon, lat, lon, 50) do
+    if moved_significantly?(existing, lat, lon) do
       {socket, marker_data} = prepare_packet_state(packet, socket)
       {socket, marker_data, nil}
     else
@@ -169,34 +179,40 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   # so the JS can convert the old marker to a historical dot via O(1) lookup.
   defp prepare_packet_state(packet, socket) do
     callsign_key = SharedPacketUtils.get_callsign_key(packet)
-
-    # Check if we're replacing an existing visible packet for this callsign
     had_existing = Map.has_key?(socket.assigns.visible_packets, callsign_key)
 
-    new_visible_packets = Map.put(socket.assigns.visible_packets, callsign_key, packet)
-
     new_visible_packets =
-      if map_size(new_visible_packets) > @max_visible_packets do
-        SharedPacketUtils.prune_oldest_packets(new_visible_packets, @max_visible_packets)
-      else
-        new_visible_packets
-      end
+      socket.assigns.visible_packets
+      |> Map.put(callsign_key, packet)
+      |> prune_if_over_cap()
 
     socket = assign(socket, :visible_packets, new_visible_packets)
-
-    marker_data =
-      if socket.assigns.map_zoom > 8 do
-        data = DataBuilder.build_packet_data(packet, true, get_locale(socket))
-
-        if data && had_existing do
-          Map.put(data, "convert_from", callsign_key)
-        else
-          data
-        end
-      end
+    marker_data = build_marker_data(socket.assigns.map_zoom, packet, callsign_key, had_existing, socket)
 
     {socket, marker_data}
   end
+
+  # Cap the visible-packets map at @max_visible_packets; pattern-match on
+  # map_size so we only call the pruner when we're actually over the cap.
+  defp prune_if_over_cap(packets) when map_size(packets) > @max_visible_packets do
+    SharedPacketUtils.prune_oldest_packets(packets, @max_visible_packets)
+  end
+
+  defp prune_if_over_cap(packets), do: packets
+
+  # At low zoom, we use the heatmap instead of individual markers, so no
+  # marker_data is built at all.
+  defp build_marker_data(zoom, _packet, _key, _had_existing, _socket) when zoom <= 8, do: nil
+
+  defp build_marker_data(_zoom, packet, callsign_key, had_existing, socket) do
+    case DataBuilder.build_packet_data(packet, true, get_locale(socket)) do
+      nil -> nil
+      data -> maybe_tag_convert_from(data, had_existing, callsign_key)
+    end
+  end
+
+  defp maybe_tag_convert_from(data, true, callsign_key), do: Map.put(data, "convert_from", callsign_key)
+  defp maybe_tag_convert_from(data, false, _callsign_key), do: data
 
   # Private helper functions
 
@@ -213,13 +229,18 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   end
 
   defp send_marker_with_popup_check(socket, marker_data) do
-    # Strip convert_from — the single-packet JS handler uses its own scan logic
+    # Strip convert_from — the single-packet JS handler uses its own scan logic.
     marker_data = Map.delete(marker_data, "convert_from")
+    push_new_packet(socket.assigns.station_popup_open, socket, marker_data)
+  end
 
-    if socket.assigns.station_popup_open do
-      LiveView.push_event(socket, "new_packet", Map.put(marker_data, :openPopup, false))
-    else
-      LiveView.push_event(socket, "new_packet", marker_data)
-    end
+  # When a popup is already open, keep it open by pinning openPopup=false on
+  # the fresh marker so the client doesn't re-open or steal focus.
+  defp push_new_packet(true, socket, marker_data) do
+    LiveView.push_event(socket, "new_packet", Map.put(marker_data, :openPopup, false))
+  end
+
+  defp push_new_packet(false, socket, marker_data) do
+    LiveView.push_event(socket, "new_packet", marker_data)
   end
 end

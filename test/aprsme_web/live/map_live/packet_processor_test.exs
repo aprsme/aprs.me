@@ -157,5 +157,73 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       assert Map.keys(updated_socket.assigns.visible_packets) == ["K5GVL-10"]
       assert updated_socket.assigns.visible_packets["K5GVL-10"].id == "packet-2"
     end
+
+    test "skips marker update when movement is below significance threshold" do
+      # ~1m move — well below the 50m threshold used by GeoUtils.significant_movement?/5.
+      existing = build_packet(%{id: "packet-1", lat: 33.10000, lon: -96.50000})
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+      tiny_move = build_packet(%{id: "packet-2", lat: 33.10001, lon: -96.50000})
+
+      {updated_socket, marker_data, removed_id} =
+        PacketProcessor.process_packet_for_marker_data(tiny_move, socket)
+
+      assert marker_data == nil
+      assert removed_id == nil
+      # State is still updated silently so the newest packet is stored.
+      assert updated_socket.assigns.visible_packets["K5GVL-10"].id == "packet-2"
+    end
+
+    test "emits a marker when movement exceeds significance threshold" do
+      existing = build_packet(%{id: "packet-1", lat: 33.10, lon: -96.50})
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+      # ~0.03° ≈ 3 km — far above 50m.
+      big_move = build_packet(%{id: "packet-2", lat: 33.13, lon: -96.53})
+
+      {_, marker_data, _} = PacketProcessor.process_packet_for_marker_data(big_move, socket)
+      assert is_map(marker_data)
+    end
+
+    test "treats invalid existing coordinates as 'not moved' — no marker emitted" do
+      existing_bad = build_packet(%{id: "packet-1", lat: nil, lon: nil})
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing_bad}})
+      incoming = build_packet(%{id: "packet-2", lat: 33.11, lon: -96.51})
+
+      {updated_socket, marker_data, _} =
+        PacketProcessor.process_packet_for_marker_data(incoming, socket)
+
+      # No significant-move decision possible → replace silently (no marker emitted).
+      assert marker_data == nil
+      assert updated_socket.assigns.visible_packets["K5GVL-10"].id == "packet-2"
+    end
+  end
+
+  describe "handle_packet_visibility/5" do
+    test "returns socket unchanged when coordinates are nil" do
+      socket = build_socket()
+      packet = build_packet()
+      result = PacketProcessor.handle_packet_visibility(packet, nil, nil, "K5GVL-10", socket)
+      assert result == socket
+    end
+
+    test "removes an existing marker when packet goes out of bounds" do
+      existing = build_packet()
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+      # Out-of-bounds coords.
+      result = PacketProcessor.handle_packet_visibility(existing, 40.0, -80.0, "K5GVL-10", socket)
+      refute Map.has_key?(result.assigns.visible_packets, "K5GVL-10")
+    end
+  end
+
+  describe "remove_marker_from_map/2" do
+    test "removes the callsign key from visible_packets" do
+      existing = build_packet()
+
+      socket =
+        build_socket(%{visible_packets: %{"K5GVL-10" => existing, "OTHER-1" => existing}})
+
+      result = PacketProcessor.remove_marker_from_map("K5GVL-10", socket)
+      refute Map.has_key?(result.assigns.visible_packets, "K5GVL-10")
+      assert Map.has_key?(result.assigns.visible_packets, "OTHER-1")
+    end
   end
 end
