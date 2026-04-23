@@ -232,17 +232,17 @@ defmodule Aprsme.DeviceIdentification do
   end
 
   defp pattern_matches?(pattern, identifier) do
-    if String.contains?(pattern, "?") do
-      try do
-        regex = wildcard_pattern_to_regex(pattern)
-        Regex.match?(regex, identifier)
-      rescue
-        _e in Regex.CompileError -> false
-      end
-    else
-      pattern == identifier
-    end
+    match_pattern(String.contains?(pattern, "?"), pattern, identifier)
   end
+
+  defp match_pattern(true, pattern, identifier) do
+    regex = wildcard_pattern_to_regex(pattern)
+    Regex.match?(regex, identifier)
+  rescue
+    _e in Regex.CompileError -> false
+  end
+
+  defp match_pattern(false, pattern, identifier), do: pattern == identifier
 
   # Converts a pattern with ? wildcards to a regex
   defp wildcard_pattern_to_regex(pattern) when is_binary(pattern) do

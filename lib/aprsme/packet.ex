@@ -521,24 +521,24 @@ defmodule Aprsme.Packet do
   end
 
   defp put_phg_fields(map, data_extended) do
-    phg = get_field_value(data_extended, :phg)
-
-    cond do
-      phg && is_map(phg) ->
-        map
-        |> maybe_put(:phg_power, get_field_value(phg, :power))
-        |> maybe_put(:phg_height, get_field_value(phg, :height))
-        |> maybe_put(:phg_gain, get_field_value(phg, :gain))
-        |> maybe_put(:phg_directivity, get_field_value(phg, :directivity))
-
-      phg && is_binary(phg) && String.length(phg) == 4 ->
-        # Handle new string format from improved parser (e.g., "1060")
-        parse_phg_string(map, phg)
-
-      true ->
-        map
-    end
+    put_phg_fields_for(map, get_field_value(data_extended, :phg))
   end
+
+  # PHG comes in two shapes: a parsed map, or a 4-char string (e.g. "1060").
+  # Match on the shape directly instead of `cond`-ing on is_map/is_binary.
+  defp put_phg_fields_for(map, phg) when is_map(phg) do
+    map
+    |> maybe_put(:phg_power, get_field_value(phg, :power))
+    |> maybe_put(:phg_height, get_field_value(phg, :height))
+    |> maybe_put(:phg_gain, get_field_value(phg, :gain))
+    |> maybe_put(:phg_directivity, get_field_value(phg, :directivity))
+  end
+
+  defp put_phg_fields_for(map, phg) when is_binary(phg) and byte_size(phg) == 4 do
+    parse_phg_string(map, phg)
+  end
+
+  defp put_phg_fields_for(map, _phg), do: map
 
   # Parse PHG string format (e.g., "1060" -> power=1, height=0, gain=6, dir=0)
   defp parse_phg_string(
@@ -867,10 +867,9 @@ defmodule Aprsme.Packet do
     maybe_put(map, :radiorange, get_field_value(data, :radiorange))
   end
 
-  # Helper to get field value from either atom or string key
+  # Helper to get field value from either atom or string key. All call sites
+  # pass a map (dialyzer proves this); no fallback clause needed.
   defp get_field_value(data, field) when is_map(data) do
     data[field] || data[to_string(field)]
   end
-
-  defp get_field_value(_, _), do: nil
 end

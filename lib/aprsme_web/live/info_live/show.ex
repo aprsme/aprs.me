@@ -305,57 +305,47 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
-  defp get_received_at(packet) do
-    cond do
-      Map.has_key?(packet, :received_at) -> packet.received_at
-      Map.has_key?(packet, "received_at") -> packet["received_at"]
-      true -> nil
-    end
+  defp get_received_at(%{received_at: value}), do: value
+  defp get_received_at(%{"received_at" => value}), do: value
+  defp get_received_at(_), do: nil
+
+  # English locale uses imperial (ft/mi), everything else uses metric (m/km).
+  def format_distance(km, locale \\ "en")
+
+  def format_distance(km, "en") do
+    miles = Aprsme.Convert.kph_to_mph(km)
+    format_imperial_distance(miles)
   end
 
-  def format_distance(km, locale \\ "en") do
-    case locale do
-      "en" ->
-        # Use imperial units for English locale
-        miles = Aprsme.Convert.kph_to_mph(km)
+  def format_distance(km, _locale), do: format_metric_distance(km)
 
-        if miles < 1.0 do
-          feet = miles * 5280
-          "#{Float.round(feet, 0)} ft"
-        else
-          "#{Float.round(miles, 2)} mi"
-        end
+  defp format_imperial_distance(miles) when miles < 1.0, do: "#{Float.round(miles * 5280, 0)} ft"
 
-      _ ->
-        # Use metric units for other locales
-        if km < 1.0 do
-          "#{Float.round(km * 1000, 0)} m"
-        else
-          "#{Float.round(km, 2)} km"
-        end
-    end
-  end
+  defp format_imperial_distance(miles), do: "#{Float.round(miles, 2)} mi"
+
+  defp format_metric_distance(km) when km < 1.0, do: "#{Float.round(km * 1000, 0)} m"
+  defp format_metric_distance(km), do: "#{Float.round(km, 2)} km"
 
   def calculate_course(lat1, lon1, lat2, lon2) do
-    # Calculate bearing from point 1 to point 2
-    # Convert Decimal to float if needed
+    # Convert Decimal to float if needed.
     lat1 = to_float(lat1)
     lon1 = to_float(lon1)
     lat2 = to_float(lat2)
     lon2 = to_float(lon2)
 
     dlon = :math.pi() / 180 * (lon2 - lon1)
-
     lat1_rad = :math.pi() / 180 * lat1
     lat2_rad = :math.pi() / 180 * lat2
 
     y = :math.sin(dlon) * :math.cos(lat2_rad)
     x = :math.cos(lat1_rad) * :math.sin(lat2_rad) - :math.sin(lat1_rad) * :math.cos(lat2_rad) * :math.cos(dlon)
 
-    bearing = :math.atan2(y, x) * 180 / :math.pi()
-    # Convert to 0-360 range
-    if bearing < 0, do: bearing + 360, else: bearing
+    normalize_bearing(:math.atan2(y, x) * 180 / :math.pi())
   end
+
+  # Convert atan2 output from ±180 to 0-360.
+  defp normalize_bearing(b) when b < 0, do: b + 360
+  defp normalize_bearing(b), do: b
 
   defp get_heard_by_stations(callsign, locale) do
     alias Aprsme.Repo

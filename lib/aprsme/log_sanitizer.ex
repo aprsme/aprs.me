@@ -32,16 +32,22 @@ defmodule Aprsme.LogSanitizer do
   Sanitize a map by removing or redacting sensitive fields
   """
   def sanitize_map(data) when is_map(data) do
-    Enum.reduce(@sensitive_fields, data, fn field, acc ->
-      cond do
-        Map.has_key?(acc, field) -> Map.put(acc, field, "[REDACTED]")
-        Map.has_key?(acc, to_string(field)) -> Map.put(acc, to_string(field), "[REDACTED]")
-        true -> acc
-      end
-    end)
+    Enum.reduce(@sensitive_fields, data, &redact_field/2)
   end
 
   def sanitize_map(data), do: data
+
+  # Redact a sensitive field under either its atom key or its string form,
+  # whichever actually exists in the map. Missing = untouched.
+  defp redact_field(field, acc) do
+    string_key = to_string(field)
+
+    cond do
+      Map.has_key?(acc, field) -> Map.put(acc, field, "[REDACTED]")
+      Map.has_key?(acc, string_key) -> Map.put(acc, string_key, "[REDACTED]")
+      true -> acc
+    end
+  end
 
   # Helper to redact a matched sensitive pattern
   defp redact_match(match) do
