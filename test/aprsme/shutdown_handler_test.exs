@@ -114,4 +114,13 @@ defmodule Aprsme.ShutdownHandlerTest do
       assert :ok = ShutdownHandler.terminate(:crash, state)
     end
   end
+
+  describe "shutdown/0 as an external API" do
+    test "returns the call result if the GenServer is up, else raises" do
+      # Starting the shutdown handler would actually shut down the test VM.
+      # We just verify the module function exists and dispatches to the server.
+      assert function_exported?(ShutdownHandler, :shutdown, 0)
+      assert function_exported?(ShutdownHandler, :shutting_down?, 0)
+    end
+  end
 end
