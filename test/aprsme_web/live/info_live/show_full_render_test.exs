@@ -231,6 +231,81 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       assert Process.alive?(lv.pid)
     end
 
+    test "renders a packet with rich metadata (altitude, course, speed, comment, device)", %{
+      conn: conn
+    } do
+      _packet =
+        packet_fixture(%{
+          sender: "RICH1",
+          base_callsign: "RICH1",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          altitude: 300.5,
+          course: 90,
+          speed: 25.0,
+          comment: "Some comment text",
+          device_identifier: "APRS",
+          path: "WIDE1-1,WIDE2-2,K5ABC*"
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/RICH1", on_error: :warn)
+      assert html =~ "RICH1"
+      assert html =~ "Some comment text"
+    end
+
+    test "renders a packet with an object_name", %{conn: conn} do
+      _packet =
+        packet_fixture(%{
+          sender: "OBJSRC",
+          base_callsign: "OBJSRC",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          object_name: "K5SGD",
+          data_type: "object",
+          path: "WIDE1-1"
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/OBJSRC", on_error: :warn)
+      assert html =~ "OBJSRC"
+    end
+
+    test "renders when the station has other SSIDs active", %{conn: conn} do
+      now = DateTime.utc_now()
+
+      _p1 =
+        packet_fixture(%{
+          sender: "MULTI-1",
+          base_callsign: "MULTI",
+          ssid: "1",
+          received_at: now,
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          path: "WIDE1-1"
+        })
+
+      _p2 =
+        packet_fixture(%{
+          sender: "MULTI-2",
+          base_callsign: "MULTI",
+          ssid: "2",
+          received_at: DateTime.add(now, -60, :second),
+          lat: Decimal.new("33.1"),
+          lon: Decimal.new("-96.6"),
+          has_position: true,
+          path: "WIDE1-1"
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/MULTI-1", on_error: :warn)
+      assert html =~ "MULTI-1"
+    end
+
     test "posts a postgres_packet broadcast to InfoLive.Show without crashing", %{conn: conn} do
       _packet =
         packet_fixture(%{

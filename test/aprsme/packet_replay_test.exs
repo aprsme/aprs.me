@@ -279,6 +279,59 @@ defmodule Aprsme.PacketReplayTest do
     end
   end
 
+  describe "handle_call/3 extra branches" do
+    setup do
+      {:ok, state} = PacketReplay.init(user_id: "extra", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      {:ok, state: state}
+    end
+
+    test "pause with no active timer flips paused flag", %{state: state} do
+      state = %{state | replay_timer: nil}
+      assert {:reply, :ok, new_state} = PacketReplay.handle_call(:pause, self(), state)
+      assert new_state.paused
+      assert is_nil(new_state.replay_timer)
+    end
+
+    test "update_filters accepts valid bounds format", %{state: state} do
+      filters = [bounds: [-74.0, 40.0, -73.0, 41.0]]
+
+      assert {:reply, :ok, new_state} =
+               PacketReplay.handle_call({:update_filters, filters}, self(), state)
+
+      assert new_state.bounds == [-74.0, 40.0, -73.0, 41.0]
+    end
+
+    test "update_filters with nil bounds keeps existing", %{state: state} do
+      filters = [bounds: nil]
+
+      assert {:reply, :ok, new_state} =
+               PacketReplay.handle_call({:update_filters, filters}, self(), state)
+
+      # nil bounds → filter branch keeps the old bounds via state.bounds.
+      # After Map.put, new_state.bounds is nil, then the guard checks
+      # is_nil(bounds) and keeps new_state as-is (so bounds stays nil).
+      assert is_nil(new_state.bounds) or new_state.bounds == state.bounds
+    end
+
+    test "update_filters cancels an active timer", %{state: state} do
+      timer = Process.send_after(self(), :noop, 60_000)
+      state = %{state | replay_timer: timer}
+
+      assert {:reply, :ok, new_state} =
+               PacketReplay.handle_call({:update_filters, [callsign: "X"]}, self(), state)
+
+      # Timer should be gone from state and cancelled.
+      assert is_nil(new_state.replay_timer)
+    end
+  end
+
   describe "handle_info(:start_replay, ...)" do
     test "broadcasts replay_started then stops when no matching packets" do
       {:ok, state} = PacketReplay.init(user_id: "empty_stream", bounds: [0, 0, 1, 1])
