@@ -47,5 +47,25 @@ defmodule Aprsme.Cluster.TopologyTest do
       assert topologies == [gossip: [strategy: Gossip]]
       assert Keyword.get(supervisor_opts, :name) == Aprsme.ClusterSupervisor
     end
+
+    test "returns no-op spec when topologies is nil" do
+      Application.put_env(:aprsme, :cluster_enabled, true)
+      Application.put_env(:libcluster, :topologies, nil)
+
+      spec = Topology.child_spec([])
+
+      assert %{id: Topology, start: {Topology, :start_link, [[]]}, type: :worker} = spec
+    end
+
+    test "merges caller opts onto the default supervisor name" do
+      Application.put_env(:aprsme, :cluster_enabled, true)
+      Application.put_env(:libcluster, :topologies, gossip: [strategy: Gossip])
+
+      spec = Topology.child_spec(shutdown: :brutal_kill)
+
+      assert {Cluster.Supervisor, [_, supervisor_opts]} = spec
+      assert supervisor_opts[:shutdown] == :brutal_kill
+      assert supervisor_opts[:name] == Aprsme.ClusterSupervisor
+    end
   end
 end

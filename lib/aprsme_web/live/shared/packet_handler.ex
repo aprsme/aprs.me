@@ -21,21 +21,17 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
     process_fn = Keyword.fetch!(opts, :process_fn)
     enrich_packet? = Keyword.get(opts, :enrich_packet, true)
 
-    if filter_fn.(packet, socket) do
-      enriched_packet =
-        if enrich_packet? do
-          packet
-          |> sanitize_packet()
-          |> enrich_with_device_info()
-        else
-          packet
-        end
-
-      process_fn.(enriched_packet, socket)
-    else
-      {:noreply, socket}
-    end
+    dispatch_packet_update(filter_fn.(packet, socket), packet, socket, process_fn, enrich_packet?)
   end
+
+  defp dispatch_packet_update(false, _packet, socket, _process_fn, _enrich?), do: {:noreply, socket}
+
+  defp dispatch_packet_update(true, packet, socket, process_fn, enrich?) do
+    packet |> maybe_enrich(enrich?) |> process_fn.(socket)
+  end
+
+  defp maybe_enrich(packet, true), do: packet |> sanitize_packet() |> enrich_with_device_info()
+  defp maybe_enrich(packet, false), do: packet
 
   @doc """
   Checks if packet sender matches the given callsign.
@@ -109,13 +105,9 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
     Map.get(packet, :device_identifier) || Map.get(packet, "device_identifier")
   end
 
-  defp lookup_device_info(device_identifier) do
-    case device_identifier do
-      nil -> nil
-      "" -> nil
-      identifier -> DeviceCache.lookup_device(identifier)
-    end
-  end
+  defp lookup_device_info(nil), do: nil
+  defp lookup_device_info(""), do: nil
+  defp lookup_device_info(identifier), do: DeviceCache.lookup_device(identifier)
 
   defp nil_or_empty?(nil), do: true
   defp nil_or_empty?(""), do: true

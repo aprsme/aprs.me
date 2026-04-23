@@ -16,15 +16,16 @@ defmodule Aprsme.Cluster.PacketDistributor do
 
   def distribute_packet(packet) do
     cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
-
-    if cluster_enabled and LeaderElection.leader_cached?() do
-      Phoenix.PubSub.broadcast(
-        Aprsme.PubSub,
-        @pubsub_topic,
-        {:distributed_packet, packet}
-      )
-    end
+    maybe_broadcast(cluster_enabled and LeaderElection.leader_cached?(), packet)
   end
+
+  # Only the leader broadcasts; non-leader clustered nodes and non-clustered
+  # nodes silently drop the packet.
+  defp maybe_broadcast(true, packet) do
+    Phoenix.PubSub.broadcast(Aprsme.PubSub, @pubsub_topic, {:distributed_packet, packet})
+  end
+
+  defp maybe_broadcast(false, _packet), do: :ok
 
   def subscribe do
     Phoenix.PubSub.subscribe(Aprsme.PubSub, @pubsub_topic)
