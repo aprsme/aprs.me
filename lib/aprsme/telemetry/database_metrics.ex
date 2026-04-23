@@ -91,23 +91,18 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
   end
 
   def collect_postgres_metrics do
-    # Skip database metrics collection in test environment
-    if Application.get_env(:aprsme, :env) == :test do
-      :ok
-    else
-      do_collect_postgres_metrics()
-    end
+    do_collect_postgres_metrics(Application.get_env(:aprsme, :env))
   end
 
-  defp do_collect_postgres_metrics do
-    # Check if Repo is started before collecting metrics
-    case Process.whereis(Aprsme.Repo) do
-      nil ->
-        # Repo not started yet, skip metrics collection silently
-        :ok
+  # Skip database metrics collection in the test environment — the extra
+  # pg_stat_* queries add test-suite noise and sometimes fail in CI sandboxes.
+  defp do_collect_postgres_metrics(:test), do: :ok
 
-      _pid ->
-        collect_database_metrics()
+  defp do_collect_postgres_metrics(_env) do
+    case Process.whereis(Aprsme.Repo) do
+      # Repo not started yet, skip metrics collection silently.
+      nil -> :ok
+      _pid -> collect_database_metrics()
     end
   end
 

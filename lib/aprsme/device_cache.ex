@@ -123,16 +123,14 @@ defmodule Aprsme.DeviceCache do
     end)
   end
 
+  # Patterns containing `?` wildcards route through regex; everything else is
+  # compared verbatim. The old `*` branch was dead code — it did the same
+  # exact-match compare as the fallback — so it's gone.
   defp pattern_matches?(pattern, identifier) do
-    cond do
-      String.contains?(pattern, "?") ->
-        matches_wildcard_pattern?(pattern, identifier)
-
-      String.contains?(pattern, "*") ->
-        pattern == identifier
-
-      true ->
-        pattern == identifier
+    if String.contains?(pattern, "?") do
+      matches_wildcard_pattern?(pattern, identifier)
+    else
+      pattern == identifier
     end
   end
 
