@@ -291,5 +291,123 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       send(view.pid, :cleanup_old_packets)
       assert render(view) =~ "aprs-map"
     end
+
+    test "responds to :reload_historical_packets", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, :reload_historical_packets)
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to a postgres_packet message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      packet = %{
+        id: "123",
+        sender: "TEST-1",
+        base_callsign: "TEST",
+        ssid: "1",
+        lat: 35.0,
+        lon: -90.0,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        comment: "test packet",
+        received_at: DateTime.utc_now(),
+        path: "WIDE1-1"
+      }
+
+      send(view.pid, {:postgres_packet, packet})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to a spatial_packet message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      packet = %{
+        id: "789",
+        sender: "SPATIAL",
+        base_callsign: "SPATIAL",
+        ssid: "0",
+        lat: 41.0,
+        lon: -97.0,
+        symbol_table_id: "/",
+        symbol_code: "-",
+        comment: nil,
+        received_at: DateTime.utc_now(),
+        path: ""
+      }
+
+      send(view.pid, {:spatial_packet, packet})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to a packet_batch message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      packets =
+        for i <- 1..3 do
+          %{
+            id: "batch-#{i}",
+            sender: "BATCH-#{i}",
+            base_callsign: "BATCH",
+            ssid: "#{i}",
+            lat: 40.0 + i * 0.1,
+            lon: -98.0 + i * 0.1,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            comment: "batch #{i}",
+            received_at: DateTime.utc_now(),
+            path: ""
+          }
+        end
+
+      send(view.pid, {:packet_batch, packets})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to a streaming_packet message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      packet = %{
+        id: "stream-1",
+        sender: "STREAM",
+        base_callsign: "STREAM",
+        ssid: "0",
+        lat: 39.0,
+        lon: -98.0,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        comment: nil,
+        received_at: DateTime.utc_now(),
+        path: ""
+      }
+
+      send(view.pid, {:streaming_packet, packet})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to a drain_connections message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:drain_connections, 5})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to load_rf_path_station_packets message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:load_rf_path_station_packets, ["K1ABC", "W5XYZ"]})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "responds to show_error message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:show_error, "something went wrong"})
+      assert render(view)
+    end
+
+    test "responds to historical_loading_timeout message", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      # Use a stale generation — should skip without side effects.
+      send(view.pid, {:historical_loading_timeout, -999})
+      assert render(view) =~ "aprs-map"
+    end
   end
 end

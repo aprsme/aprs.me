@@ -7,6 +7,76 @@ defmodule Aprsme.PacketConsumerTest do
   alias Aprsme.PacketConsumer
   alias Aprsme.StreamingPacketsPubSub
 
+  describe "init/1" do
+    test "returns a :consumer tuple with default configuration" do
+      # Start an isolated consumer with no subscription to avoid contaminating
+      # the global packet pipeline. We skip the auto-subscribe by using :manual.
+      assert {:consumer, state, opts} =
+               PacketConsumer.init(
+                 batch_size: 50,
+                 batch_timeout: 500,
+                 max_batch_size: 123,
+                 subscribe_to: []
+               )
+
+      assert state.batch == []
+      assert state.batch_length == 0
+      assert state.batch_size == 50
+      assert state.batch_timeout == 500
+      assert state.max_batch_size == 123
+      assert is_reference(state.timer)
+      assert opts[:subscribe_to] == []
+
+      # Cancel the timer to avoid stray :process_batch messages later.
+      Process.cancel_timer(state.timer)
+    end
+
+    test "applies default batch sizing when not provided" do
+      assert {:consumer, state, _opts} = PacketConsumer.init(subscribe_to: [])
+      assert state.batch_size == 100
+      assert state.batch_timeout == 1000
+      assert state.max_batch_size == 1000
+      Process.cancel_timer(state.timer)
+    end
+  end
+
+  describe "handle_info(:process_batch, state)" do
+    test "empty batch just restarts the timer" do
+      {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
+      Process.cancel_timer(state.timer)
+      state = %{state | timer: nil}
+
+      assert {:noreply, [], new_state} = PacketConsumer.handle_info(:process_batch, state)
+      assert new_state.batch == []
+      assert new_state.batch_length == 0
+      assert is_reference(new_state.timer)
+      Process.cancel_timer(new_state.timer)
+    end
+
+    test "non-empty batch processes and then resets timer" do
+      {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
+      Process.cancel_timer(state.timer)
+
+      # A packet with minimal required fields. process_batch will try to
+      # insert — that may fail, but handle_info should still return :noreply.
+      packet = %{
+        sender: "UNIT-1",
+        base_callsign: "UNIT",
+        ssid: "1",
+        raw_packet: "UNIT-1>APRS:>test",
+        received_at: DateTime.utc_now()
+      }
+
+      state = %{state | batch: [packet], batch_length: 1, timer: nil}
+
+      assert {:noreply, [], new_state} = PacketConsumer.handle_info(:process_batch, state)
+      assert new_state.batch == []
+      assert new_state.batch_length == 0
+      assert is_reference(new_state.timer)
+      Process.cancel_timer(new_state.timer)
+    end
+  end
+
   describe "object broadcast with correct identifier" do
     test "broadcasts object packets using object_name instead of sender" do
       # Subscribe to packets in test bounds
