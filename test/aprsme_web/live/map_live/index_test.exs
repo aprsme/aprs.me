@@ -606,6 +606,58 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
 
+    test "handles drain_connections with small to_drain value", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      # to_drain * 10 << 100, likely no-op; still should keep process alive.
+      send(view.pid, {:drain_connections, 1})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles clear_rf_path via direct send", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, :clear_rf_path)
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles load_historical_batch with stale generation", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      # Send with a generation that probably doesn't match — should just be ignored.
+      send(view.pid, {:load_historical_batch, 0, 99_999})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles load_historical_batch with backward-compat 2-arg form", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:load_historical_batch, 0})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles historical_loading_timeout with stale generation", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:historical_loading_timeout, 99_999})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles process_pending_bounds with no pending", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:process_pending_bounds})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
+    test "handles load_rf_path_station_packets with empty list", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      send(view.pid, {:load_rf_path_station_packets, []})
+      Process.sleep(30)
+      assert Process.alive?(view.pid)
+    end
+
     test "handles postgres_packet broadcast via batcher", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
 

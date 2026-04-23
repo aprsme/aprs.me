@@ -111,6 +111,41 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       assert html =~ "WXONLY"
     end
 
+    test "renders a station with a rich APRS path exercising decoders", %{conn: conn} do
+      _packet =
+        packet_fixture(%{
+          sender: "PATH2",
+          base_callsign: "PATH2",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("30.0"),
+          lon: Decimal.new("-90.0"),
+          has_position: true,
+          # Mixes q-construct, WIDE, TRACE, RELAY, TCPIP, generic digi, and bare station.
+          path: "WIDE1-1,WIDE2-2,TRACE3-3,RELAY,TCPIP*,K5ABC-1,N0CALL,qAC"
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/PATH2", on_error: :warn)
+      assert html =~ "PATH2"
+    end
+
+    test "renders a station with a packet that has a nil path", %{conn: conn} do
+      _packet =
+        packet_fixture(%{
+          sender: "NOPATH",
+          base_callsign: "NOPATH",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("30.0"),
+          lon: Decimal.new("-90.0"),
+          has_position: true,
+          path: nil
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/NOPATH", on_error: :warn)
+      assert html =~ "NOPATH"
+    end
+
     test "posts a postgres_packet broadcast to InfoLive.Show without crashing", %{conn: conn} do
       _packet =
         packet_fixture(%{

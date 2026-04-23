@@ -166,6 +166,36 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
     end
   end
 
+  describe "haversine/4 with Decimal input" do
+    test "handles Decimal-valued coordinates" do
+      result =
+        Show.haversine(
+          Decimal.new("40.0"),
+          Decimal.new("-100.0"),
+          Decimal.new("41.0"),
+          Decimal.new("-99.0")
+        )
+
+      assert is_float(result)
+      assert result > 0
+    end
+  end
+
+  describe "format_distance/2 rounding" do
+    test "rounds to 2 decimal places in metric mode" do
+      # 1.234567 km → "1.23 km"
+      assert Show.format_distance(1.234567, "fr") == "1.23 km"
+    end
+
+    test "0 km in metric mode prints 0 m" do
+      assert Show.format_distance(0.0, "de") == "0.0 m"
+    end
+
+    test "0 km in English mode prints 0 ft" do
+      assert Show.format_distance(0.0, "en") == "0.0 ft"
+    end
+  end
+
   describe "position_changed_for_test/2" do
     test "returns true when current packet is nil" do
       assert Show.position_changed_for_test(nil, %{lat: 1.0, lon: 1.0})
