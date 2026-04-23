@@ -55,5 +55,19 @@ defmodule Aprsme.RegexCacheTest do
       assert Regex.match?(regex, "#{base}123")
       refute Regex.match?(regex, "nope")
     end
+
+    test "caches many different patterns without losing recent hits" do
+      # Exercise the handle_call path for cache hits + misses across many patterns.
+      patterns = for i <- 1..50, do: "bulk_pattern_#{System.unique_integer()}_#{i}"
+
+      for p <- patterns do
+        assert {:ok, %Regex{}} = RegexCache.get_or_compile(p)
+      end
+
+      # All patterns should still be retrievable.
+      for p <- patterns do
+        assert {:ok, %Regex{}} = RegexCache.get_or_compile(p)
+      end
+    end
   end
 end

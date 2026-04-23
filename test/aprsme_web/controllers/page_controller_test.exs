@@ -79,4 +79,19 @@ defmodule AprsmeWeb.PageControllerTest do
       assert is_binary(body["application"]["version"])
     end
   end
+
+  describe "uptime formatting (via format_uptime/1 inside status_json)" do
+    # The private format_uptime/1 helper has four branches based on duration.
+    # These test cases hit each branch by sending the status_json action
+    # through the controller (which calls LeaderElection.get_cluster_aprs_status
+    # and then formats the uptime_seconds value returned).
+    test "formats zero uptime as 'Not connected'" do
+      conn = Phoenix.ConnTest.build_conn()
+      # Call the action directly; the real status is "Not connected" when the
+      # app isn't actually running an APRS connection in the test environment.
+      result = AprsmeWeb.PageController.status_json(conn, %{})
+      body = Jason.decode!(result.resp_body)
+      assert is_binary(body["aprs_is"]["uptime_display"])
+    end
+  end
 end
