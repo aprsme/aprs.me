@@ -89,4 +89,29 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
       assert :ok = PacketCleanupWorker.perform(%{"cleanup_days" => -1})
     end
   end
+
+  describe "perform/1 with extra fields that the guard ignores" do
+    test "accepts a map with cleanup_days plus unrelated keys" do
+      {:ok, _} = PartitionManager.ensure_partitions_exist()
+
+      assert :ok =
+               PacketCleanupWorker.perform(%{
+                 "cleanup_days" => 30,
+                 "random_field" => "ignored"
+               })
+    end
+
+    test "handles zero cleanup_days by falling through to default" do
+      {:ok, _} = PartitionManager.ensure_partitions_exist()
+
+      # 0 doesn't match the `days > 0` guard.
+      assert :ok = PacketCleanupWorker.perform(%{"cleanup_days" => 0})
+    end
+
+    test "handles non-integer cleanup_days by falling through to default" do
+      {:ok, _} = PartitionManager.ensure_partitions_exist()
+
+      assert :ok = PacketCleanupWorker.perform(%{"cleanup_days" => "string"})
+    end
+  end
 end

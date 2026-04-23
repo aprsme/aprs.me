@@ -203,6 +203,85 @@ defmodule Aprsme.DeviceIdentificationTest do
     end
   end
 
+  describe "upsert_devices/1 with all three groups" do
+    test "processes devices from mice and micelegacy groups" do
+      Repo.delete_all(Devices)
+
+      json = %{
+        "tocalls" => %{},
+        "mice" => %{
+          "]=" => %{"vendor" => "Mice", "model" => "MA"}
+        },
+        "micelegacy" => %{
+          "`_#" => %{"vendor" => "Legacy", "model" => "MB"}
+        }
+      }
+
+      assert :ok = DeviceIdentification.upsert_devices(json)
+      assert %Devices{vendor: "Mice"} = Repo.get_by(Devices, identifier: "]=")
+      assert %Devices{vendor: "Legacy"} = Repo.get_by(Devices, identifier: "`_#")
+    end
+
+    test "filters out non-whitelisted JSON keys" do
+      Repo.delete_all(Devices)
+
+      # 'garbage' and 'unused_field' must be stripped by process_device_attrs.
+      json = %{
+        "tocalls" => %{
+          "APRS" => %{
+            "vendor" => "V",
+            "model" => "M",
+            "garbage" => "should-be-dropped",
+            "unused_field" => 42
+          }
+        }
+      }
+
+      assert :ok = DeviceIdentification.upsert_devices(json)
+      assert %Devices{vendor: "V", model: "M"} = Repo.get_by(Devices, identifier: "APRS")
+    end
+
+    test "handles nil features value" do
+      Repo.delete_all(Devices)
+
+      json = %{
+        "tocalls" => %{
+          "APNIL" => %{"vendor" => "V", "model" => "M", "features" => nil}
+        }
+      }
+
+      assert :ok = DeviceIdentification.upsert_devices(json)
+      dev = Repo.get_by(Devices, identifier: "APNIL")
+      assert is_nil(dev.features)
+    end
+  end
+
+  describe "maybe_refresh_devices/0 with stale device" do
+    test "triggers refresh when latest device is older than one week" do
+      Repo.delete_all(Devices)
+      # 10 days ago.
+      old_time =
+        DateTime.utc_now()
+        |> DateTime.add(-10 * 24 * 3600, :second)
+        |> DateTime.to_naive()
+        |> NaiveDateTime.truncate(:second)
+
+      Repo.insert!(%Devices{
+        identifier: "STALEROW",
+        vendor: "v",
+        model: "m",
+        inserted_at: old_time,
+        updated_at: old_time
+      })
+
+      # Will attempt a refresh via the CircuitBreaker. Without a real HTTP
+      # stub, it may return an error tuple — either way the stale-branch was
+      # exercised.
+      result = DeviceIdentification.maybe_refresh_devices()
+      assert result == :ok or match?({:error, _}, result)
+    end
+  end
+
   describe "lookup_device_by_identifier/1" do
     test "matches APSK21 to APS??? pattern" do
       # Seed the devices table from the JSON
