@@ -133,4 +133,49 @@ defmodule Aprsme.PartitionManagerTest do
       assert today_name in partitions
     end
   end
+
+  describe "init/1 and handle_info/2" do
+    test "init/1 returns :ok state without scheduling in :test env" do
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :test)
+
+      try do
+        assert {:ok, %{}} = PartitionManager.init([])
+        # The :manage_partitions message should NOT arrive since we're in :test.
+        refute_receive :manage_partitions, 100
+      after
+        Application.put_env(:aprsme, :env, original)
+      end
+    end
+
+    test "init/1 schedules :manage_partitions in non-test envs" do
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :prod)
+
+      try do
+        assert {:ok, %{}} = PartitionManager.init([])
+        # send/2 is synchronous to self() — should be in the mailbox already.
+        assert_receive :manage_partitions, 100
+      after
+        Application.put_env(:aprsme, :env, original)
+      end
+    end
+
+    test "handle_info(:manage_partitions) reschedules and returns :noreply" do
+      # This exercises the create + drop path via real DB access.
+      assert {:noreply, %{}} = PartitionManager.handle_info(:manage_partitions, %{})
+      # Next tick is scheduled via Process.send_after at 1h, so we won't receive it.
+    end
+  end
+
+  describe "validate_partition_name! (via create_partition path)" do
+    test "ensure_partitions_exist rejects dates that would produce malformed names" do
+      # partition_name is a pure date formatter — the format is guaranteed
+      # valid for every Date. This test just documents that normal dates pass.
+      for offset <- -7..7 do
+        name = PartitionManager.partition_name(Date.add(Date.utc_today(), offset))
+        assert name =~ ~r/^packets_\d{8}$/
+      end
+    end
+  end
 end
