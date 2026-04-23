@@ -133,6 +133,23 @@ defmodule Aprsme.DeviceIdentificationTest do
     end
   end
 
+  describe "maybe_refresh_devices/0" do
+    test "returns :ok when the most recent device is fresh (< 1 week old)" do
+      Repo.delete_all(Devices)
+      now = NaiveDateTime.utc_now(:second)
+
+      Repo.insert!(%Devices{
+        identifier: "FRESHROW",
+        vendor: "v",
+        model: "m",
+        inserted_at: now,
+        updated_at: now
+      })
+
+      assert :ok == DeviceIdentification.maybe_refresh_devices()
+    end
+  end
+
   describe "lookup_device_by_identifier/1" do
     test "matches APSK21 to APS??? pattern" do
       # Seed the devices table from the JSON

@@ -11,4 +11,17 @@ defmodule AprsmeWeb.ErrorHTMLTest do
   test "renders 500.html" do
     assert render_to_string(AprsmeWeb.ErrorHTML, "500", "html", []) == "Internal Server Error"
   end
+
+  test "renders explicit 'Bad Request' for 400.html" do
+    assert AprsmeWeb.ErrorHTML.render("400.html", %{}) == "Bad Request"
+  end
+
+  test "delegates 403/401 to Phoenix default template messages" do
+    assert AprsmeWeb.ErrorHTML.render("403.html", %{}) == "Forbidden"
+    assert AprsmeWeb.ErrorHTML.render("401.html", %{}) == "Unauthorized"
+  end
+
+  test "unknown template falls through to the delegated default" do
+    assert is_binary(AprsmeWeb.ErrorHTML.render("999.html", %{}))
+  end
 end

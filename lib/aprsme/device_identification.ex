@@ -114,25 +114,29 @@ defmodule Aprsme.DeviceIdentification do
   @week_seconds 7 * 24 * 60 * 60
 
   def maybe_refresh_devices do
-    last =
-      try do
-        Repo.one(from d in Devices, order_by: [desc: d.updated_at], limit: 1)
-      rescue
-        _ -> nil
-      end
+    last = fetch_most_recent_device()
+    refresh_if_stale(last, to_datetime(last && last.updated_at))
+  end
 
-    last_time =
-      case last && last.updated_at do
-        %NaiveDateTime{} = naive -> DateTime.from_naive!(naive, "Etc/UTC")
-        %DateTime{} = dt -> dt
-        _ -> nil
-      end
+  defp fetch_most_recent_device do
+    Repo.one(from d in Devices, order_by: [desc: d.updated_at], limit: 1)
+  rescue
+    _ -> nil
+  end
 
-    if last == nil or (last_time && DateTime.diff(DateTime.utc_now(), last_time) > @week_seconds) do
-      fetch_and_upsert_devices()
-    else
-      :ok
-    end
+  defp to_datetime(%NaiveDateTime{} = naive), do: DateTime.from_naive!(naive, "Etc/UTC")
+  defp to_datetime(%DateTime{} = dt), do: dt
+  defp to_datetime(_), do: nil
+
+  # No devices at all — always refresh.
+  defp refresh_if_stale(nil, _last_time), do: fetch_and_upsert_devices()
+
+  # Stored rows but unknown timestamp — treat as stale.
+  defp refresh_if_stale(_last, nil), do: fetch_and_upsert_devices()
+
+  defp refresh_if_stale(_last, last_time) do
+    age_seconds = DateTime.diff(DateTime.utc_now(), last_time)
+    if age_seconds > @week_seconds, do: fetch_and_upsert_devices(), else: :ok
   end
 
   # The Devices schema uses :naive_datetime for its timestamps, so insert_all
