@@ -48,5 +48,20 @@ defmodule Aprsme.CleanupSchedulerTest do
       state = %{interval: nil}
       assert CleanupScheduler.handle_info(:schedule_cleanup, state) == {:noreply, state}
     end
+
+    test "runs cleanup and reschedules when interval is an integer" do
+      # Ensure BroadcastTaskSupervisor is up — it wraps Task.Supervisor.
+      _ =
+        case Process.whereis(Aprsme.BroadcastTaskSupervisor) do
+          nil -> start_supervised({Task.Supervisor, name: Aprsme.BroadcastTaskSupervisor})
+          _ -> :ok
+        end
+
+      state = %{interval: 100}
+
+      assert {:noreply, ^state} = CleanupScheduler.handle_info(:schedule_cleanup, state)
+      # Next cleanup scheduled.
+      assert_receive :schedule_cleanup, 300
+    end
   end
 end

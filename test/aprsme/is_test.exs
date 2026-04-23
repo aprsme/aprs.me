@@ -498,6 +498,56 @@ defmodule Aprsme.IsTest do
     end
   end
 
+  describe "backpressure handling" do
+    test "activate with nil socket is a no-op" do
+      state = build_state(%{socket: nil, backpressure_active: false})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:backpressure, :activate}, state)
+    end
+
+    test "activate when already active is a no-op" do
+      state = build_state(%{socket: nil, backpressure_active: true})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:backpressure, :activate}, state)
+    end
+
+    test "deactivate when already inactive is a no-op" do
+      state = build_state(%{socket: nil, backpressure_active: false})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:backpressure, :deactivate}, state)
+    end
+
+    test "deactivate with nil socket clears flag but doesn't touch socket" do
+      state = build_state(%{socket: nil, backpressure_active: true})
+
+      assert {:noreply, new_state} =
+               Aprsme.Is.handle_info({:backpressure, :deactivate}, state)
+
+      refute new_state.backpressure_active
+      assert is_nil(new_state.safety_valve_timer)
+    end
+
+    test "safety_valve when not active is a no-op" do
+      state = build_state(%{backpressure_active: false})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info(:backpressure_safety_valve, state)
+    end
+
+    test "safety_valve with nil socket clears flag" do
+      state = build_state(%{socket: nil, backpressure_active: true, safety_valve_timer: nil})
+
+      assert {:noreply, new_state} =
+               Aprsme.Is.handle_info(:backpressure_safety_valve, state)
+
+      refute new_state.backpressure_active
+      assert is_nil(new_state.safety_valve_timer)
+    end
+  end
+
   describe "APRS-IS mock functionality" do
     setup do
       case GenServer.start_link(AprsIsMock, [], name: AprsIsMock) do

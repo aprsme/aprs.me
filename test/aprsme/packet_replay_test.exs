@@ -265,5 +265,33 @@ defmodule Aprsme.PacketReplayTest do
       # Timer should have been cancelled.
       assert Process.read_timer(timer_ref) == false
     end
+
+    test "terminate is idempotent with no pending timer" do
+      {:ok, state} = PacketReplay.init(user_id: "noterm", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      assert :ok = PacketReplay.terminate(:normal, state)
+    end
+  end
+
+  describe "handle_info(:start_replay, ...)" do
+    test "broadcasts replay_started then stops when no matching packets" do
+      {:ok, state} = PacketReplay.init(user_id: "empty_stream", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      # With no seeded packets in the DB, stream_packets_for_replay returns an
+      # empty stream and handle_info :start_replay should stop the server.
+      assert {:stop, :normal, _state} = PacketReplay.handle_info(:start_replay, state)
+    end
   end
 end
