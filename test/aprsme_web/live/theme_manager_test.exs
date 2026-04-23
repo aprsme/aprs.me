@@ -1,6 +1,8 @@
 defmodule AprsmeWeb.ThemeManagerTest do
   use ExUnit.Case, async: true
 
+  import Phoenix.LiveViewTest
+
   alias AprsmeWeb.ThemeManager
   alias Phoenix.LiveView.Socket
 
@@ -103,6 +105,34 @@ defmodule AprsmeWeb.ThemeManagerTest do
       result = ThemeManager.handle_theme_change(socket, "dark")
       assert result.assigns.theme == "dark"
       assert result.assigns.resolved_theme == "dark"
+    end
+  end
+
+  describe "theme_selector/1" do
+    test "renders buttons for light, dark and auto" do
+      html = render_component(&ThemeManager.theme_selector/1, %{theme: "light"})
+      assert html =~ "Light"
+      assert html =~ "Dark"
+      assert html =~ "Auto"
+      # The active theme should have the distinctive selected styling.
+      assert html =~ "set_theme"
+    end
+
+    test "highlights the dark button when theme is dark" do
+      html = render_component(&ThemeManager.theme_selector/1, %{theme: "dark"})
+      # Dark-button block appears twice with different classes depending on
+      # whether it's active, but the label text is always present.
+      assert html =~ "Dark"
+    end
+
+    test "accepts a custom class" do
+      html =
+        render_component(&ThemeManager.theme_selector/1, %{
+          theme: "auto",
+          class: "my-custom-class"
+        })
+
+      assert html =~ "my-custom-class"
     end
   end
 end

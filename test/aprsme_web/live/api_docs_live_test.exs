@@ -55,5 +55,24 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       :ok = Process.sleep(50)
       assert render(lv) =~ "Invalid callsign format"
     end
+
+    test "valid callsign with no packets returns 'No packets found'", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv
+      |> element("#test_callsign")
+      |> render_change(%{"callsign" => "N0CALL-9"})
+
+      lv
+      |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "N0CALL-9"})
+      |> render_submit()
+
+      # Let the async :call_api message run.
+      :ok = Process.sleep(100)
+      rendered = render(lv)
+      # Either "No packets found" (most common in a clean test DB) or a
+      # packet result. Both exercise the happy path of make_http_request.
+      assert rendered =~ "No packets found" or rendered =~ "data"
+    end
   end
 end

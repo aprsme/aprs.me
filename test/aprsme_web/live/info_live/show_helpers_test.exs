@@ -142,4 +142,27 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
              ] = result
     end
   end
+
+  describe "render_symbol_html/2" do
+    test "returns an empty raw for a nil packet" do
+      result = Show.render_symbol_html(nil)
+      # raw("") — a safe-iodata pair.
+      assert {:safe, ""} = result
+    end
+
+    test "returns an overlay div for a packet with a uppercase-letter overlay table_id" do
+      packet = %{symbol_table_id: "A", symbol_code: ">"}
+      {:safe, html} = Show.render_symbol_html(packet, 24)
+      assert is_binary(html)
+      assert html =~ "<div"
+      assert html =~ "background-image"
+    end
+
+    test "returns a single-sprite div for a standard symbol table" do
+      packet = %{symbol_table_id: "/", symbol_code: "-"}
+      {:safe, html} = Show.render_symbol_html(packet)
+      assert is_binary(html)
+      assert html =~ "<div"
+    end
+  end
 end
