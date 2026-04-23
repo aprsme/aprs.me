@@ -246,21 +246,22 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   """
   @spec map_label(map()) :: String.t()
   def map_label(packet) do
-    data_type = get_packet_field(packet, :data_type, "")
-
-    cond do
-      data_type == "object" ->
-        object_name = get_packet_field(packet, :object_name, "")
-        if object_name == "", do: get_packet_field(packet, :sender, ""), else: object_name
-
-      data_type == "item" ->
-        item_name = get_packet_field(packet, :item_name, "")
-        if item_name == "", do: get_packet_field(packet, :sender, ""), else: item_name
-
-      true ->
-        get_packet_field(packet, :sender, "")
-    end
+    map_label_for(get_packet_field(packet, :data_type, ""), packet)
   end
+
+  defp map_label_for("object", packet) do
+    prefer_name(get_packet_field(packet, :object_name, ""), packet)
+  end
+
+  defp map_label_for("item", packet) do
+    prefer_name(get_packet_field(packet, :item_name, ""), packet)
+  end
+
+  defp map_label_for(_data_type, packet), do: get_packet_field(packet, :sender, "")
+
+  # Use `name` when non-empty, otherwise fall back to the packet sender.
+  defp prefer_name("", packet), do: get_packet_field(packet, :sender, "")
+  defp prefer_name(name, _packet), do: name
 
   defp non_empty_string?(value) when is_binary(value), do: String.trim(value) != ""
   defp non_empty_string?(_), do: false

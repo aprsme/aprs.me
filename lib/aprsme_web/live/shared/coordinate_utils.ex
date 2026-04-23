@@ -90,15 +90,8 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   Normalize longitude to the -180 to 180 range.
   """
   @spec normalize_longitude(number()) :: number()
-  def normalize_longitude(lon) when is_number(lon) do
-    # Wrap longitude to -180 to 180 range
-    cond do
-      lon > 180 -> normalize_longitude(lon - 360)
-      lon < -180 -> normalize_longitude(lon + 360)
-      true -> lon
-    end
-  end
-
+  def normalize_longitude(lon) when is_number(lon) and lon > 180, do: normalize_longitude(lon - 360)
+  def normalize_longitude(lon) when is_number(lon) and lon < -180, do: normalize_longitude(lon + 360)
   def normalize_longitude(lon), do: lon
 
   @doc """
@@ -106,14 +99,8 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   Latitude cannot wrap, so we clamp to valid range.
   """
   @spec normalize_latitude(number()) :: number()
-  def normalize_latitude(lat) when is_number(lat) do
-    cond do
-      lat > 90 -> 90.0
-      lat < -90 -> -90.0
-      true -> lat
-    end
-  end
-
+  def normalize_latitude(lat) when is_number(lat) and lat > 90, do: 90.0
+  def normalize_latitude(lat) when is_number(lat) and lat < -90, do: -90.0
   def normalize_latitude(lat), do: lat
 
   @doc """

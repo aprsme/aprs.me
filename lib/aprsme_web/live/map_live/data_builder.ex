@@ -601,13 +601,9 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   end
 
   @spec get_received_at(map()) :: DateTime.t() | nil
-  defp get_received_at(packet) do
-    cond do
-      Map.has_key?(packet, :received_at) -> packet.received_at
-      Map.has_key?(packet, "received_at") -> packet["received_at"]
-      true -> nil
-    end
-  end
+  defp get_received_at(%{received_at: value}), do: value
+  defp get_received_at(%{"received_at" => value}), do: value
+  defp get_received_at(_packet), do: nil
 
   # Helper to get locale from socket
   @spec get_locale(Socket.t()) :: String.t()
