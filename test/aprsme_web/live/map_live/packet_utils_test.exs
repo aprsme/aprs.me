@@ -377,6 +377,39 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
     end
   end
 
+  describe "convert_tuples_to_strings/1" do
+    test "converts a bare tuple to an inspect string" do
+      assert PacketUtils.convert_tuples_to_strings({1, 2}) == "{1, 2}"
+    end
+
+    test "converts tuple values inside maps" do
+      result = PacketUtils.convert_tuples_to_strings(%{a: {1, 2}, b: "keep"})
+      assert result.a == "{1, 2}"
+      assert result.b == "keep"
+    end
+
+    test "walks nested maps" do
+      result = PacketUtils.convert_tuples_to_strings(%{outer: %{inner: {:ok, "v"}}})
+      assert result.outer.inner =~ "{:ok,"
+    end
+
+    test "walks lists" do
+      assert PacketUtils.convert_tuples_to_strings([{1, 2}, {3, 4}]) == ["{1, 2}", "{3, 4}"]
+    end
+
+    test "leaves structs alone" do
+      dt = ~U[2024-01-15 12:00:00Z]
+      assert PacketUtils.convert_tuples_to_strings(dt) == dt
+    end
+
+    test "passes through scalars" do
+      assert PacketUtils.convert_tuples_to_strings(42) == 42
+      assert PacketUtils.convert_tuples_to_strings("hello") == "hello"
+      assert PacketUtils.convert_tuples_to_strings(nil) == nil
+      assert PacketUtils.convert_tuples_to_strings(:atom) == :atom
+    end
+  end
+
   describe "callsign generation" do
     test "generates callsign with SSID" do
       packet = %{

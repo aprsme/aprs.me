@@ -94,6 +94,45 @@ defmodule Aprsme.DeviceIdentificationTest do
     end
   end
 
+  describe "upsert_devices/1" do
+    test "replaces the devices table with data from the JSON" do
+      # Seed some dummy state to be wiped.
+      Repo.delete_all(Devices)
+
+      Repo.insert!(%Devices{
+        identifier: "WILLBEWIPED",
+        vendor: "Old",
+        model: "Old"
+      })
+
+      json = %{
+        "tocalls" => %{
+          "APXYZ" => %{"vendor" => "NewVendor", "model" => "NewModel", "features" => ["a", "b"]}
+        },
+        "mice" => %{
+          "]=" => %{"vendor" => "KenwoodMice", "model" => "TH-D7", "features" => "single"}
+        }
+      }
+
+      assert :ok == DeviceIdentification.upsert_devices(json)
+
+      # Previous row is gone, new rows inserted with correct attrs.
+      assert Repo.get_by(Devices, identifier: "WILLBEWIPED") == nil
+
+      assert %Devices{vendor: "NewVendor", model: "NewModel", features: ["a", "b"]} =
+               Repo.get_by(Devices, identifier: "APXYZ")
+
+      # Single-string feature gets wrapped into a list by process_device_attrs.
+      assert %Devices{features: ["single"]} = Repo.get_by(Devices, identifier: "]=")
+    end
+
+    test "handles empty JSON groups" do
+      Repo.delete_all(Devices)
+      assert :ok == DeviceIdentification.upsert_devices(%{})
+      assert Repo.all(Devices) == []
+    end
+  end
+
   describe "lookup_device_by_identifier/1" do
     test "matches APSK21 to APS??? pattern" do
       # Seed the devices table from the JSON
@@ -112,6 +151,31 @@ defmodule Aprsme.DeviceIdentificationTest do
       assert found.identifier == "APS???"
       assert found.model
       assert found.vendor
+    end
+
+    test "handles non-wildcard exact match" do
+      # Insert a device with an exact identifier (no ?).
+      Repo.delete_all(Devices)
+
+      Repo.insert!(%Devices{
+        identifier: "EXACTMATCH",
+        vendor: "Vendor",
+        model: "Model"
+      })
+
+      # Refresh the cache so lookups see the new record.
+      devices = Repo.all(Devices)
+      Aprsme.Cache.put(:device_cache, :all_devices, devices)
+
+      found = DeviceIdentification.lookup_device_by_identifier("EXACTMATCH")
+      assert found
+      assert found.identifier == "EXACTMATCH"
+
+      refute DeviceIdentification.lookup_device_by_identifier("NOTEXACTMATCH")
+    end
+
+    test "returns nil for nil input" do
+      assert DeviceIdentification.lookup_device_by_identifier(nil) == nil
     end
 
     test "matches Mic-E device identifier from raw packet" do
