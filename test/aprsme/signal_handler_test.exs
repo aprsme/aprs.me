@@ -13,4 +13,12 @@ defmodule Aprsme.SignalHandlerTest do
     # We can't safely exercise the :sigterm clause here — it calls
     # Aprsme.ShutdownHandler.shutdown() which would actually shut the app down.
   end
+
+  describe "init/1" do
+    test "installs a SIGTERM handler and returns an empty state" do
+      # :os.set_signal is process-global but calling it a second time with
+      # :handle is idempotent at the VM level. Safe to exercise.
+      assert {:ok, %{}} = SignalHandler.init([])
+    end
+  end
 end

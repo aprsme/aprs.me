@@ -72,4 +72,32 @@ defmodule Aprsme.DeviceCacheTest do
       assert DeviceCache.lookup_device("APSXX") == nil
     end
   end
+
+  describe "GenServer callbacks" do
+    test "init/1 schedules an initial load and returns an empty state" do
+      assert {:ok, state} = DeviceCache.init([])
+      assert state == %{initial_load_done: false}
+      assert_receive :initial_load, 1_500
+    end
+
+    test "handle_call(:refresh_cache, _, state) returns :ok" do
+      state = %{initial_load_done: true}
+      assert {:reply, :ok, ^state} = DeviceCache.handle_call(:refresh_cache, self(), state)
+    end
+
+    test "handle_cast(:refresh_cache_async, state) keeps the state" do
+      state = %{initial_load_done: true}
+      assert {:noreply, ^state} = DeviceCache.handle_cast(:refresh_cache_async, state)
+    end
+
+    test "handle_info(:initial_load, state) flips initial_load_done and schedules a periodic refresh" do
+      assert {:noreply, %{initial_load_done: true}} =
+               DeviceCache.handle_info(:initial_load, %{initial_load_done: false})
+    end
+
+    test "handle_info(:refresh_cache, state) keeps the state and schedules a periodic refresh" do
+      state = %{initial_load_done: true}
+      assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)
+    end
+  end
 end

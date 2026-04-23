@@ -138,5 +138,76 @@ defmodule AprsmeWeb.MapLive.ComponentsTest do
       assert html =~ "All Packets"
       assert html =~ "With Position"
     end
+
+    test "renders packet cards for stations with positions" do
+      packet = %{
+        sender: "K5GVL-10",
+        ssid: "10",
+        lat: 33.1,
+        lon: -96.5,
+        has_position: true,
+        comment: "Mobile station",
+        path: "WIDE1-1",
+        received_at: DateTime.utc_now()
+      }
+
+      html =
+        render_component(
+          &Components.slideover_panel/1,
+          base_assigns(%{packets: [{"packet-1", packet}]})
+        )
+
+      assert html =~ "K5GVL-10"
+      assert html =~ "Mobile station"
+      # The center-on-packet button is rendered for packets with position.
+      assert html =~ "center_on_packet"
+    end
+
+    test "packet cards for stations without position hide the center button" do
+      packet = %{
+        sender: "K5GVL",
+        ssid: "0",
+        lat: nil,
+        lon: nil,
+        has_position: false,
+        comment: nil,
+        path: nil,
+        received_at: DateTime.utc_now()
+      }
+
+      html =
+        render_component(
+          &Components.slideover_panel/1,
+          base_assigns(%{packets: [{"packet-2", packet}]})
+        )
+
+      assert html =~ "K5GVL"
+      assert html =~ "direct"
+      refute html =~ "center_on_packet"
+    end
+
+    test "shows the last-seen timestamp for a tracked callsign" do
+      latest = %{received_at: DateTime.add(DateTime.utc_now(), -60, :second)}
+
+      html =
+        render_component(
+          &Components.slideover_panel/1,
+          base_assigns(%{
+            tracked_callsign: "K5ABC",
+            tracked_callsign_latest_packet: latest
+          })
+        )
+
+      assert html =~ "Last seen"
+    end
+  end
+
+  describe "map_styles/1" do
+    test "renders a <style> block" do
+      html = render_component(&Components.map_styles/1, %{})
+      assert html =~ "<style>"
+      assert html =~ "#aprs-map"
+      assert html =~ ".slideover-panel"
+    end
   end
 end

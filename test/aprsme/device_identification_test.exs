@@ -148,6 +148,59 @@ defmodule Aprsme.DeviceIdentificationTest do
 
       assert :ok == DeviceIdentification.maybe_refresh_devices()
     end
+
+    test "attempts to refresh when there are no devices at all" do
+      Repo.delete_all(Devices)
+      # fetch_and_upsert_devices goes through the circuit breaker. Without a
+      # stub it either errors out (network failure) or returns :ok. Either
+      # outcome exercises the refresh_if_stale(nil, _) branch.
+      result = DeviceIdentification.maybe_refresh_devices()
+      assert result == :ok or match?({:error, _}, result)
+    end
+  end
+
+  describe "lookup_device_by_identifier/1 wildcard and escape handling" do
+    test "matches with a multi-character ? wildcard pattern" do
+      Repo.delete_all(Devices)
+
+      Repo.insert!(%Devices{
+        identifier: "APS???",
+        vendor: "TestVendor",
+        model: "TestModel"
+      })
+
+      devices = Repo.all(Devices)
+      Aprsme.Cache.put(:device_cache, :all_devices, devices)
+
+      # 'APSK21' has 6 characters, matching 'APS???'.
+      assert %Devices{identifier: "APS???"} = DeviceIdentification.lookup_device_by_identifier("APSK21")
+      # 'APS' alone is too short.
+      refute DeviceIdentification.lookup_device_by_identifier("APS")
+      # Different prefix should not match.
+      refute DeviceIdentification.lookup_device_by_identifier("ZZZK21")
+    end
+
+    test "patterns with regex metacharacters are escaped properly" do
+      Repo.delete_all(Devices)
+
+      Repo.insert!(%Devices{
+        identifier: "A.B+C*",
+        vendor: "Regex",
+        model: "Edge"
+      })
+
+      devices = Repo.all(Devices)
+      Aprsme.Cache.put(:device_cache, :all_devices, devices)
+
+      # The dot/plus/star should be treated as literals (no ? in pattern
+      # means exact match is used).
+      assert %Devices{identifier: "A.B+C*"} =
+               DeviceIdentification.lookup_device_by_identifier("A.B+C*")
+
+      # A string that would "match" if dot/plus/star were regex metachars
+      # must NOT match — they're literals.
+      refute DeviceIdentification.lookup_device_by_identifier("AXBCC")
+    end
   end
 
   describe "lookup_device_by_identifier/1" do

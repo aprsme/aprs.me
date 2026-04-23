@@ -226,4 +226,40 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       assert Map.has_key?(result.assigns.visible_packets, "OTHER-1")
     end
   end
+
+  describe "process_packet_for_display/2" do
+    test "updates last_update_at and returns {:noreply, socket}" do
+      socket = build_socket()
+      packet = build_packet()
+
+      before = DateTime.utc_now()
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+
+      assert DateTime.compare(new_socket.assigns.last_update_at, before) in [:gt, :eq]
+      # Marker should have been added to visible_packets.
+      assert Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
+    end
+
+    test "leaves state mostly intact for out-of-bounds packets" do
+      socket = build_socket()
+      packet = build_packet(%{lat: 50.0, lon: -50.0})
+
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+
+      refute Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
+      assert %DateTime{} = new_socket.assigns.last_update_at
+    end
+  end
+
+  describe "handle_valid_postgres_packet/4 at marker zoom" do
+    test "adds marker to visible_packets and returns a socket" do
+      socket = build_socket(%{map_zoom: 12})
+      packet = build_packet()
+
+      new_socket =
+        PacketProcessor.handle_valid_postgres_packet(packet, packet.lat, packet.lon, socket)
+
+      assert Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
+    end
+  end
 end
