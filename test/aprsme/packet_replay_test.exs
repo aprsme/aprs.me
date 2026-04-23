@@ -155,4 +155,115 @@ defmodule Aprsme.PacketReplayTest do
       assert {:ok, _state} = result2
     end
   end
+
+  describe "handle_call/3" do
+    setup do
+      # Flush any messages lingering from init send_self.
+      {:ok, state} = PacketReplay.init(user_id: "caller", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      {:ok, state: state}
+    end
+
+    test "pause cancels any pending timer and marks state paused", %{state: state} do
+      timer_ref = Process.send_after(self(), :noop, 60_000)
+      state = %{state | replay_timer: timer_ref}
+
+      assert {:reply, :ok, new_state} = PacketReplay.handle_call(:pause, self(), state)
+      assert new_state.paused
+      assert is_nil(new_state.replay_timer)
+    end
+
+    test "resume from paused sends continue message and flips flag", %{state: state} do
+      state = %{state | paused: true}
+      assert {:reply, :ok, new_state} = PacketReplay.handle_call(:resume, self(), state)
+      refute new_state.paused
+      assert_received {:continue_replay}
+    end
+
+    test "resume when already running is a no-op", %{state: state} do
+      assert {:reply, :ok, ^state} = PacketReplay.handle_call(:resume, self(), state)
+    end
+
+    test "set_speed updates the replay speed", %{state: state} do
+      assert {:reply, :ok, %{replay_speed: 7.5}} =
+               PacketReplay.handle_call({:set_speed, 7.5}, self(), state)
+    end
+
+    test "update_filters merges new keys into state", %{state: state} do
+      filters = [callsign: "K1ABC", replay_speed: 3.0]
+
+      assert {:reply, :ok, new_state} =
+               PacketReplay.handle_call({:update_filters, filters}, self(), state)
+
+      assert new_state.callsign == "K1ABC"
+      assert new_state.replay_speed == 3.0
+      assert new_state.packets_sent == 0
+    end
+
+    test "update_filters rejects invalid bounds and keeps the old bounds", %{state: state} do
+      filters = [bounds: "not a list"]
+
+      assert {:reply, :ok, new_state} =
+               PacketReplay.handle_call({:update_filters, filters}, self(), state)
+
+      # Should have reverted to the original bounds.
+      assert new_state.bounds == state.bounds
+    end
+
+    test "get_info returns a public view of state", %{state: state} do
+      assert {:reply, info, ^state} = PacketReplay.handle_call(:get_info, self(), state)
+      assert info.user_id == "caller"
+      assert info.bounds == [0, 0, 1, 1]
+      assert info.paused == false
+      assert info.packets_sent == 0
+    end
+  end
+
+  describe "handle_info/2 paused path" do
+    test "pause-time :send_packet reschedules via timer rather than broadcasting" do
+      {:ok, state} = PacketReplay.init(user_id: "paused", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      state = %{state | paused: true}
+      packet = %{received_at: DateTime.utc_now()}
+      stream = Stream.repeatedly(fn -> {0.0, packet} end)
+
+      assert {:noreply, new_state} =
+               PacketReplay.handle_info({:send_packet, packet, stream}, state)
+
+      # A new timer ref should be set for rescheduling.
+      assert is_reference(new_state.replay_timer)
+      Process.cancel_timer(new_state.replay_timer)
+    end
+  end
+
+  describe "terminate/2" do
+    test "cancels pending timer and returns :ok" do
+      {:ok, state} = PacketReplay.init(user_id: "terminated", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      timer_ref = Process.send_after(self(), :noop, 60_000)
+      state = %{state | replay_timer: timer_ref}
+
+      assert :ok = PacketReplay.terminate(:shutdown, state)
+      # Timer should have been cancelled.
+      assert Process.read_timer(timer_ref) == false
+    end
+  end
 end

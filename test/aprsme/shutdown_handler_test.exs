@@ -47,4 +47,71 @@ defmodule Aprsme.ShutdownHandlerTest do
       assert is_boolean(ShutdownHandler.shutting_down?())
     end
   end
+
+  describe "init/1" do
+    test "traps exits and reads drain timeout from the environment" do
+      # Run in a child process so we don't trip up the test process with a
+      # sticky :trap_exit flag.
+      task =
+        Task.async(fn ->
+          prev = System.get_env("DRAIN_TIMEOUT_MS")
+          System.put_env("DRAIN_TIMEOUT_MS", "1234")
+
+          try do
+            assert {:ok, state} = ShutdownHandler.init([])
+            assert state.shutting_down == false
+            assert state.drain_timeout == 1234
+            assert Process.info(self(), :trap_exit) == {:trap_exit, true}
+          after
+            if prev do
+              System.put_env("DRAIN_TIMEOUT_MS", prev)
+            else
+              System.delete_env("DRAIN_TIMEOUT_MS")
+            end
+          end
+        end)
+
+      Task.await(task)
+    end
+  end
+
+  describe "handle_call(:shutdown, _, state) starting shutdown" do
+    test "marks state as shutting_down" do
+      # initiate_shutdown also schedules :begin_connection_drain after 15s via
+      # Process.send_after — too long to wait for in tests. We just verify the
+      # state transition; handle_info(:begin_connection_drain) is tested below.
+      state = %{shutting_down: false, drain_timeout: 50}
+
+      assert {:reply, :ok, new_state} =
+               ShutdownHandler.handle_call(:shutdown, self(), state)
+
+      assert new_state.shutting_down == true
+    end
+  end
+
+  describe "handle_info(:begin_connection_drain, state)" do
+    test "schedules force_shutdown after drain_timeout" do
+      state = %{shutting_down: true, drain_timeout: 50}
+
+      assert {:noreply, ^state} =
+               ShutdownHandler.handle_info(:begin_connection_drain, state)
+
+      assert_receive :force_shutdown, 200
+    end
+  end
+
+  describe "terminate/2" do
+    test "returns :ok for normal shutdowns without invoking drain" do
+      state = %{shutting_down: false, drain_timeout: 60_000}
+      assert :ok = ShutdownHandler.terminate(:shutdown, state)
+      assert :ok = ShutdownHandler.terminate({:shutdown, :any}, state)
+      assert :ok = ShutdownHandler.terminate(:normal, state)
+    end
+
+    test "returns :ok when state is already shutting_down" do
+      # Abnormal reason, but shutting_down is already true — no drain sleep.
+      state = %{shutting_down: true, drain_timeout: 60_000}
+      assert :ok = ShutdownHandler.terminate(:crash, state)
+    end
+  end
 end

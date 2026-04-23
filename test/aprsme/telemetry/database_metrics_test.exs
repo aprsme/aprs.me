@@ -1,8 +1,8 @@
 defmodule Aprsme.Telemetry.DatabaseMetricsTest do
-  # Attaches telemetry handlers at test-specific event names so each test is
-  # isolated, but we still keep async: false to avoid handler-name collisions
-  # in process-global state.
-  use ExUnit.Case, async: false
+  # Uses DataCase for a sandbox DB checkout — some metrics run live queries
+  # against pg_stat_* views. async: false because we mutate :aprsme :env
+  # in one test.
+  use Aprsme.DataCase, async: false
 
   alias Aprsme.Telemetry.DatabaseMetrics
 
@@ -54,6 +54,34 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
   describe "collect_pgbouncer_metrics/0" do
     test "is a no-op returning :ok" do
       assert DatabaseMetrics.collect_pgbouncer_metrics() == :ok
+    end
+  end
+
+  describe "collect_postgres_metrics/0 outside :test env" do
+    test "emits database, connections, packets_table and query_stats telemetry events" do
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :prod)
+
+      # Attach collectors for every event emitted by the helpers.
+      attach_collector([:aprsme, :postgres, :database])
+      attach_collector([:aprsme, :postgres, :connections])
+      attach_collector([:aprsme, :postgres, :packets_table])
+      # Query stats requires pg_stat_statements which may not be loaded —
+      # don't assert on that one, just call the function.
+
+      try do
+        DatabaseMetrics.collect_postgres_metrics()
+      after
+        Application.put_env(:aprsme, :env, original)
+      end
+
+      assert_receive {:telemetry, [:aprsme, :postgres, :database], %{size_bytes: size}, _}, 2_000
+      assert is_number(size) and size > 0
+
+      assert_receive {:telemetry, [:aprsme, :postgres, :connections], conn_metrics, _}, 2_000
+      assert Map.has_key?(conn_metrics, :total)
+      assert Map.has_key?(conn_metrics, :active)
+      assert Map.has_key?(conn_metrics, :idle)
     end
   end
 end

@@ -93,4 +93,115 @@ defmodule Aprsme.Accounts.UserTest do
       assert get_change(changeset, :callsign) == "W2XYZ"
     end
   end
+
+  describe "email_changeset/2" do
+    test "requires email to change" do
+      user = %User{email: "a@b.com"}
+      changeset = User.email_changeset(user, %{email: "a@b.com"})
+      errors = errors_on(changeset)
+      assert Map.has_key?(errors, :email)
+      assert "did not change" in errors.email
+    end
+
+    test "validates format of the new email" do
+      user = %User{email: "a@b.com"}
+      changeset = User.email_changeset(user, %{email: "bad email"})
+      errors = errors_on(changeset)
+      assert "must have the @ sign and no spaces" in errors.email
+    end
+  end
+
+  describe "password_changeset/2" do
+    test "requires matching confirmation" do
+      user = %User{}
+
+      changeset =
+        User.password_changeset(user, %{
+          "password" => "abcdefghijkl",
+          "password_confirmation" => "different"
+        })
+
+      errors = errors_on(changeset)
+      assert "does not match password" in errors.password_confirmation
+    end
+
+    test "hashes password when valid" do
+      user = %User{}
+
+      changeset =
+        User.password_changeset(user, %{
+          "password" => "abcdefghijkl",
+          "password_confirmation" => "abcdefghijkl"
+        })
+
+      assert changeset.valid?
+      assert is_binary(get_change(changeset, :hashed_password))
+      # Plaintext password is dropped after hashing.
+      refute get_change(changeset, :password)
+    end
+  end
+
+  describe "confirm_changeset/1" do
+    test "sets confirmed_at to the current time truncated to seconds" do
+      changeset = User.confirm_changeset(%User{})
+      confirmed_at = get_change(changeset, :confirmed_at)
+      assert %NaiveDateTime{} = confirmed_at
+      # No microseconds — truncated.
+      assert confirmed_at.microsecond == {0, 0}
+    end
+  end
+
+  describe "valid_password?/2" do
+    test "returns false when the user has no hashed password" do
+      refute User.valid_password?(%User{hashed_password: nil}, "any")
+    end
+
+    test "returns false when the provided password is empty" do
+      user = %User{hashed_password: Bcrypt.hash_pwd_salt("hello world!")}
+      refute User.valid_password?(user, "")
+    end
+
+    test "returns true for the correct password" do
+      user = %User{hashed_password: Bcrypt.hash_pwd_salt("hello world!")}
+      assert User.valid_password?(user, "hello world!")
+    end
+
+    test "returns false for the wrong password" do
+      user = %User{hashed_password: Bcrypt.hash_pwd_salt("hello world!")}
+      refute User.valid_password?(user, "wrong")
+    end
+  end
+
+  describe "validate_current_password/2" do
+    test "adds an error when the password is wrong" do
+      user = %User{hashed_password: Bcrypt.hash_pwd_salt("hello world!")}
+      changeset = Ecto.Changeset.change(user)
+      changeset = User.validate_current_password(changeset, "wrong")
+      errors = errors_on(changeset)
+      assert "is not valid" in errors.current_password
+    end
+
+    test "does not add an error when the password is correct" do
+      user = %User{hashed_password: Bcrypt.hash_pwd_salt("hello world!")}
+      changeset = Ecto.Changeset.change(user)
+      changeset = User.validate_current_password(changeset, "hello world!")
+      assert changeset.valid?
+    end
+  end
+
+  describe "Inspect protocol" do
+    test "redacts the hashed and plaintext passwords" do
+      user = %User{
+        email: "a@b.com",
+        hashed_password: "super-secret-hash",
+        password: "super-secret"
+      }
+
+      output = inspect(user)
+      refute output =~ "super-secret-hash"
+      refute output =~ "super-secret"
+      # The email is non-redacted, so it should still appear.
+      assert output =~ "a@b.com"
+    end
+  end
 end
