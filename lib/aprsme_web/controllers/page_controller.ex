@@ -5,59 +5,62 @@ defmodule AprsmeWeb.PageController do
   alias Aprsme.Cluster.LeaderElection
 
   def health(conn, _params) do
-    # Use our health check plug logic
-    health_status = Application.get_env(:aprsme, :health_status, :healthy)
     version = :aprsme |> Application.spec(:vsn) |> List.to_string()
+    respond_health(conn, version, Application.get_env(:aprsme, :health_status, :healthy))
+  end
 
-    cond do
-      health_status == :draining ->
-        conn
-        |> put_status(503)
-        |> json(%{
-          status: "draining",
-          version: version,
-          message: "Application is draining connections",
-          timestamp: DateTime.utc_now()
-        })
+  defp respond_health(conn, version, :draining) do
+    health_error(conn, version, "draining", "Application is draining connections")
+  end
 
-      Aprsme.ShutdownHandler.shutting_down?() ->
-        conn
-        |> put_status(503)
-        |> json(%{
-          status: "shutting_down",
-          version: version,
-          message: "Application is shutting down",
-          timestamp: DateTime.utc_now()
-        })
+  defp respond_health(conn, version, _status) do
+    respond_shutdown_or_db(conn, version, Aprsme.ShutdownHandler.shutting_down?())
+  end
 
-      true ->
-        # Normal health check
-        db_healthy =
-          try do
-            _ = Aprsme.Repo.query!("SELECT 1")
-            true
-          rescue
-            _ -> false
-          end
+  defp respond_shutdown_or_db(conn, version, true) do
+    health_error(conn, version, "shutting_down", "Application is shutting down")
+  end
 
-        if db_healthy do
-          json(conn, %{
-            status: "ok",
-            version: version,
-            database: "connected",
-            timestamp: DateTime.utc_now()
-          })
-        else
-          conn
-          |> put_status(503)
-          |> json(%{
-            status: "error",
-            version: version,
-            database: "disconnected",
-            timestamp: DateTime.utc_now()
-          })
-        end
-    end
+  defp respond_shutdown_or_db(conn, version, false) do
+    respond_db_check(conn, version, db_healthy?())
+  end
+
+  defp respond_db_check(conn, version, true) do
+    json(conn, %{
+      status: "ok",
+      version: version,
+      database: "connected",
+      timestamp: DateTime.utc_now()
+    })
+  end
+
+  defp respond_db_check(conn, version, false) do
+    conn
+    |> put_status(503)
+    |> json(%{
+      status: "error",
+      version: version,
+      database: "disconnected",
+      timestamp: DateTime.utc_now()
+    })
+  end
+
+  defp health_error(conn, version, status, message) do
+    conn
+    |> put_status(503)
+    |> json(%{
+      status: status,
+      version: version,
+      message: message,
+      timestamp: DateTime.utc_now()
+    })
+  end
+
+  defp db_healthy? do
+    _ = Aprsme.Repo.query!("SELECT 1")
+    true
+  rescue
+    _ -> false
   end
 
   @sitemap_paths ~w(/ /about /api /status /packets)
@@ -158,12 +161,11 @@ defmodule AprsmeWeb.PageController do
     hours = div(rem(seconds, 86_400), 3600)
     minutes = div(rem(seconds, 3600), 60)
     secs = rem(seconds, 60)
-
-    cond do
-      days > 0 -> "#{days}d #{hours}h #{minutes}m #{secs}s"
-      hours > 0 -> "#{hours}h #{minutes}m #{secs}s"
-      minutes > 0 -> "#{minutes}m #{secs}s"
-      true -> "#{secs}s"
-    end
+    format_uptime_parts(days, hours, minutes, secs)
   end
+
+  defp format_uptime_parts(d, h, m, s) when d > 0, do: "#{d}d #{h}h #{m}m #{s}s"
+  defp format_uptime_parts(_d, h, m, s) when h > 0, do: "#{h}h #{m}m #{s}s"
+  defp format_uptime_parts(_d, _h, m, s) when m > 0, do: "#{m}m #{s}s"
+  defp format_uptime_parts(_d, _h, _m, s), do: "#{s}s"
 end

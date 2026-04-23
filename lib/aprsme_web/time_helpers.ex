@@ -45,25 +45,16 @@ defmodule AprsmeWeb.TimeHelpers do
   DateTime or NaiveDateTime structs.
   """
   @spec to_datetime(String.t() | integer() | DateTime.t() | NaiveDateTime.t() | any()) :: DateTime.t() | nil
-  def to_datetime(ts) do
-    cond do
-      is_binary(ts) ->
-        case DateTime.from_iso8601(ts) do
-          {:ok, dt, _} -> dt
-          _ -> nil
-        end
+  def to_datetime(%DateTime{} = dt), do: dt
+  def to_datetime(%NaiveDateTime{} = ndt), do: DateTime.from_naive!(ndt, "Etc/UTC")
+  def to_datetime(ts) when is_integer(ts), do: DateTime.from_unix!(ts, :millisecond)
 
-      is_integer(ts) ->
-        DateTime.from_unix!(ts, :millisecond)
-
-      match?(%DateTime{}, ts) ->
-        ts
-
-      match?(%NaiveDateTime{}, ts) ->
-        DateTime.from_naive!(ts, "Etc/UTC")
-
-      true ->
-        nil
+  def to_datetime(ts) when is_binary(ts) do
+    case DateTime.from_iso8601(ts) do
+      {:ok, dt, _} -> dt
+      _ -> nil
     end
   end
+
+  def to_datetime(_), do: nil
 end
