@@ -583,4 +583,63 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :ok, %{message: "Subscribed to packet stream"}
     end
   end
+
+  describe "packet data type conversions" do
+    setup %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+      :ok
+    end
+
+    test "converts integer and binary coordinates to floats, handles NaiveDateTime timestamps",
+         %{socket: socket} do
+      # Covers to_float(integer), to_float(binary), and format_timestamp(NaiveDateTime).
+      {:ok, naive} = NaiveDateTime.new(2026, 1, 1, 12, 0, 0)
+
+      packet = %{
+        id: "mixed-1",
+        sender: "TYP-1",
+        lat: 33,
+        lon: "-96.5",
+        received_at: naive,
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:streaming_packet, packet})
+
+      assert_push "packet", pushed
+      assert pushed.lat == 33.0
+      assert pushed.lng == -96.5
+      # NaiveDateTime format_timestamp converts to ISO8601.
+      assert is_binary(pushed.timestamp)
+    end
+
+    test "nil and unparseable coordinates get dropped from the payload", %{socket: socket} do
+      packet = %{
+        id: "nil-1",
+        sender: "TYP-2",
+        # nil coordinates → to_float(nil) returns nil and the field is rejected.
+        lat: nil,
+        lon: nil,
+        received_at: DateTime.utc_now(),
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:streaming_packet, packet})
+
+      # Packet still pushes but lat/lng are missing (nil fields get stripped).
+      assert_push "packet", pushed
+      refute Map.has_key?(pushed, :lat)
+      refute Map.has_key?(pushed, :lng)
+    end
+  end
 end

@@ -164,4 +164,43 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert new_socket.assigns.loading == false
     end
   end
+
+  describe "render with cluster_info populated" do
+    test "renders the Cluster Status section when cluster_info is present", %{conn: conn} do
+      _ =
+        case :ets.info(:query_cache) do
+          :undefined -> :ets.new(:query_cache, [:named_table, :public, :set])
+          _ -> :ok
+        end
+
+      status = %{
+        connected: true,
+        server: "clustered.aprs.test",
+        port: 14_580,
+        connected_at: DateTime.add(DateTime.utc_now(), -60, :second),
+        uptime_seconds: 60,
+        login_id: "N0CALL",
+        filter: "r/33/-96/100",
+        packet_stats: %{total_packets: 10, packets_per_second: 1, last_packet_at: DateTime.utc_now()},
+        stored_packet_count: 100,
+        oldest_packet_timestamp: DateTime.utc_now(),
+        cluster_info: %{
+          total_nodes: 3,
+          connected_nodes: 2,
+          leader_node: "node-a",
+          all_nodes: ["node-a", "node-b", "node-c"]
+        }
+      }
+
+      Aprsme.Cache.put(:query_cache, "aprs_status", status)
+
+      {:ok, _lv, html} = live(conn, ~p"/status", on_error: :warn)
+      assert html =~ "Cluster Status"
+      assert html =~ "Total Nodes"
+      assert html =~ "node-a"
+      assert html =~ "node-b"
+
+      Aprsme.Cache.del(:query_cache, "aprs_status")
+    end
+  end
 end
