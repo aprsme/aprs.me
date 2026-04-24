@@ -273,7 +273,7 @@ defmodule Aprsme.PacketReplay do
             message: "Replay complete"
           })
 
-        {:stop, :normal, state}
+        {:stop, :normal, %{state | packets_sent: new_packets_sent}}
     end
   end
 
@@ -425,14 +425,6 @@ defmodule Aprsme.PacketReplay do
     end)
   end
 
-  defp sanitize_value(value) when is_map(value) do
-    sanitize_map_values(value)
-  end
-
-  defp sanitize_value(value) when is_list(value) do
-    Enum.map(value, &sanitize_value/1)
-  end
-
   defp sanitize_value(%DateTime{} = dt) do
     DateTime.to_iso8601(dt)
   end
@@ -443,6 +435,16 @@ defmodule Aprsme.PacketReplay do
 
   defp sanitize_value(%Decimal{} = d) do
     Decimal.to_float(d)
+  end
+
+  defp sanitize_value(%_{} = _struct), do: nil
+
+  defp sanitize_value(value) when is_map(value) do
+    sanitize_map_values(value)
+  end
+
+  defp sanitize_value(value) when is_list(value) do
+    Enum.map(value, &sanitize_value/1)
   end
 
   defp sanitize_value(value) do

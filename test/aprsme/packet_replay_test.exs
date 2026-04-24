@@ -332,6 +332,73 @@ defmodule Aprsme.PacketReplayTest do
     end
   end
 
+  describe "handle_info({:send_packet, packet, stream}) active path" do
+    test "broadcasts a packet, increments counter, and stops when stream is empty" do
+      {:ok, state} = PacketReplay.init(user_id: "send_empty", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      packet = %Aprsme.Packet{
+        sender: "SENDPKT1",
+        base_callsign: "SENDPKT1",
+        ssid: "0",
+        received_at: DateTime.utc_now(),
+        has_position: true
+      }
+
+      empty_stream = Stream.unfold(nil, fn _ -> nil end)
+
+      assert {:stop, :normal, new_state} =
+               PacketReplay.handle_info({:send_packet, packet, empty_stream}, state)
+
+      assert new_state.packets_sent == 1
+    end
+
+    test "broadcasts and schedules next when stream has more packets" do
+      {:ok, state} = PacketReplay.init(user_id: "send_more", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      packet = %Aprsme.Packet{
+        sender: "SENDPKT2",
+        base_callsign: "SENDPKT2",
+        ssid: "0",
+        received_at: DateTime.utc_now(),
+        has_position: true
+      }
+
+      next_packet = %Aprsme.Packet{
+        sender: "NEXT",
+        base_callsign: "NEXT",
+        ssid: "0",
+        received_at: DateTime.add(DateTime.utc_now(), 1, :second),
+        has_position: true
+      }
+
+      # Simple stream: one element, then done.
+      stream =
+        Stream.unfold([{0.0, next_packet}], fn
+          [h | t] -> {h, t}
+          [] -> nil
+        end)
+
+      assert {:noreply, new_state} =
+               PacketReplay.handle_info({:send_packet, packet, stream}, state)
+
+      assert new_state.packets_sent == 1
+      assert is_reference(new_state.replay_timer)
+      Process.cancel_timer(new_state.replay_timer)
+    end
+  end
+
   describe "handle_info(:start_replay, ...)" do
     test "broadcasts replay_started then stops when no matching packets" do
       {:ok, state} = PacketReplay.init(user_id: "empty_stream", bounds: [0, 0, 1, 1])
