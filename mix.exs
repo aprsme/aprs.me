@@ -45,7 +45,7 @@ defmodule Aprsme.MixProject do
   def application do
     [
       mod: {Aprsme.Application, []},
-      extra_applications: [:hackney, :logger, :runtime_tools, :os_mon]
+      extra_applications: [:logger, :runtime_tools, :os_mon]
     ]
   end
 
@@ -61,8 +61,6 @@ defmodule Aprsme.MixProject do
       {:tidewave, "~> 0.5", only: :dev},
       {:error_tracker, "~> 0.8"},
       {:bcrypt_elixir, "~> 3.0"},
-      {:certifi, "~> 2.9"},
-      {:ecto_psql_extras, "~> 0.8.8"},
       {:ecto_sql, "~> 3.13"},
       {:geo, "~> 4.1"},
       {:geo_postgis, "~> 3.4"},
@@ -78,7 +76,6 @@ defmodule Aprsme.MixProject do
       {:phoenix_live_view, "~> 1.1.26"},
       {:postgrex, ">= 0.0.0"},
       {:swoosh, "~> 1.23"},
-      {:resend, "~> 0.4.1"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
       aprs_dep(),
@@ -88,13 +85,9 @@ defmodule Aprsme.MixProject do
       {:req, "~> 0.5"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.0", only: :dev, runtime: false},
-      {:exvcr, "~> 0.15", only: :test},
-      {:faker, "~> 0.18", only: [:dev, :test]},
-      {:floki, ">= 0.30.0", only: :test},
       {:lazy_html, ">= 0.1.0", only: :test},
       {:mix_test_watch, "~> 1.1", only: [:dev, :test]},
       {:stream_data, "~> 1.3", only: [:dev, :test]},
-      {:igniter, "~> 0.7.0", only: [:dev, :test]},
       {:mox, "~> 1.2", only: :test},
       {:styler, "~> 1.10", only: :dev, runtime: false},
       {:hammer, "~> 7.0"}

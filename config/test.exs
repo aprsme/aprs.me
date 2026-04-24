@@ -68,14 +68,6 @@ config :bcrypt_elixir, :log_rounds, 1
 # Disable ErrorTracker in test environment to avoid database ownership issues
 config :error_tracker, enabled: false
 
-# Configure ExVCR
-config :exvcr,
-  vcr_cassette_library_dir: "test/fixtures/vcr_cassettes",
-  custom_cassette_library_dir: "test/fixtures/vcr_cassettes",
-  filter_request_headers: ["Authorization"],
-  filter_url_params: false,
-  response_headers_blacklist: []
-
 # Configure Hammer for test environment
 config :hammer,
   backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}

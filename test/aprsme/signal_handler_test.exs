@@ -11,20 +11,24 @@ defmodule Aprsme.SignalHandlerTest do
     end
 
     test "sigterm branch spawn_links a shutdown task without crashing the caller" do
-      # Trap exits so the spawn_link from handle_info doesn't bring the test down
-      # when the shutdown task inevitably fails (ShutdownHandler is either not
-      # running or would actually stop the VM if it were).
+      # Trap exits so the spawn_link from handle_info doesn't bring the test down.
       Process.flag(:trap_exit, true)
 
       assert {:noreply, :state_x} =
                SignalHandler.handle_info({:signal, :sigterm}, :state_x)
 
-      # Drain any :EXIT messages from the spawned task; we don't care about
-      # the outcome, only that the callback ran.
+      # Drain any :EXIT messages from the spawned task.
       receive do
         {:EXIT, _pid, _reason} -> :ok
       after
         200 -> :ok
+      end
+
+      # The spawned task calls the real ShutdownHandler.shutdown() if the process
+      # is running. Reset its state so other tests aren't affected.
+      if pid = Process.whereis(Aprsme.ShutdownHandler) do
+        :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
+        Application.put_env(:aprsme, :health_status, :healthy)
       end
     end
   end

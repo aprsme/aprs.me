@@ -51,9 +51,8 @@ if config_env() == :prod do
 
   # ## Configuring the mailer
   #
-  # Configure Resend for email delivery
   config :aprsme, Aprsme.Mailer,
-    adapter: Resend.Swoosh.Adapter,
+    adapter: Aprsme.Swoosh.ResendAdapter,
     api_key: System.get_env("RESEND_API_KEY")
 
   config :aprsme, Aprsme.Repo,

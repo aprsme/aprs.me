@@ -4,6 +4,12 @@ defmodule AprsmeWeb.PageControllerTest do
   use AprsmeWeb.ConnCase, async: false
 
   setup do
+    # Reset ShutdownHandler state — signal_handler_test (async) can trigger the
+    # real shutdown via SIGTERM simulation, leaving shutting_down: true behind.
+    if pid = Process.whereis(Aprsme.ShutdownHandler) do
+      :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
+    end
+
     original = Application.get_env(:aprsme, :health_status)
     on_exit(fn -> Application.put_env(:aprsme, :health_status, original || :healthy) end)
     :ok
