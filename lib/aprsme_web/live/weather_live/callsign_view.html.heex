@@ -182,7 +182,7 @@
           </dl>
           <div class="mt-2 text-xs text-gray-500 dark:text-gray-400">
             <strong>{gettext("Raw comment")}:</strong> {@weather_packet.comment ||
-              @weather_packet["comment"]}
+              Map.get(@weather_packet, "comment")}
           </div>
         </div>
       </div>
