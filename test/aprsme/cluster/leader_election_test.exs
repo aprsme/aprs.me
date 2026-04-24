@@ -479,4 +479,60 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       assert {:reply, :node_a, ^state} = LeaderElection.handle_call(:current_leader, self(), state)
     end
   end
+
+  describe "get_cluster_aprs_status/0 detailed branches" do
+    test "returns a map with cluster_info when clustering is enabled and no peers connected" do
+      # Single-node cluster — Node.list() == []; get_cluster_wide_status
+      # falls into the "no connected statuses" branch.
+      Application.put_env(:aprsme, :cluster_enabled, true)
+
+      status = LeaderElection.get_cluster_aprs_status()
+      assert is_map(status)
+
+      if Map.has_key?(status, :cluster_info) do
+        assert status.cluster_info.total_nodes >= 1
+        assert is_list(status.cluster_info.all_nodes)
+        # leader_node is a string (including "none" when no leader).
+        assert is_binary(status.cluster_info.leader_node)
+      end
+    end
+  end
+
+  describe "handle_info(:check_leadership) direct callback" do
+    test "no-op for a non-leader — reschedules and keeps state" do
+      state = %LeaderElection{is_leader: false, leader_node: nil}
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:check_leadership, state)
+
+      assert new_state.is_leader == false
+    end
+
+    test "leader with intact global registration stays leader" do
+      # Pre-register ourselves globally so verify_leadership/1 sees pid == self().
+      :global.unregister_name(@election_key)
+      :global.register_name(@election_key, self())
+
+      state = %LeaderElection{is_leader: true, leader_node: node()}
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:check_leadership, state)
+
+      assert new_state.is_leader == true
+
+      :global.unregister_name(@election_key)
+    end
+
+    test "leader whose registration was lost steps down" do
+      :global.unregister_name(@election_key)
+
+      state = %LeaderElection{is_leader: true, leader_node: node()}
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:check_leadership, state)
+
+      assert new_state.is_leader == false
+      assert new_state.leader_node == nil
+    end
+  end
 end

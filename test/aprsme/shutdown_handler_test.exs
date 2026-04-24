@@ -123,4 +123,26 @@ defmodule Aprsme.ShutdownHandlerTest do
       assert function_exported?(ShutdownHandler, :shutting_down?, 0)
     end
   end
+
+  describe "terminate/2 with abnormal reason" do
+    test "runs drain path with a tiny drain_timeout and returns :ok" do
+      # Use a near-zero drain_timeout so the Process.sleep inside the graceful
+      # drain path is effectively instant. This exercises mark_unhealthy +
+      # stop_accepting_connections + Process.sleep without blocking the suite.
+      prev_status = Application.get_env(:aprsme, :health_status)
+      state = %{shutting_down: false, drain_timeout: 1}
+
+      try do
+        assert :ok = ShutdownHandler.terminate(:killed, state)
+        # Drain path flips the app's health status to :draining.
+        assert Application.get_env(:aprsme, :health_status) == :draining
+      after
+        if prev_status do
+          Application.put_env(:aprsme, :health_status, prev_status)
+        else
+          Application.delete_env(:aprsme, :health_status)
+        end
+      end
+    end
+  end
 end

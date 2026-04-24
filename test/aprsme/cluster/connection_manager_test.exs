@@ -303,4 +303,71 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       assert Process.alive?(pid)
     end
   end
+
+  describe "handle_info direct callbacks" do
+    test "handle_info/2 ignores unknown messages without changing state" do
+      state = %{connection_started: false}
+      assert {:noreply, ^state} = ConnectionManager.handle_info(:totally_unrelated, state)
+      assert {:noreply, ^state} = ConnectionManager.handle_info({:foo, :bar}, state)
+    end
+
+    test "handle_info/2 :check_initial_state when not leader returns state unchanged" do
+      # Ensure LeaderElection is NOT running so leader_check returns false (via :exit catch)
+      if Process.whereis(LeaderElection) do
+        GenServer.stop(LeaderElection)
+      end
+
+      state = %{connection_started: false}
+
+      assert {:noreply, ^state} =
+               ConnectionManager.handle_info(:check_initial_state, state)
+    end
+
+    test "handle_info/2 :check_initial_state with running leader starts connection" do
+      Application.put_env(:aprsme, :cluster_enabled, false)
+
+      case Process.whereis(LeaderElection) do
+        nil ->
+          {:ok, _} = LeaderElection.start_link([])
+          Process.sleep(200)
+
+        _pid ->
+          :ok
+      end
+
+      state = %{connection_started: false}
+
+      # Triggers start_aprs_connection via DynamicSupervisor — may succeed,
+      # fail, or report already_started, but must not crash.
+      assert {:noreply, new_state} =
+               ConnectionManager.handle_info(:check_initial_state, state)
+
+      assert new_state.connection_started == true
+    end
+
+    test "handle_info/2 leadership_change — us becoming leader starts connection" do
+      state = %{connection_started: false}
+
+      assert {:noreply, new_state} =
+               ConnectionManager.handle_info({:leadership_change, node(), true}, state)
+
+      assert new_state.connection_started == true
+    end
+
+    test "handle_info/2 leadership_change — us losing leadership stops connection" do
+      state = %{connection_started: true}
+
+      assert {:noreply, new_state} =
+               ConnectionManager.handle_info({:leadership_change, node(), false}, state)
+
+      assert new_state.connection_started == false
+    end
+  end
+
+  describe "terminate/2" do
+    test "unsubscribes from the cluster:leadership topic and returns :ok" do
+      state = %{connection_started: false}
+      assert :ok = ConnectionManager.terminate(:normal, state)
+    end
+  end
 end

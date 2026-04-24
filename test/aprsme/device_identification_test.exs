@@ -92,6 +92,18 @@ defmodule Aprsme.DeviceIdentificationTest do
     test "returns empty list for unknown manufacturer" do
       assert DeviceIdentification.known_models("Unknown") == []
     end
+
+    test "returns list of known models for Byonics" do
+      models = DeviceIdentification.known_models("Byonics")
+      assert "TinyTrack3" in models
+      assert "TinyTrack4" in models
+    end
+
+    test "returns list of known models for SCS GmbH & Co." do
+      models = DeviceIdentification.known_models("SCS GmbH & Co.")
+      assert "P4dragon DR-7400 modems" in models
+      assert "P4dragon DR-7800 modems" in models
+    end
   end
 
   describe "upsert_devices/1" do

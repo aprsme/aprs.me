@@ -367,6 +367,58 @@ defmodule Aprsme.PacketsTest do
       # Either stores successfully without position or validation fails.
       assert match?({:ok, _}, result) or match?({:error, _}, result)
     end
+
+    test "extracts southern-hemisphere coordinates from a MicE struct via apply_direction" do
+      packet_data = %{
+        sender: "MICESOUTH",
+        base_callsign: "MICESOUTH",
+        ssid: "0",
+        destination: "APRS",
+        raw_packet: "MICESOUTH>APRS",
+        data_type: "mic_e",
+        data_extended: %MicE{
+          lat_degrees: 33,
+          lat_minutes: 30,
+          lat_direction: :south,
+          lon_degrees: 96,
+          lon_minutes: 30,
+          lon_direction: :east
+        }
+      }
+
+      assert {:ok, packet} = Packets.store_packet(packet_data)
+      # :south branch must negate the latitude; :east keeps longitude positive.
+      # Packet.lat is stored as Decimal — compare via Decimal.to_float.
+      lat = Decimal.to_float(packet.lat)
+      lon = Decimal.to_float(packet.lon)
+      assert lat < 0
+      assert lon > 0
+    end
+
+    test "extracts northern + western coordinates from a MicE struct via apply_direction" do
+      packet_data = %{
+        sender: "MICENW",
+        base_callsign: "MICENW",
+        ssid: "0",
+        destination: "APRS",
+        raw_packet: "MICENW>APRS",
+        data_type: "mic_e",
+        data_extended: %MicE{
+          lat_degrees: 33,
+          lat_minutes: 30,
+          lat_direction: :north,
+          lon_degrees: 96,
+          lon_minutes: 30,
+          lon_direction: :west
+        }
+      }
+
+      assert {:ok, packet} = Packets.store_packet(packet_data)
+      lat = Decimal.to_float(packet.lat)
+      lon = Decimal.to_float(packet.lon)
+      assert lat > 0
+      assert lon < 0
+    end
   end
 
   describe "store_packet/1 error paths" do
