@@ -203,6 +203,15 @@ defmodule Aprsme.DeviceIdentificationTest do
     end
   end
 
+  describe "fetch_devices_from_url/1 with direct URL" do
+    test "returns an error tuple on non-200 response" do
+      # httpbin.org-style path that returns non-200 is not reliable;
+      # just pass an invalid URL to hit the error branch.
+      result = DeviceIdentification.fetch_devices_from_url("http://invalid.local.test.invalid:1/404")
+      assert match?({:error, _}, result)
+    end
+  end
+
   describe "fetch_and_upsert_devices circuit-breaker path" do
     test "returns an error tuple when circuit breaker rejects or HTTP fails" do
       # This just exercises the fetch_and_upsert_devices path, which runs via

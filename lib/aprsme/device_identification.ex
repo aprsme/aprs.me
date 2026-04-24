@@ -144,14 +144,18 @@ defmodule Aprsme.DeviceIdentification do
   defp now_for_insert, do: NaiveDateTime.utc_now(:second)
 
   def fetch_and_upsert_devices do
-    case CircuitBreaker.call(:aprs_foundation_api, &fetch_devices_from_url/0, 15_000) do
+    url = Application.get_env(:aprsme, :device_id_url, @url)
+
+    case CircuitBreaker.call(:aprs_foundation_api, fn -> fetch_devices_from_url(url) end, 15_000) do
       {:ok, result} -> result
       {:error, reason} -> {:error, reason}
     end
   end
 
-  defp fetch_devices_from_url do
-    case Req.get(@url) do
+  @doc false
+  # Exposed for testing via URL injection.
+  def fetch_devices_from_url(url \\ @url) do
+    case Req.get(url) do
       {:ok, %Req.Response{status: 200, body: body}} ->
         upsert_devices(body)
 

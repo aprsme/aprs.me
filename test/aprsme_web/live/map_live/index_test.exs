@@ -4,6 +4,17 @@ defmodule AprsmeWeb.MapLive.IndexTest do
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
 
+  setup do
+    # Reset the shared Hammer ETS so per-IP request counts don't bleed
+    # between test cases and trigger 429s in the middle of a run.
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
+    :ok
+  end
+
   describe "Index" do
     test "renders map view", %{conn: conn} do
       {:ok, view, html} = live(conn, "/", on_error: :warn)
