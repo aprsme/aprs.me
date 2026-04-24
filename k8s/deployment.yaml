@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: migrate
-          image: git.mcintire.me/graham/aprs.me:main-1777041532-84a61bd
+          image: git.mcintire.me/graham/aprs.me:main-1777042104-2a69499
           imagePullPolicy: IfNotPresent
           command: ["/app/bin/migrate"]
           securityContext:
@@ -82,7 +82,7 @@ spec:
               cpu: "500m"
       containers:
         - name: aprs
-          image: git.mcintire.me/graham/aprs.me:main-1777041532-84a61bd
+          image: git.mcintire.me/graham/aprs.me:main-1777042104-2a69499
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
