@@ -61,6 +61,16 @@ config :aprsme,
 
 # Disable automatic migrations during tests
 config :aprsme, auto_migrate: false
+config :aprsme, device_cache_initial_load_delay_ms: 0
+
+# Short Req timeouts so HTTP calls fail fast without real network access.
+# retry: false prevents Req's default exponential backoff (1s+2s+4s=7s).
+config :aprsme, device_id_req_opts: [connect_options: [timeout: 50], receive_timeout: 50, retry: false]
+config :aprsme, election_initial_delay_ms: 0
+
+# Speed up time-sensitive delays in test environment
+config :aprsme, is_call_timeout_ms: 100
+config :aprsme, is_init_delay_ms: 0
 
 # Only in tests, remove the complexity from the password hashing algorithm
 config :bcrypt_elixir, :log_rounds, 1

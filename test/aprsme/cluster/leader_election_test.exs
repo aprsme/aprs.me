@@ -54,10 +54,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # Ensure clustering is disabled
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, pid} = LeaderElection.start_link([])
-
-      # Give time for election to occur
-      Process.sleep(200)
-
+      LeaderElection.leader?()
       {:ok, pid: pid}
     end
 
@@ -75,7 +72,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     setup do
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _pid} = LeaderElection.start_link([])
-      Process.sleep(200)
+      LeaderElection.leader?()
       :ok
     end
 
@@ -104,7 +101,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     setup do
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _pid} = LeaderElection.start_link([])
-      Process.sleep(200)
+      LeaderElection.leader?()
       :ok
     end
 
@@ -154,9 +151,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
     test "handles termination gracefully when leader" do
       {:ok, pid} = LeaderElection.start_link([])
-      Process.sleep(200)
-
-      # Verify it's the leader
+      # Sync so the 0-delay election fires before we assert leader status.
       assert LeaderElection.leader?() == true
 
       # Stop the process
@@ -196,7 +191,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # For now, we just verify the module handles conflicts without crashing
 
       {:ok, pid1} = LeaderElection.start_link([])
-      Process.sleep(100)
+      LeaderElection.leader?()
 
       # Try to register another process with the same key
       # This should fail or trigger conflict resolution
@@ -204,7 +199,8 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
         :global.register_name(@election_key, self())
       end)
 
-      Process.sleep(100)
+      # Brief pause for the spawned process to attempt registration.
+      Process.sleep(10)
 
       # Original process should still be alive
       assert Process.alive?(pid1)
@@ -260,7 +256,6 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     setup do
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, pid} = LeaderElection.start_link([])
-      Process.sleep(200)
       assert LeaderElection.leader?() == true
       {:ok, pid: pid}
     end
@@ -309,14 +304,13 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # Lose the registration
       :global.unregister_name(@election_key)
 
-      # Force check — should step down
+      # Force check — should step down and immediately queue :attempt_election.
       send(pid, :check_leadership)
       state = :sys.get_state(pid)
       assert state.is_leader == false
 
-      # check_leadership also schedules :attempt_election for non-leaders.
-      # Wait for re-election.
-      Process.sleep(100)
+      # With election_initial_delay_ms: 0, :attempt_election is already in the
+      # mailbox. leader?/0 (a GenServer.call) processes it first, then answers.
       assert LeaderElection.leader?() == true
     end
   end
@@ -330,13 +324,13 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
     test "handles unknown messages without crashing", %{pid: pid} do
       send(pid, :unknown_message)
-      Process.sleep(100)
+      :sys.get_state(pid)
       assert Process.alive?(pid)
     end
 
     test "handles check_leadership message", %{pid: pid} do
       send(pid, :check_leadership)
-      Process.sleep(100)
+      :sys.get_state(pid)
       assert Process.alive?(pid)
     end
   end

@@ -163,9 +163,8 @@ defmodule Aprsme.DeviceIdentificationTest do
 
     test "attempts to refresh when there are no devices at all" do
       Repo.delete_all(Devices)
-      # fetch_and_upsert_devices goes through the circuit breaker. Without a
-      # stub it either errors out (network failure) or returns :ok. Either
-      # outcome exercises the refresh_if_stale(nil, _) branch.
+      # fetch_and_upsert_devices goes through the circuit breaker. The short
+      # Req timeout configured in test.exs makes the HTTP attempt fail fast.
       result = DeviceIdentification.maybe_refresh_devices()
       assert result == :ok or match?({:error, _}, result)
     end

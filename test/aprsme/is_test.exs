@@ -1285,7 +1285,7 @@ defmodule Aprsme.IsTest do
           receive do
             :stop -> :ok
           after
-            5_000 -> :ok
+            200 -> :ok
           end
 
           send(parent, :done)

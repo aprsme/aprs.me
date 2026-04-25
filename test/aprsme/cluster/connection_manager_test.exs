@@ -79,12 +79,12 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       # Start a minimal LeaderElection to prevent crashes
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _} = LeaderElection.start_link([])
-      Process.sleep(150)
+      LeaderElection.leader?()
       :ok
     end
 
     test "subscribes to leadership changes" do
-      {:ok, _pid} = ConnectionManager.start_link([])
+      {:ok, pid} = ConnectionManager.start_link([])
 
       # Verify subscription by publishing a test message
       Phoenix.PubSub.broadcast(
@@ -93,8 +93,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
         {:leadership_change, :test_node, false}
       )
 
-      # Give time for message processing
-      Process.sleep(50)
+      # Sync with the GenServer so the broadcast has been processed.
+      :sys.get_state(pid)
 
       # Process should still be alive after receiving message
       assert Process.whereis(ConnectionManager)
@@ -103,8 +103,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     test "schedules initial state check" do
       {:ok, pid} = ConnectionManager.start_link([])
 
-      # With delay set to 0 in test config, the check fires immediately
-      Process.sleep(50)
+      # Sync so the initial check (delay=0 in test config) has fired.
+      :sys.get_state(pid)
 
       # Process should still be alive
       assert Process.alive?(pid)
@@ -116,8 +116,7 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       # Start LeaderElection in non-clustered mode so it becomes leader
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _} = LeaderElection.start_link([])
-      # Wait for election (100ms timer + processing)
-      Process.sleep(150)
+      LeaderElection.leader?()
 
       # Start ConnectionManager
       {:ok, pid} = ConnectionManager.start_link([])
@@ -125,18 +124,16 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     end
 
     test "handles initial state check when leader", %{pid: pid} do
-      # Send initial state check
       send(pid, :check_initial_state)
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle without crashing
       assert Process.alive?(pid)
     end
 
     test "handles initial state check when not leader", %{pid: pid} do
-      # Send initial state check
       send(pid, :check_initial_state)
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle without crashing
       assert Process.alive?(pid)
@@ -148,18 +145,16 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       # Ensure LeaderElection is started
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _} = LeaderElection.start_link([])
-      Process.sleep(150)
+      LeaderElection.leader?()
 
       {:ok, pid} = ConnectionManager.start_link([])
-      # With delay=0, initial check fires immediately; just wait for processing
-      Process.sleep(50)
+      :sys.get_state(pid)
       {:ok, pid: pid}
     end
 
     test "starts connection when becoming leader", %{pid: pid} do
-      # Send leadership change - this node became leader
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle the message without crashing
       assert Process.alive?(pid)
@@ -168,11 +163,11 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     test "stops connection when losing leadership", %{pid: pid} do
       # First become leader and start connection
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Then lose leadership
       send(pid, {:leadership_change, node(), false})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle the message without crashing
       assert Process.alive?(pid)
@@ -181,9 +176,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     test "ignores leadership changes for other nodes", %{pid: pid} do
       other_node = :other@host
 
-      # Send leadership change for another node
       send(pid, {:leadership_change, other_node, true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should not affect this node
       assert Process.alive?(pid)
@@ -192,10 +186,10 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     test "does not start connection twice", %{pid: pid} do
       # Become leader twice
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle duplicate leadership without issues
       assert Process.alive?(pid)
@@ -207,18 +201,16 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       # Ensure LeaderElection is started
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _} = LeaderElection.start_link([])
-      Process.sleep(150)
+      LeaderElection.leader?()
 
       {:ok, pid} = ConnectionManager.start_link([])
-      # With delay=0, initial check fires immediately; just wait for processing
-      Process.sleep(50)
+      :sys.get_state(pid)
       {:ok, pid: pid}
     end
 
     test "handles IsSupervisor already started error", %{pid: pid} do
-      # Try to become leader
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle gracefully even if IsSupervisor fails to start
       assert Process.alive?(pid)
@@ -233,9 +225,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
         end
       end
 
-      # Send leadership change
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Should handle failure gracefully
       assert Process.alive?(pid)
@@ -278,26 +269,25 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       # Ensure LeaderElection is started
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _} = LeaderElection.start_link([])
-      Process.sleep(150)
+      LeaderElection.leader?()
 
       {:ok, pid} = ConnectionManager.start_link([])
       {:ok, pid: pid}
     end
 
     test "full lifecycle - become leader, lose leadership", %{pid: pid} do
-      # With delay=0, initial check fires immediately; just wait for processing
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Become leader
       send(pid, {:leadership_change, node(), true})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Verify connection started (check state indirectly)
       assert Process.alive?(pid)
 
       # Lose leadership
       send(pid, {:leadership_change, node(), false})
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Verify still alive after stopping connection
       assert Process.alive?(pid)
@@ -329,7 +319,7 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       case Process.whereis(LeaderElection) do
         nil ->
           {:ok, _} = LeaderElection.start_link([])
-          Process.sleep(200)
+          LeaderElection.leader?()
 
         _pid ->
           :ok

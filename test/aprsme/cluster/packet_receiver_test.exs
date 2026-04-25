@@ -23,9 +23,9 @@ defmodule Aprsme.Cluster.PacketReceiverTest do
       GenServer.stop(LeaderElection)
     end
 
-    # Start LeaderElection and wait for election
+    # Start LeaderElection and sync so election (0ms in test config) has run.
     {:ok, leader_pid} = LeaderElection.start_link([])
-    Process.sleep(300)
+    LeaderElection.leader?()
 
     on_exit(fn ->
       try do
@@ -64,9 +64,7 @@ defmodule Aprsme.Cluster.PacketReceiverTest do
 
       packet = %{raw: "TEST>APRS:test", sender: "TEST"}
       send(pid, {:distributed_packet, packet})
-
-      # Give it time to process
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Process should still be alive (no crash)
       assert Process.alive?(pid)
@@ -84,9 +82,7 @@ defmodule Aprsme.Cluster.PacketReceiverTest do
 
       packet = %{raw: "TEST>APRS:test", sender: "TEST"}
       send(pid, {:distributed_packet, packet})
-
-      # Give it time to process
-      Process.sleep(50)
+      :sys.get_state(pid)
 
       # Process should still be alive (no crash)
       assert Process.alive?(pid)
@@ -99,8 +95,7 @@ defmodule Aprsme.Cluster.PacketReceiverTest do
 
       send(pid, :some_unknown_message)
       send(pid, {:unexpected, "data"})
-
-      Process.sleep(100)
+      :sys.get_state(pid)
 
       assert Process.alive?(pid)
     end

@@ -57,7 +57,7 @@ defmodule Aprsme.DeviceCache do
   @impl true
   def init(_) do
     # Delay initial load to allow Redis connections to establish
-    Process.send_after(self(), :initial_load, 1_000)
+    Process.send_after(self(), :initial_load, Application.get_env(:aprsme, :device_cache_initial_load_delay_ms, 1_000))
 
     {:ok, %{initial_load_done: false}}
   end

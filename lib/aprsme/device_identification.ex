@@ -155,7 +155,9 @@ defmodule Aprsme.DeviceIdentification do
   @doc false
   # Exposed for testing via URL injection.
   def fetch_devices_from_url(url \\ @url) do
-    case Req.get(url) do
+    req_opts = Application.get_env(:aprsme, :device_id_req_opts, [])
+
+    case Req.get(url, req_opts) do
       {:ok, %Req.Response{status: 200, body: body}} ->
         upsert_devices(body)
 

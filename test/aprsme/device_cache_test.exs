@@ -77,7 +77,7 @@ defmodule Aprsme.DeviceCacheTest do
     test "init/1 schedules an initial load and returns an empty state" do
       assert {:ok, state} = DeviceCache.init([])
       assert state == %{initial_load_done: false}
-      assert_receive :initial_load, 1_500
+      assert_receive :initial_load, 100
     end
 
     test "handle_call(:refresh_cache, _, state) returns :ok" do

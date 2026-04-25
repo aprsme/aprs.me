@@ -66,7 +66,7 @@ defmodule Aprsme.Is do
     Process.flag(:trap_exit, true)
 
     # Add a small delay to prevent rapid reconnection attempts
-    Process.sleep(2000)
+    Process.sleep(Application.get_env(:aprsme, :is_init_delay_ms, 2_000))
 
     # Get startup parameters
     server = Application.get_env(:aprsme, :aprs_is_server, ~c"dallas.aprs2.net")
@@ -132,7 +132,7 @@ defmodule Aprsme.Is do
   defp status_from(nil), do: disconnected_status(nil)
 
   defp status_from(pid) when is_pid(pid) do
-    GenServer.call(__MODULE__, :get_status, 5000)
+    GenServer.call(__MODULE__, :get_status, Application.get_env(:aprsme, :is_call_timeout_ms, 5_000))
   catch
     # GenServer exists but isn't responding — treat as disconnected but
     # fall back to the rotate.aprs2.net default server string.

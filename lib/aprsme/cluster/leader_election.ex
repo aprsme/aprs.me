@@ -81,7 +81,11 @@ defmodule Aprsme.Cluster.LeaderElection do
   # Non-clustered mode: elect immediately.
   defp schedule_initial_election(false) do
     Logger.info("Clustering disabled - proceeding with immediate leader election")
-    Process.send_after(self(), :attempt_election, 100)
+    delay = Application.get_env(:aprsme, :election_initial_delay_ms, 100)
+
+    if delay == 0,
+      do: send(self(), :attempt_election),
+      else: Process.send_after(self(), :attempt_election, delay)
   end
 
   @impl true
@@ -100,7 +104,7 @@ defmodule Aprsme.Cluster.LeaderElection do
       else
         Logger.info("Cluster formed with #{length(connected_nodes)} other nodes: #{inspect(connected_nodes)}")
         Logger.info("Proceeding with leader election")
-        Process.send_after(self(), :attempt_election, 100)
+        schedule_election_attempt()
         {:noreply, %{state | election_forced: true}}
       end
     end
@@ -123,7 +127,7 @@ defmodule Aprsme.Cluster.LeaderElection do
         )
       end
 
-      Process.send_after(self(), :attempt_election, 100)
+      schedule_election_attempt()
       {:noreply, %{state | election_forced: true}}
     else
       {:noreply, state}
@@ -157,7 +161,7 @@ defmodule Aprsme.Cluster.LeaderElection do
     # Re-attempt election if we're not leader
     _ =
       if not state.is_leader do
-        Process.send_after(self(), :attempt_election, 100)
+        schedule_election_attempt()
       end
 
     # Schedule next check
@@ -198,6 +202,14 @@ defmodule Aprsme.Cluster.LeaderElection do
   # Verify that a node which thinks it's leader still holds the :global registration.
   # After :global conflict resolution (e.g. two partitions merging), the losing PID
   # is silently unregistered — this detects that and steps down.
+  defp schedule_election_attempt do
+    delay = Application.get_env(:aprsme, :election_initial_delay_ms, 100)
+
+    if delay == 0,
+      do: send(self(), :attempt_election),
+      else: Process.send_after(self(), :attempt_election, delay)
+  end
+
   defp verify_leadership(%{is_leader: true} = state) do
     case :global.whereis_name(@election_key) do
       pid when pid == self() ->

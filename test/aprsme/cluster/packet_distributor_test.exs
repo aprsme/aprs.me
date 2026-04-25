@@ -21,8 +21,8 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
     # Start LeaderElection in non-clustered mode
     {:ok, _} = LeaderElection.start_link([])
-    # Wait for election to complete (100ms timer + processing)
-    Process.sleep(300)
+    # Sync with the GenServer so election (0ms in test config) has run.
+    LeaderElection.leader?()
 
     on_exit(fn ->
       try do
@@ -47,19 +47,17 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
       PacketDistributor.distribute_packet(@test_packet)
 
-      refute_receive {:distributed_packet, _}, 100
+      refute_receive {:distributed_packet, _}, 10
     end
 
     test "distributes packet when cluster is enabled and node is leader" do
       Application.put_env(:aprsme, :cluster_enabled, true)
-      # LeaderElection started in non-clustered mode becomes leader quickly
-      Process.sleep(100)
 
       PacketDistributor.subscribe()
 
       PacketDistributor.distribute_packet(@test_packet)
 
-      assert_receive {:distributed_packet, packet}, 200
+      assert_receive {:distributed_packet, packet}, 50
       assert packet.raw == "TEST>APRS:test packet"
       assert packet.sender == "TEST"
     end
@@ -75,7 +73,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
         {:distributed_packet, @test_packet}
       )
 
-      assert_receive {:distributed_packet, _}, 500
+      assert_receive {:distributed_packet, _}, 50
     end
   end
 
@@ -94,7 +92,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
       assert {:ok, %{}} = PacketDistributor.init([])
       # Callback subscribes the caller to cluster:packets.
       Phoenix.PubSub.broadcast(Aprsme.PubSub, "cluster:packets", :ping)
-      assert_receive :ping, 100
+      assert_receive :ping, 50
     end
 
     test "handle_info forwards distributed packets" do
@@ -112,7 +110,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
       # After terminate, this process should no longer receive cluster:packets
       # broadcasts.
       Phoenix.PubSub.broadcast(Aprsme.PubSub, "cluster:packets", :should_not_arrive)
-      refute_receive :should_not_arrive, 100
+      refute_receive :should_not_arrive, 10
     end
   end
 end
