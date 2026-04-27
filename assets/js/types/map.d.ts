@@ -23,6 +23,8 @@ export interface LiveViewHookContext {
   maxInitializationAttempts?: number;
   lastZoom?: number;
   currentPopupMarkerId?: string | null;
+  userOpenedPopupMarkerId?: string | null;
+  markerZIndexCounter?: number;
   oms?: OverlappingMarkerSpiderfier;
   programmaticMoveId?: string;
   programmaticMoveTimeout?: ReturnType<typeof setTimeout>;
