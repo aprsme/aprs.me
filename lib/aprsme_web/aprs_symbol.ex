@@ -25,18 +25,23 @@ defmodule AprsmeWeb.AprsSymbol do
         background_size: "512px 192px"
       }
   """
-  @spec get_sprite_info(String.t() | nil, String.t() | nil) :: %{
-          sprite_file: String.t(),
-          background_position: String.t(),
-          background_size: String.t()
-        }
+  @spec get_sprite_info(String.t() | nil, String.t() | nil) :: sprite_info()
   def get_sprite_info(symbol_table, symbol_code) do
     compute_sprite_info(overlay_symbol?(symbol_table), symbol_table, symbol_code)
   end
 
+  @typedoc "Sprite-sheet positioning information for a single symbol."
+  @type sprite_info :: %{
+          sprite_file: String.t(),
+          background_position: String.t(),
+          background_size: String.t()
+        }
+
+  @spec overlay_symbol?(any()) :: boolean()
   defp overlay_symbol?(table) when is_binary(table), do: String.match?(table, ~r/^[A-Z0-9]$/)
   defp overlay_symbol?(_), do: false
 
+  @spec compute_sprite_info(boolean(), String.t() | nil, String.t() | nil) :: sprite_info()
   defp compute_sprite_info(true, _symbol_table, symbol_code) do
     get_overlay_base_symbol_info(symbol_code)
   end
@@ -44,21 +49,20 @@ defmodule AprsmeWeb.AprsSymbol do
   defp compute_sprite_info(false, symbol_table, symbol_code) do
     symbol_table = normalize_symbol_table(symbol_table)
     symbol_code = normalize_symbol_code(symbol_code)
-
     table_id = get_table_id(symbol_table)
-    sprite_file = "/aprs-symbols/aprs-symbols-128-#{table_id}@2x.png"
+    build_sprite_info(table_id, symbol_code)
+  end
 
-    symbol_code_ord = get_symbol_code_ord(symbol_code)
-    index = symbol_code_ord - 33
-    safe_index = max(0, min(index, 93))
-
-    column = rem(safe_index, 16)
-    row = div(safe_index, 16)
-    x = -column * 128
-    y = -row * 128
+  # Builds the sprite_info map for a given table and symbol char.
+  # The 128x128 sprite sheet is a 16-column grid; positions are scaled to 32px display.
+  @spec build_sprite_info(String.t(), String.t() | nil) :: sprite_info()
+  defp build_sprite_info(table_id, symbol_char) do
+    safe_index = symbol_char |> get_symbol_code_ord() |> Kernel.-(33) |> max(0) |> min(93)
+    x = -rem(safe_index, 16) * 128
+    y = -div(safe_index, 16) * 128
 
     %{
-      sprite_file: sprite_file,
+      sprite_file: "/aprs-symbols/aprs-symbols-128-#{table_id}@2x.png",
       background_position: "#{x / 4}px #{y / 4}px",
       background_size: "512px 192px"
     }
@@ -68,38 +72,9 @@ defmodule AprsmeWeb.AprsSymbol do
   Gets sprite information for overlay symbols (A-Z, 0-9).
   These symbols display the base symbol from the overlay table.
   """
-  @spec get_overlay_base_symbol_info(String.t()) :: %{
-          sprite_file: String.t(),
-          background_position: String.t(),
-          background_size: String.t()
-        }
+  @spec get_overlay_base_symbol_info(String.t()) :: sprite_info()
   def get_overlay_base_symbol_info(base_symbol_code) do
-    # Some overlay base symbols are in the alternate table (1), others in overlay table (2)
-    # Check which table to use based on the symbol code
-    table_id = get_overlay_base_table_id(base_symbol_code)
-    sprite_file = "/aprs-symbols/aprs-symbols-128-#{table_id}@2x.png"
-
-    # Get position of the base symbol in the appropriate table
-    base_symbol_ord =
-      base_symbol_code
-      |> String.to_charlist()
-      |> List.first()
-      |> then(fn c -> if is_integer(c), do: c, else: 63 end)
-
-    index = base_symbol_ord - 33
-    safe_index = max(0, min(index, 93))
-
-    # Calculate positioning for 16-column grid
-    column = rem(safe_index, 16)
-    row = div(safe_index, 16)
-    x = -column * 128
-    y = -row * 128
-
-    %{
-      sprite_file: sprite_file,
-      background_position: "#{x / 4}px #{y / 4}px",
-      background_size: "512px 192px"
-    }
+    build_sprite_info(get_overlay_base_table_id(base_symbol_code), base_symbol_code)
   end
 
   @doc """
@@ -117,37 +92,8 @@ defmodule AprsmeWeb.AprsSymbol do
   Gets sprite information for overlay characters (A-Z, 0-9).
   These are rendered from the overlay table.
   """
-  @spec get_overlay_character_sprite_info(String.t()) :: %{
-          sprite_file: String.t(),
-          background_position: String.t(),
-          background_size: String.t()
-        }
-  def get_overlay_character_sprite_info(overlay_char) do
-    # Use overlay table (table 2) for the overlay character
-    sprite_file = "/aprs-symbols/aprs-symbols-128-2@2x.png"
-
-    # Get position of the overlay character in the overlay table
-    overlay_char_ord =
-      overlay_char
-      |> String.to_charlist()
-      |> List.first()
-      |> then(fn c -> if is_integer(c), do: c, else: 63 end)
-
-    index = overlay_char_ord - 33
-    safe_index = max(0, min(index, 93))
-
-    # Calculate positioning for 16-column grid
-    column = rem(safe_index, 16)
-    row = div(safe_index, 16)
-    x = -column * 128
-    y = -row * 128
-
-    %{
-      sprite_file: sprite_file,
-      background_position: "#{x / 4}px #{y / 4}px",
-      background_size: "512px 192px"
-    }
-  end
+  @spec get_overlay_character_sprite_info(String.t()) :: sprite_info()
+  def get_overlay_character_sprite_info(overlay_char), do: build_sprite_info("2", overlay_char)
 
   @doc """
   Normalizes a symbol table identifier.
@@ -362,8 +308,13 @@ defmodule AprsmeWeb.AprsSymbol do
       default
   end
 
-  defp get_symbol_code_ord(symbol_code) do
-    c = symbol_code |> String.to_charlist() |> List.first()
-    if is_integer(c), do: c, else: 63
+  @spec get_symbol_code_ord(String.t() | nil) :: non_neg_integer()
+  defp get_symbol_code_ord(symbol_code) when is_binary(symbol_code) do
+    case String.to_charlist(symbol_code) do
+      [c | _] when is_integer(c) -> c
+      _ -> 63
+    end
   end
+
+  defp get_symbol_code_ord(_), do: 63
 end

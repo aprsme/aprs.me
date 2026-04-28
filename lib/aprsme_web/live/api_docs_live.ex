@@ -7,20 +7,18 @@ defmodule AprsmeWeb.ApiDocsLive do
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
-     socket
-     |> assign(page_title: "API Documentation")
-     |> assign(test_callsign: "")
-     |> assign(loading: false)
-     |> assign(api_result: nil)
-     |> assign(error: nil)}
+     assign(socket,
+       page_title: "API Documentation",
+       test_callsign: "",
+       loading: false,
+       api_result: nil,
+       error: nil
+     )}
   end
 
   @impl true
   def handle_event("update_callsign", %{"callsign" => callsign}, socket) do
-    {:noreply,
-     socket
-     |> assign(test_callsign: callsign)
-     |> assign(error: nil)}
+    {:noreply, assign(socket, test_callsign: callsign, error: nil)}
   end
 
   @impl true
@@ -30,15 +28,8 @@ defmodule AprsmeWeb.ApiDocsLive do
     if normalized_callsign == "" do
       {:noreply, assign(socket, error: "Please enter a callsign")}
     else
-      socket =
-        socket
-        |> assign(loading: true)
-        |> assign(error: nil)
-        |> assign(api_result: nil)
-
-      # Make the API call
       send(self(), {:call_api, normalized_callsign})
-      {:noreply, socket}
+      {:noreply, assign(socket, loading: true, error: nil, api_result: nil)}
     end
   end
 
@@ -46,16 +37,10 @@ defmodule AprsmeWeb.ApiDocsLive do
   def handle_info({:call_api, callsign}, socket) do
     case make_http_request(callsign) do
       {:ok, json_result} ->
-        {:noreply,
-         socket
-         |> assign(loading: false)
-         |> assign(api_result: json_result)}
+        {:noreply, assign(socket, loading: false, api_result: json_result)}
 
       {:error, error_message} ->
-        {:noreply,
-         socket
-         |> assign(loading: false)
-         |> assign(error: error_message)}
+        {:noreply, assign(socket, loading: false, error: error_message)}
     end
   end
 

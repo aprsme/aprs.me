@@ -555,20 +555,21 @@ defmodule AprsmeWeb.MobileChannel do
     socket
   end
 
+  @spec callsign_matches?(String.t(), String.t()) :: boolean()
   defp callsign_matches?(packet_callsign, tracked_callsign) do
-    normalized_packet = String.upcase(packet_callsign)
-    normalized_tracked = String.upcase(tracked_callsign)
-    do_callsign_match(normalized_packet, normalized_tracked)
+    do_callsign_match(String.upcase(packet_callsign), String.upcase(tracked_callsign))
   end
 
+  @spec do_callsign_match(String.t(), String.t()) :: boolean()
   defp do_callsign_match(callsign, callsign), do: true
 
+  defp do_callsign_match(packet_callsign, "*" <> _ = tracked_callsign),
+    do: String.starts_with?(packet_callsign, String.replace(tracked_callsign, "*", ""))
+
   defp do_callsign_match(packet_callsign, tracked_callsign) do
-    if String.contains?(tracked_callsign, "*") do
-      pattern = String.replace(tracked_callsign, "*", "")
-      String.starts_with?(packet_callsign, pattern)
-    else
-      String.starts_with?(packet_callsign, tracked_callsign <> "-")
+    case String.split(tracked_callsign, "*", parts: 2) do
+      [prefix, _suffix] -> String.starts_with?(packet_callsign, prefix)
+      [_] -> String.starts_with?(packet_callsign, tracked_callsign <> "-")
     end
   end
 

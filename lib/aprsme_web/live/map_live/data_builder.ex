@@ -592,7 +592,18 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
   defp convert_tuple_entry({k, v}), do: {k, convert_tuples_to_strings(v)}
 
-  @spec get_weather_field(map(), atom()) :: String.t()
+  @typep weather_field ::
+           :humidity
+           | :pressure
+           | :rain_1h
+           | :rain_24h
+           | :rain_since_midnight
+           | :temperature
+           | :wind_direction
+           | :wind_gust
+           | :wind_speed
+
+  @spec get_weather_field(map(), weather_field()) :: any()
   defp get_weather_field(packet, key) do
     case SharedPacketUtils.get_weather_field(packet, key) do
       nil -> "N/A"
@@ -637,41 +648,33 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   end
 
   # Weather unit conversion helpers
-  defp convert_temperature(value, locale) when is_binary(value) and value != "N/A" do
-    case Float.parse(value) do
-      {num_value, _} ->
-        AprsmeWeb.WeatherUnits.format_temperature(num_value, locale)
+  @typep unit_formatter :: (number(), String.t() -> {number() | String.t(), String.t()})
+  @typep unit_result :: {number() | String.t(), String.t()}
 
-      :error ->
-        {value, "°F"}
+  @spec convert_temperature(any(), String.t()) :: unit_result()
+  defp convert_temperature(value, locale),
+    do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_temperature/2, "°F")
+
+  @spec convert_wind_speed(any(), String.t()) :: unit_result()
+  defp convert_wind_speed(value, locale),
+    do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_wind_speed/2, "mph")
+
+  @spec convert_rain(any(), String.t()) :: unit_result()
+  defp convert_rain(value, locale), do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_rain/2, "in")
+
+  @spec convert_unit(any(), String.t(), unit_formatter(), String.t()) :: unit_result()
+  defp convert_unit("N/A", _locale, _formatter, default_unit), do: {"N/A", default_unit}
+
+  defp convert_unit(value, locale, formatter, _default_unit) when is_number(value), do: formatter.(value, locale)
+
+  defp convert_unit(value, locale, formatter, default_unit) when is_binary(value) do
+    case Float.parse(value) do
+      {num_value, _} -> formatter.(num_value, locale)
+      :error -> {value, default_unit}
     end
   end
 
-  defp convert_temperature(value, _locale), do: {value, "°F"}
-
-  defp convert_wind_speed(value, locale) when is_binary(value) and value != "N/A" do
-    case Float.parse(value) do
-      {num_value, _} ->
-        AprsmeWeb.WeatherUnits.format_wind_speed(num_value, locale)
-
-      :error ->
-        {value, "mph"}
-    end
-  end
-
-  defp convert_wind_speed(value, _locale), do: {value, "mph"}
-
-  defp convert_rain(value, locale) when is_binary(value) and value != "N/A" do
-    case Float.parse(value) do
-      {num_value, _} ->
-        AprsmeWeb.WeatherUnits.format_rain(num_value, locale)
-
-      :error ->
-        {value, "in"}
-    end
-  end
-
-  defp convert_rain(value, _locale), do: {value, "in"}
+  defp convert_unit(value, _locale, _formatter, default_unit), do: {value, default_unit}
 
   defp filter_historical_by_distance(historical, most_recent_lat, most_recent_lon) do
     if most_recent_lat && most_recent_lon do

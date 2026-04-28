@@ -8,6 +8,7 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   alias Aprsme.Callsign
   alias Aprsme.EncodingUtils
+  alias Aprsme.GeoUtils
   alias Aprsme.Packets
   alias AprsmeWeb.AprsSymbol
   alias AprsmeWeb.Live.SharedPacketHandler
@@ -139,38 +140,27 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
+  @spec position_changed?(map() | nil, map() | nil) :: boolean()
   defp position_changed?(nil, _new_packet), do: true
   defp position_changed?(_current_packet, nil), do: false
 
   defp position_changed?(current_packet, new_packet) do
-    # Compare lat/lon to see if position actually changed
-    current_lat = EncodingUtils.to_float(current_packet.lat)
-    current_lon = EncodingUtils.to_float(current_packet.lon)
-    new_lat = EncodingUtils.to_float(new_packet.lat)
-    new_lon = EncodingUtils.to_float(new_packet.lon)
-
-    # If any coordinate is invalid, consider it a change
-    case {current_lat, current_lon, new_lat, new_lon} do
-      {nil, _, _, _} ->
-        true
-
-      {_, nil, _, _} ->
-        true
-
-      {_, _, nil, _} ->
-        true
-
-      {_, _, _, nil} ->
-        true
-
-      {curr_lat, curr_lon, new_lat, new_lon} ->
-        # Consider position changed if coordinates differ by more than the configured threshold
-        threshold = Application.get_env(:aprsme, :position_tracking, [])[:change_threshold] || 0.001
-        lat_diff = abs(curr_lat - new_lat)
-        lon_diff = abs(curr_lon - new_lon)
-        lat_diff > threshold or lon_diff > threshold
-    end
+    coords_changed?({
+      EncodingUtils.to_float(current_packet.lat),
+      EncodingUtils.to_float(current_packet.lon),
+      EncodingUtils.to_float(new_packet.lat),
+      EncodingUtils.to_float(new_packet.lon)
+    })
   end
+
+  @spec coords_changed?({float() | nil, float() | nil, float() | nil, float() | nil}) :: boolean()
+  defp coords_changed?({curr_lat, curr_lon, new_lat, new_lon})
+       when is_number(curr_lat) and is_number(curr_lon) and is_number(new_lat) and is_number(new_lon) do
+    threshold = Application.get_env(:aprsme, :position_tracking, [])[:change_threshold] || 0.001
+    abs(curr_lat - new_lat) > threshold or abs(curr_lon - new_lon) > threshold
+  end
+
+  defp coords_changed?(_), do: true
 
   # Expose for testing
   if Mix.env() == :test do
@@ -254,57 +244,41 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
+  @typep timestamp_display :: %{
+           time_ago: String.t(),
+           formatted: String.t(),
+           timestamp: String.t() | nil
+         }
+
+  @spec haversine(any(), any(), any(), any()) :: float()
   def haversine(lat1, lon1, lat2, lon2) do
-    # Returns distance in km
-    # Convert Decimal to float if needed
-    lat1 = to_float(lat1)
-    lon1 = to_float(lon1)
-    lat2 = to_float(lat2)
-    lon2 = to_float(lon2)
-
-    r = 6371
-    dlat = :math.pi() / 180 * (lat2 - lat1)
-    dlon = :math.pi() / 180 * (lon2 - lon1)
-
-    a =
-      :math.sin(dlat / 2) * :math.sin(dlat / 2) +
-        :math.cos(:math.pi() / 180 * lat1) * :math.cos(:math.pi() / 180 * lat2) *
-          :math.sin(dlon / 2) * :math.sin(dlon / 2)
-
-    c = 2 * :math.atan2(:math.sqrt(a), :math.sqrt(1 - a))
-    r * c
+    # Returns distance in km. Decimals are converted to float; nil/invalid inputs become 0.0.
+    GeoUtils.haversine_distance(to_float(lat1), to_float(lon1), to_float(lat2), to_float(lon2)) / 1000
   end
 
+  @spec to_float(any()) :: float()
   defp to_float(value), do: EncodingUtils.to_float(value) || 0.0
 
+  @spec format_timestamp_for_display(map()) :: timestamp_display()
   defp format_timestamp_for_display(packet) do
-    received_at = get_received_at(packet)
-
-    if received_at do
-      timestamp_dt = AprsmeWeb.TimeHelpers.to_datetime(received_at)
-
-      if timestamp_dt do
-        %{
-          time_ago: AprsmeWeb.TimeHelpers.time_ago_in_words(timestamp_dt),
-          formatted: Calendar.strftime(timestamp_dt, "%Y-%m-%d %H:%M:%S UTC"),
-          timestamp: DateTime.to_iso8601(timestamp_dt)
-        }
-      else
-        %{
-          time_ago: gettext("Unknown"),
-          formatted: "",
-          timestamp: nil
-        }
-      end
-    else
-      %{
-        time_ago: gettext("Unknown"),
-        formatted: "",
-        timestamp: nil
-      }
-    end
+    packet
+    |> get_received_at()
+    |> AprsmeWeb.TimeHelpers.to_datetime()
+    |> build_timestamp_display()
   end
 
+  @spec build_timestamp_display(DateTime.t() | nil) :: timestamp_display()
+  defp build_timestamp_display(nil), do: %{time_ago: gettext("Unknown"), formatted: "", timestamp: nil}
+
+  defp build_timestamp_display(%DateTime{} = dt) do
+    %{
+      time_ago: AprsmeWeb.TimeHelpers.time_ago_in_words(dt),
+      formatted: Calendar.strftime(dt, "%Y-%m-%d %H:%M:%S UTC"),
+      timestamp: DateTime.to_iso8601(dt)
+    }
+  end
+
+  @spec get_received_at(map()) :: DateTime.t() | NaiveDateTime.t() | String.t() | integer() | nil
   defp get_received_at(%{received_at: value}), do: value
   defp get_received_at(%{"received_at" => value}), do: value
   defp get_received_at(_), do: nil

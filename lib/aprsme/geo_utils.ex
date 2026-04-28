@@ -8,11 +8,15 @@ defmodule Aprsme.GeoUtils do
   @doc """
   Calculate the Haversine distance between two points in meters.
 
+  Returns `nil` when any coordinate is not a number.
+
   ## Examples
 
       iex> Aprsme.GeoUtils.haversine_distance(33.16961, -96.4921, 33.16962, -96.4921)
       1.11
   """
+  @spec haversine_distance(number(), number(), number(), number()) :: float()
+  @spec haversine_distance(any(), any(), any(), any()) :: nil
   def haversine_distance(lat1, lon1, lat2, lon2)
       when is_number(lat1) and is_number(lon1) and is_number(lat2) and is_number(lon2) do
     # Convert to radians
@@ -41,6 +45,7 @@ defmodule Aprsme.GeoUtils do
 
   Default threshold is 50 meters to account for typical GPS accuracy variations.
   """
+  @spec significant_movement?(any(), any(), any(), any(), number()) :: boolean()
   def significant_movement?(lat1, lon1, lat2, lon2, threshold_meters \\ 50) do
     case haversine_distance(lat1, lon1, lat2, lon2) do
       nil -> false
