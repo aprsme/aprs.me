@@ -45,20 +45,17 @@ jobs:
           docker push "${IMAGE}:${TAG}"
           docker push "${IMAGE}:main"
 
-      - name: Update deployment manifest
+      - name: Install kubectl
         run: |
-          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
-          TAG="${{ steps.tag.outputs.tag }}"
-          sed -i "s|image: ${IMAGE}:.*|image: ${IMAGE}:${TAG}|g" k8s/deployment.yaml
+          curl -sLO "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          install -m 0755 kubectl /usr/local/bin/kubectl
 
-      - name: Commit and push updated manifest
+      - name: Trigger rollout (no git commit)
+        env:
+          KUBECONFIG_DATA: ${{ secrets.KUBECONFIG_DATA }}
         run: |
-          IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
-          TAG="${{ steps.tag.outputs.tag }}"
-          git config user.name "FluxCD"
-          git config user.email "fluxcd@w5isp.com"
-          git remote set-url origin https://x-token:${{ github.token }}@git.mcintire.me/graham/aprs.me.git
-          git add k8s/deployment.yaml
-          git diff --cached --quiet && echo "No changes to commit" && exit 0
-          git commit -m "chore: update aprs.me image to ${IMAGE}:${TAG} [skip ci]"
-          git push origin main
+          mkdir -p "$HOME/.kube"
+          printf '%s' "$KUBECONFIG_DATA" | base64 -d > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl -n aprs rollout restart deployment/aprs
+          kubectl -n aprs rollout status deployment/aprs --timeout=5m
