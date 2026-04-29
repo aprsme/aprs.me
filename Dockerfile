@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.6
 # Build arguments
 ARG ELIXIR_VERSION=1.19.5
 ARG OTP_VERSION=28.3
@@ -44,6 +45,11 @@ RUN mix release
 # Runtime stage
 FROM ${RUNNER_IMAGE}
 
+# Build timestamp baked in by CI (--build-arg BUILD_TIMESTAMP=...).
+# Only consumed in this final stage, so it never busts the earlier
+# compile cache.
+ARG BUILD_TIMESTAMP=unknown
+
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -y && \
     apt-get install -y --no-install-recommends \
@@ -60,6 +66,9 @@ WORKDIR /app
 RUN chown -R elixir:root /app
 
 COPY --from=builder --chown=elixir:root /app/_build/prod/rel/aprsme ./
+
+RUN echo "${BUILD_TIMESTAMP}" > /app/BUILD_TIMESTAMP \
+  && chown elixir:root /app/BUILD_TIMESTAMP
 
 USER elixir
 CMD ["/app/bin/server"]
