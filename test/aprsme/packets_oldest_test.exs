@@ -1,10 +1,16 @@
 defmodule Aprsme.PacketsOldestTest do
   use Aprsme.DataCase
 
+  alias Aprsme.Packet
   alias Aprsme.Packets
   alias Aprsme.Repo
 
   describe "get_oldest_packet_timestamp/0" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
     test "returns nil when no packets exist" do
       assert is_nil(Packets.get_oldest_packet_timestamp())
     end
@@ -69,8 +75,8 @@ defmodule Aprsme.PacketsOldestTest do
       received_at: received_at
     }
 
-    %Aprsme.Packet{}
-    |> Aprsme.Packet.changeset(packet_data)
+    %Packet{}
+    |> Packet.changeset(packet_data)
     |> Repo.insert()
   end
 end

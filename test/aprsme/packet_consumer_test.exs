@@ -340,6 +340,11 @@ defmodule Aprsme.PacketConsumerTest do
   end
 
   describe "handle_events/3 with stream processing" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
     test "processes packets using streams without memory accumulation" do
       # Create test packets
       events =
