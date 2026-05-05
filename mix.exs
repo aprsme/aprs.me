@@ -13,6 +13,26 @@ defmodule Aprsme.MixProject do
       aliases: aliases(),
       deps: deps(),
       listeners: [Phoenix.CodeReloader],
+      test_coverage: [
+        summary: [threshold: 87],
+        ignore_modules: [
+          # Test support and fixture modules — not production code.
+          Aprsme.AccountsFixtures,
+          Aprsme.MockHelpers,
+          Aprsme.PacketsFixtures,
+          Aprsme.Support.FakeSensitiveStruct,
+          AprsmeWeb.ChannelCase,
+          AprsmeWeb.ConnCase,
+          AprsmeWeb.TestHelpers,
+          # Macro-generated/template-only modules with no testable logic.
+          Aprsme.PostgresTypes,
+          AprsmeWeb.ErrorHTML,
+          AprsmeWeb.Layouts,
+          AprsmeWeb.PageHTML,
+          # Generated protocol implementations.
+          Inspect.Aprsme.Accounts.User
+        ]
+      ],
       dialyzer: [
         ignore_warnings: ".dialyzer_ignore.exs",
         flags: [:error_handling, :underspecs, :unmatched_returns],

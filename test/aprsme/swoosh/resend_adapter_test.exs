@@ -129,4 +129,70 @@ defmodule Aprsme.Swoosh.ResendAdapterTest do
       assert {:error, _reason} = ResendAdapter.validate_config([])
     end
   end
+
+  describe "deliver/2 catch-all body branch" do
+    test "returns the raw body as the error when shape is unrecognized" do
+      Req.Test.stub(__MODULE__, fn conn ->
+        conn
+        |> Plug.Conn.put_status(500)
+        |> Req.Test.json(%{"unexpected" => "shape"})
+      end)
+
+      email = new_email()
+      assert {:error, %{"unexpected" => "shape"}} = ResendAdapter.deliver(email, stub_config(__MODULE__))
+    end
+  end
+
+  describe "deliver_many/2" do
+    test "delivers each email and returns the collected ids" do
+      Req.Test.stub(__MODULE__, fn conn ->
+        Req.Test.json(conn, %{"id" => "msg_many"})
+      end)
+
+      emails = [new_email(), new_email(subject: "Second")]
+
+      assert {:ok, [%{id: "msg_many"}, %{id: "msg_many"}]} =
+               ResendAdapter.deliver_many(emails, stub_config(__MODULE__))
+    end
+
+    test "halts and returns the first error" do
+      Req.Test.stub(__MODULE__, fn conn ->
+        conn
+        |> Plug.Conn.put_status(422)
+        |> Req.Test.json(%{"name" => "validation_error", "message" => "boom"})
+      end)
+
+      emails = [new_email(), new_email()]
+
+      assert {:error, {"validation_error", "boom"}} =
+               ResendAdapter.deliver_many(emails, stub_config(__MODULE__))
+    end
+  end
+
+  describe "format_sender/1 and format_recipients/1 nil/binary branches" do
+    test "deliver/2 sends nil and binary fields through the formatters" do
+      Req.Test.stub(__MODULE__, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(self(), {:request_body, Jason.decode!(body)})
+        Req.Test.json(conn, %{"id" => "msg_xyz"})
+      end)
+
+      email =
+        Email.new(
+          from: "bare@example.com",
+          to: "single@example.com",
+          subject: "Subject",
+          html_body: "<p>Hi</p>",
+          text_body: "Hi"
+        )
+
+      assert {:ok, _} = ResendAdapter.deliver(email, api_key: "re_test_key", plug: {Req.Test, __MODULE__})
+
+      assert_received {:request_body, body}
+      assert body["from"] == "bare@example.com"
+      # Swoosh always wraps `to` in a list; format_recipients/1 maps over it,
+      # exercising the binary-recipient clause for each element.
+      assert body["to"] == ["single@example.com"]
+    end
+  end
 end

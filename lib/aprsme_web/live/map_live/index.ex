@@ -899,6 +899,12 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, assign(socket, :deployed_at, deployed_at)}
   end
 
+  # Phoenix.PubSub.broadcast delivers the raw payload (no %Broadcast{} wrapper)
+  # to plain subscribers. DeploymentNotifier broadcasts via that path.
+  def handle_info({:new_deployment, %{deployed_at: deployed_at}}, socket) do
+    {:noreply, assign(socket, :deployed_at, deployed_at)}
+  end
+
   def handle_info({:drain_connections, to_drain}, socket) do
     if :rand.uniform(100) <= to_drain * 10 do
       {:noreply,

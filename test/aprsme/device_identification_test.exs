@@ -221,6 +221,53 @@ defmodule Aprsme.DeviceIdentificationTest do
       result = DeviceIdentification.fetch_devices_from_url("http://invalid.local.test.invalid:1/404")
       assert match?({:error, _}, result)
     end
+
+    test "returns http_error tuple on 404 response via Req plug" do
+      original_opts = Application.get_env(:aprsme, :device_id_req_opts, [])
+
+      try do
+        # Pass an inline plug function directly (not wrapped in Req.Test).
+        Application.put_env(:aprsme, :device_id_req_opts,
+          plug: fn conn -> Plug.Conn.send_resp(conn, 404, "not found") end
+        )
+
+        assert {:error, {:http_error, 404}} =
+                 DeviceIdentification.fetch_devices_from_url("https://example.test/404")
+      after
+        Application.put_env(:aprsme, :device_id_req_opts, original_opts)
+      end
+    end
+
+    test "returns :ok and upserts devices on 200 response via Req plug" do
+      original_opts = Application.get_env(:aprsme, :device_id_req_opts, [])
+
+      Repo.delete_all(Devices)
+
+      try do
+        Application.put_env(:aprsme, :device_id_req_opts,
+          plug: fn conn ->
+            body =
+              Jason.encode!(%{
+                "tocalls" => %{
+                  "APMOCK" => %{
+                    "vendor" => "MockVendor",
+                    "model" => "MockModel"
+                  }
+                }
+              })
+
+            conn
+            |> Plug.Conn.put_resp_content_type("application/json")
+            |> Plug.Conn.send_resp(200, body)
+          end
+        )
+
+        assert :ok = DeviceIdentification.fetch_devices_from_url("https://example.test/devices.json")
+        assert %Devices{vendor: "MockVendor", model: "MockModel"} = Repo.get_by(Devices, identifier: "APMOCK")
+      after
+        Application.put_env(:aprsme, :device_id_req_opts, original_opts)
+      end
+    end
   end
 
   describe "fetch_and_upsert_devices circuit-breaker path" do

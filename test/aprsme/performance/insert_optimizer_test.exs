@@ -150,4 +150,32 @@ defmodule Aprsme.Performance.InsertOptimizerTest do
       assert Keyword.get(opts, :timeout) == 15_000
     end
   end
+
+  describe "GenServer process lifecycle" do
+    test "start_link/init/record_insert_metrics/get_optimal_batch_size" do
+      # Stop any existing instance so start_link/0 doesn't conflict.
+      if pid = Process.whereis(InsertOptimizer) do
+        GenServer.stop(pid)
+      end
+
+      assert {:ok, pid} = InsertOptimizer.start_link([])
+      on_exit(fn -> if Process.alive?(pid), do: GenServer.stop(pid) end)
+
+      # Exercises the cast path that records metrics into performance_history.
+      InsertOptimizer.record_insert_metrics(200, 1500, 100)
+      # Sync via call so the cast above is processed first.
+      assert is_integer(InsertOptimizer.get_optimal_batch_size())
+    end
+
+    test "handle_cast records a metric with negative duration as zero throughput" do
+      state = fresh_state()
+
+      # Negative duration should hit `throughput(_count, duration_ms) when duration_ms < 0, do: 0`.
+      assert {:noreply, new_state} =
+               InsertOptimizer.handle_cast({:record_metrics, 200, -5, 100}, state)
+
+      [first | _] = new_state.performance_history
+      assert first.throughput == 0
+    end
+  end
 end

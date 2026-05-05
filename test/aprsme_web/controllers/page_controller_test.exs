@@ -137,4 +137,35 @@ defmodule AprsmeWeb.PageControllerTest do
       assert is_binary(body["aprs_is"]["uptime_display"])
     end
   end
+
+  describe "health/2 with shutdown handler in shutting-down state" do
+    test "returns 503 shutting_down when ShutdownHandler reports shutting down" do
+      Application.put_env(:aprsme, :health_status, :healthy)
+
+      pid = Process.whereis(Aprsme.ShutdownHandler)
+      original_state = if pid, do: :sys.get_state(pid)
+
+      try do
+        if pid do
+          :sys.replace_state(pid, fn state -> %{state | shutting_down: true} end)
+        end
+
+        base = Phoenix.Controller.put_format(Phoenix.ConnTest.build_conn(), "json")
+        result = AprsmeWeb.PageController.health(base, %{})
+
+        if pid do
+          assert result.status == 503
+          body = Jason.decode!(result.resp_body)
+          assert body["status"] == "shutting_down"
+        else
+          # No ShutdownHandler running — falls through to db check; should be 200.
+          assert result.status == 200
+        end
+      after
+        if pid && original_state do
+          :sys.replace_state(pid, fn _ -> original_state end)
+        end
+      end
+    end
+  end
 end

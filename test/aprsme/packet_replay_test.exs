@@ -414,4 +414,45 @@ defmodule Aprsme.PacketReplayTest do
       assert {:stop, :normal, _state} = PacketReplay.handle_info(:start_replay, state)
     end
   end
+
+  describe "sanitize_packet_for_transport via :send_packet broadcast" do
+    test "sanitizes DateTime, NaiveDateTime, Decimal, list, and struct fields" do
+      {:ok, state} = PacketReplay.init(user_id: "sanitize", bounds: [0, 0, 1, 1])
+
+      receive do
+        :start_replay -> :ok
+      after
+        0 -> :ok
+      end
+
+      # Construct a packet with a wide mix of value types so each sanitize_value
+      # clause runs at least once during the broadcast.
+      naive = NaiveDateTime.utc_now()
+      dt = DateTime.utc_now()
+
+      packet = %Aprsme.Packet{
+        sender: "SANITIZE-1",
+        base_callsign: "SANITIZE-1",
+        ssid: "1",
+        received_at: dt,
+        # Decimal field — exercises sanitize_value(%Decimal{}).
+        lat: Decimal.new("33.0"),
+        lon: Decimal.new("-96.5"),
+        has_position: true,
+        # Map containing a list and a NaiveDateTime nested under data.
+        data: %{
+          "items" => ["a", "b", "c"],
+          "naive" => naive,
+          "nested_struct" => %URI{scheme: "https"}
+        }
+      }
+
+      empty_stream = Stream.unfold(nil, fn _ -> nil end)
+
+      assert {:stop, :normal, new_state} =
+               PacketReplay.handle_info({:send_packet, packet, empty_stream}, state)
+
+      assert new_state.packets_sent == 1
+    end
+  end
 end

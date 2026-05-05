@@ -148,4 +148,31 @@ defmodule AprsmeWeb.AprsSymbolTest do
       assert AprsSymbol.get_overlay_base_table_id("?") == "1"
     end
   end
+
+  describe "normalize helpers" do
+    test "normalize_symbol_table maps overlay characters to ']' table" do
+      # Single alphanumeric → overlay table
+      assert AprsSymbol.normalize_symbol_table("A") == "]"
+      assert AprsSymbol.normalize_symbol_table("9") == "]"
+      # Non-alphanumeric falls back to "/"
+      assert AprsSymbol.normalize_symbol_table("##") == "/"
+      # nil/non-binary fallback
+      assert AprsSymbol.normalize_symbol_table(nil) == "/"
+      assert AprsSymbol.normalize_symbol_table(123) == "/"
+    end
+
+    test "normalize_symbol_code defaults nil and empty string to '>'" do
+      assert AprsSymbol.normalize_symbol_code(nil) == ">"
+      assert AprsSymbol.normalize_symbol_code("") == ">"
+      assert AprsSymbol.normalize_symbol_code("_") == "_"
+    end
+
+    test "get_table_id supports primary, alternate, and overlay tables" do
+      assert AprsSymbol.get_table_id("/") == "0"
+      assert AprsSymbol.get_table_id("\\") == "1"
+      assert AprsSymbol.get_table_id("]") == "2"
+      # Fallback for unknown tables.
+      assert AprsSymbol.get_table_id("anything-else") == "0"
+    end
+  end
 end

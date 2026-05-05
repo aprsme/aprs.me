@@ -107,5 +107,74 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       assert rendered =~ "K5ABC"
       assert rendered =~ "data"
     end
+
+    test "packet with no ssid renders without ssid suffix", %{conn: conn} do
+      # Exercises format_callsign(base, nil) and format_callsign(base, "0").
+      # Also exercises format_position(%{has_position: false}) and
+      # format_symbol(%{symbol_code: nil, symbol_table_id: nil}).
+      _packet =
+        packet_fixture(%{
+          sender: "W1AW",
+          base_callsign: "W1AW",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: nil,
+          lon: nil,
+          has_position: false,
+          symbol_code: nil,
+          symbol_table_id: nil,
+          device_identifier: nil
+        })
+
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv
+      |> element("#test_callsign")
+      |> render_change(%{"callsign" => "W1AW"})
+
+      lv
+      |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "W1AW"})
+      |> render_submit()
+
+      :ok = Process.sleep(150)
+      rendered = render(lv)
+      # Base callsign without -ssid suffix must appear; format_callsign("W1AW", "0")
+      # collapses to "W1AW".
+      assert rendered =~ "W1AW"
+      # No position fields when has_position is false.
+      refute rendered =~ "\"latitude\""
+    end
+
+    test "packet with message fields renders message block", %{conn: conn} do
+      # Exercises format_message(packet) when at least one message field is set.
+      _packet =
+        packet_fixture(%{
+          sender: "K9MSG-1",
+          base_callsign: "K9MSG",
+          ssid: "1",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          addressee: "DEST",
+          message_text: "Hello",
+          message_number: "001"
+        })
+
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv
+      |> element("#test_callsign")
+      |> render_change(%{"callsign" => "K9MSG-1"})
+
+      lv
+      |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K9MSG-1"})
+      |> render_submit()
+
+      :ok = Process.sleep(150)
+      rendered = render(lv)
+      assert rendered =~ "K9MSG"
+      assert rendered =~ "Hello"
+    end
   end
 end

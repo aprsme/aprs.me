@@ -642,4 +642,32 @@ defmodule AprsmeWeb.MobileChannelTest do
       refute Map.has_key?(pushed, :lng)
     end
   end
+
+  describe "handle_info catch-all and postgres_packet path" do
+    test "ignores unknown messages without changing socket state", %{socket: socket} do
+      # Hits the `def handle_info(_message, socket)` catch-all clause.
+      send(socket.channel_pid, :totally_unrelated_message)
+      # Process must remain alive — proxy via a simple push that requires it.
+      send(socket.channel_pid, :another_unknown)
+      # If the channel handled both messages without crashing, we're good.
+      Process.sleep(20)
+      assert Process.alive?(socket.channel_pid)
+    end
+
+    test "postgres_packet without tracked callsign pushes packet to client", %{socket: socket} do
+      packet = %{
+        id: "pg-1",
+        sender: "PGTEST-1",
+        lat: 33.0,
+        lon: -96.5,
+        received_at: DateTime.utc_now(),
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:postgres_packet, packet})
+      assert_push "packet", pushed
+      assert pushed.lat == 33.0
+    end
+  end
 end

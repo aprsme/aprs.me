@@ -262,4 +262,33 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       assert Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
     end
   end
+
+  describe "process_packet_for_display/2 with existing marker (movement detection)" do
+    test "moving an existing in-bounds marker by < 50m keeps the existing visible packet" do
+      existing_packet = build_packet()
+      visible = %{"K5GVL-10" => existing_packet}
+      socket = build_socket(%{visible_packets: visible})
+
+      # New packet at almost the same coordinates as the existing one — well
+      # under the 50m significance threshold.
+      tiny_move = build_packet(%{lat: 33.10001, lon: -96.50001})
+
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(tiny_move, socket)
+
+      # State updates with the new packet but no marker push happens.
+      assert Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
+    end
+
+    test "moving an existing in-bounds marker by > 50m triggers full handling" do
+      existing_packet = build_packet()
+      visible = %{"K5GVL-10" => existing_packet}
+      socket = build_socket(%{visible_packets: visible})
+
+      # New packet ~5km north — clearly significant movement.
+      big_move = build_packet(%{lat: 33.15, lon: -96.5})
+
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(big_move, socket)
+      assert Map.has_key?(new_socket.assigns.visible_packets, "K5GVL-10")
+    end
+  end
 end

@@ -69,5 +69,28 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       assert html =~ "dark:bg-gray-800"
       assert html =~ "dark:text-gray-400"
     end
+
+    test "refresh event sets loading=true and triggers a re-fetch", %{conn: conn} do
+      {:ok, index_live, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      # Triggers handle_event("refresh", ...) which sends :do_refresh and assigns loading=true
+      _ = render_hook(index_live, "refresh", %{})
+
+      # Wait briefly for the :do_refresh message to be processed.
+      :timer.sleep(50)
+      html = render(index_live)
+      # After do_refresh runs, loading flips back to false; the page should still render.
+      assert html =~ "shadow-sm"
+    end
+
+    test "postgres_notify message triggers a re-fetch", %{conn: conn} do
+      {:ok, index_live, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      # Hits handle_info({:postgres_notify, _payload}, socket) — sends :do_refresh.
+      send(index_live.pid, {:postgres_notify, %{event: "INSERT"}})
+
+      :timer.sleep(50)
+      assert Process.alive?(index_live.pid)
+    end
   end
 end

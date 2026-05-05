@@ -91,5 +91,19 @@ defmodule AprsmeWeb.MapLive.UrlParamsTest do
       assert UrlParams.valid_coordinates?(30.5, -95.0)
       refute UrlParams.valid_coordinates?(200, 0)
     end
+
+    test "parse_int_in_range delegates to ParamUtils" do
+      assert UrlParams.parse_int_in_range("8", 5, 1, 20) == 8
+      # Out-of-range falls back to default.
+      assert UrlParams.parse_int_in_range("999", 5, 1, 20) == 5
+    end
+
+    test "limit_string_length delegates to ParamUtils" do
+      assert UrlParams.limit_string_length("hello", 3) == "hel"
+    end
+
+    test "finite? delegates to ParamUtils" do
+      assert UrlParams.finite?(1.5)
+    end
   end
 end
