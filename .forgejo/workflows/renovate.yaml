@@ -24,4 +24,4 @@ jobs:
           RENOVATE_AUTODISCOVER: false
           LOG_LEVEL: info
         run: |
-          renovate graham/aprs.me
+          renovate gmcintire/aprs.me

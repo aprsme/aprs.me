@@ -6,8 +6,8 @@ on:
       - main
 
 env:
-  REGISTRY: git.mcintire.me
-  IMAGE_NAME: graham/aprs.me
+  REGISTRY: codeberg.org
+  IMAGE_NAME: gmcintire/aprs.me
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
