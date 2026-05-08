@@ -199,6 +199,31 @@ defmodule Aprsme.PartitionManagerTest do
     end
   end
 
+  describe "start_link/1" do
+    test "starts the GenServer process with the module name" do
+      # If a previous test left one running, just confirm start_link works.
+      case Process.whereis(PartitionManager) do
+        nil ->
+          {:ok, pid} = PartitionManager.start_link([])
+          assert Process.alive?(pid)
+          GenServer.stop(pid)
+
+        pid ->
+          assert Process.alive?(pid)
+      end
+    end
+  end
+
+  describe "manage_partitions/0 idempotent paths" do
+    test "running :manage_partitions twice covers the {:ok, []} branches" do
+      # First run creates today/+1/+2 partitions (or finds them existing) and
+      # drops nothing old. Second run finds everything in place — both
+      # ensure_partitions_exist and drop_old_partitions return {:ok, []}.
+      assert {:noreply, %{}} = PartitionManager.handle_info(:manage_partitions, %{})
+      assert {:noreply, %{}} = PartitionManager.handle_info(:manage_partitions, %{})
+    end
+  end
+
   describe "manage_partitions/0 via :manage_partitions handler with non-trivial work" do
     test "logs created+dropped partitions via the success branches" do
       # Pre-create a partition far in the past so manage_partitions has

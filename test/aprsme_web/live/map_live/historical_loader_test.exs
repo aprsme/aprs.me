@@ -444,6 +444,48 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     end
   end
 
+  describe "schedules next batch when not final" do
+    test "saturated batch with more rows triggers maybe_schedule_next_batch" do
+      now = DateTime.utc_now()
+
+      # Return a saturated batch so has_more = true and is_final_batch = false.
+      # Default batch_size for zoom 10 is 500 — return a list of that size.
+      packets =
+        for i <- 1..500 do
+          %{
+            id: "saturate-#{i}",
+            sender: "SAT-#{i}",
+            base_callsign: "SAT",
+            ssid: "1",
+            lat: 33.5 + i * 0.0001,
+            lon: -96.5 + i * 0.0001,
+            has_position: true,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            received_at: DateTime.add(now, -i, :second),
+            path: ""
+          }
+        end
+
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> packets end)
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          # 4 batches expected, this is batch 0 — so not final
+          total_batches: 4
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      # maybe_schedule_next_batch should have queued a timer.
+      assert is_list(result.assigns.pending_batch_tasks)
+    end
+  end
+
   describe "max packets-for-zoom limit" do
     test "finishes loading when batch_offset * batch_size exceeds zoom limit" do
       # At zoom 10, limit=1500, batch_size=500. A batch_offset of 3 exceeds
