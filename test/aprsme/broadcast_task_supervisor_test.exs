@@ -145,6 +145,22 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
       assert is_float(stats.scheduler_usage)
       assert stats.scheduler_usage >= 0.0
     end
+
+    test "scheduler_usage with non-test env exercises the live scheduler sampling" do
+      # Mutating :aprsme :env into :prod for one call lets get_stats hit the
+      # live :scheduler.utilization/1 branch. We restore env immediately
+      # afterward so we don't disrupt downstream tests.
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :prod)
+
+      try do
+        stats = BroadcastTaskSupervisor.get_stats()
+        assert is_float(stats.scheduler_usage)
+        assert stats.scheduler_usage >= 0.0
+      after
+        Application.put_env(:aprsme, :env, original)
+      end
+    end
   end
 
   describe "performance under load" do

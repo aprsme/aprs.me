@@ -145,6 +145,35 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       refute rendered =~ "\"latitude\""
     end
 
+    test "packet with empty-string device_identifier exercises format_equipment empty path", %{conn: conn} do
+      # Empty-string device_identifier hits the "" -> nil branch (line 168) in format_equipment.
+      _packet =
+        packet_fixture(%{
+          sender: "K0EMPTY",
+          base_callsign: "K0EMPTY",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          device_identifier: ""
+        })
+
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv
+      |> element("#test_callsign")
+      |> render_change(%{"callsign" => "K0EMPTY"})
+
+      lv
+      |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K0EMPTY"})
+      |> render_submit()
+
+      :ok = Process.sleep(150)
+      rendered = render(lv)
+      assert rendered =~ "K0EMPTY"
+    end
+
     test "packet with message fields renders message block", %{conn: conn} do
       # Exercises format_message(packet) when at least one message field is set.
       _packet =

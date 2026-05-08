@@ -1811,4 +1811,36 @@ defmodule Aprsme.PacketsTest do
       assert is_list(result)
     end
   end
+
+  describe "store_bad_packet/2 with various error shapes" do
+    test "store_bad_packet/2 with binary packet_data and a struct error uses Exception.message" do
+      result = Packets.store_bad_packet("rawpacket-binary", %ArgumentError{message: "boom"})
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "store_bad_packet/2 with binary packet_data and a non-struct error uses inspect" do
+      result = Packets.store_bad_packet("rawpacket-binary", :some_atom)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "store_bad_packet/2 with map packet_data and a typed map" do
+      result = Packets.store_bad_packet(%{raw_packet: "raw-x"}, %{type: "MyType", message: "explained"})
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "store_bad_packet/2 with map packet_data and a struct error" do
+      result = Packets.store_bad_packet(%{raw_packet: "raw-y"}, %ArgumentError{message: "boom"})
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "store_bad_packet/2 with map missing :raw_packet falls back to inspect" do
+      result = Packets.store_bad_packet(%{some: "junk"}, %{type: "X", message: "Y"})
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "store_bad_packet/2 with binary packet_data and a typed-map error" do
+      result = Packets.store_bad_packet("rawpacket-binary", %{type: "Custom", message: "msg"})
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+  end
 end

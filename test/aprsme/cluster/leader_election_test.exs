@@ -599,4 +599,82 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       assert new_state.leader_node == nil
     end
   end
+
+  describe "handle_info(:force_election_timeout, state)" do
+    test "single-node mode warning branch when no other nodes" do
+      # not election_forced, not leader → goes into the if branch.
+      # Node.list() returns [] in this single-node test.
+      state = %LeaderElection{
+        cluster_enabled: true,
+        election_forced: false,
+        is_leader: false,
+        leader_node: nil
+      }
+
+      assert {:noreply, new_state} = LeaderElection.handle_info(:force_election_timeout, state)
+      assert new_state.election_forced == true
+    end
+
+    test "no-op branch when election already forced" do
+      state = %LeaderElection{
+        cluster_enabled: true,
+        election_forced: true,
+        is_leader: false,
+        leader_node: nil
+      }
+
+      assert {:noreply, new_state} = LeaderElection.handle_info(:force_election_timeout, state)
+      assert new_state == state
+    end
+  end
+
+  describe "handle_info(:check_cluster_and_elect, state)" do
+    test "no-op branch when election_forced is true" do
+      state = %LeaderElection{election_forced: true}
+
+      assert {:noreply, ^state} =
+               LeaderElection.handle_info(:check_cluster_and_elect, state)
+    end
+
+    test "reschedules itself when no nodes are connected (cluster not formed)" do
+      state = %LeaderElection{election_forced: false}
+
+      # Node.list() returns [] in single-node test mode → reschedules in 2s.
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:check_cluster_and_elect, state)
+
+      assert new_state.election_forced == false
+    end
+  end
+
+  describe "handle_info/2 for unrecognized messages" do
+    test "logs and replies :noreply with state unchanged" do
+      state = %LeaderElection{is_leader: false}
+      assert {:noreply, ^state} = LeaderElection.handle_info(:something_unknown, state)
+    end
+  end
+
+  describe "handle_call(:current_leader, _from, state)" do
+    test "returns the leader_node from state" do
+      state = %LeaderElection{leader_node: :some@node}
+      assert {:reply, :some@node, ^state} = LeaderElection.handle_call(:current_leader, self(), state)
+    end
+  end
+
+  describe "terminate/2" do
+    test "non-leader terminate returns :ok without unregistering global" do
+      state = %LeaderElection{is_leader: false, leader_node: nil}
+      assert :ok = LeaderElection.terminate(:shutdown, state)
+    end
+
+    test "leader terminate logs and unregisters global" do
+      :global.unregister_name(@election_key)
+      :global.register_name(@election_key, self())
+
+      state = %LeaderElection{is_leader: true, leader_node: node()}
+      assert :ok = LeaderElection.terminate(:shutdown, state)
+      # The global registration should now be cleared.
+      assert :global.whereis_name(@election_key) == :undefined
+    end
+  end
 end

@@ -248,4 +248,35 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       Aprsme.Cache.del(:query_cache, "aprs_status")
     end
   end
+
+  describe "{:status_updated, status} update path" do
+    test "applies a fresh status map and updates loading=false" do
+      socket = %Socket{
+        assigns: %{
+          aprs_status: %{},
+          current_time: DateTime.utc_now(),
+          health_score: 1,
+          loading: true,
+          __changed__: %{}
+        }
+      }
+
+      status = %{
+        connected: true,
+        server: "test",
+        port: 14_580,
+        connected_at: DateTime.utc_now(),
+        uptime_seconds: 100,
+        login_id: "N0CALL",
+        filter: "r/33/-96/100",
+        packet_stats: %{total_packets: 1, packets_per_second: 0, last_packet_at: DateTime.utc_now()},
+        stored_packet_count: 0,
+        oldest_packet_timestamp: nil
+      }
+
+      assert {:noreply, new_socket} = Index.handle_info({:status_updated, status}, socket)
+      assert new_socket.assigns.loading == false
+      assert new_socket.assigns.aprs_status == status
+    end
+  end
 end
