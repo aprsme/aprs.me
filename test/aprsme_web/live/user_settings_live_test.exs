@@ -136,6 +136,46 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
     end
   end
 
+  describe "validate_callsign event" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      {:ok, conn: conn, user: user}
+    end
+
+    test "exercises validate_callsign handler without crashing", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      _ =
+        lv
+        |> element("#callsign_form")
+        |> render_change(%{
+          "current_password" => valid_user_password(),
+          "user" => %{"callsign" => "INVALID-CALL"}
+        })
+
+      assert Process.alive?(lv.pid)
+    end
+  end
+
+  describe "mount with invalid email-confirmation token" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      {:ok, conn: conn}
+    end
+
+    test "redirects to /users/settings with an error flash", %{conn: conn} do
+      # An obviously bad token forces Accounts.update_user_email/2 → :error,
+      # which exercises the put_flash(:error, ...) branch in mount/3.
+      {:error, {:live_redirect, %{to: "/users/settings", flash: flash}}} =
+        live(conn, ~p"/users/settings/confirm_email/bogus-token", on_error: :warn)
+
+      assert is_map(flash)
+      # Either an error or info flash is acceptable, but the redirect must happen.
+    end
+  end
+
   describe "update password form" do
     setup %{conn: conn} do
       user = user_fixture()

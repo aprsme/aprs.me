@@ -202,6 +202,71 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
     end
 
+    test "object event with :name atom-keyed binary in data_extended uses it" do
+      events = [
+        %{
+          sender: "OBJ-A",
+          base_callsign: "OBJ-A",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "object",
+          lat: 33.0,
+          lon: -96.0,
+          data_extended: %{name: "MYATOMOBJ"},
+          information_field: "test",
+          raw_packet: "OBJ-A>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "object event with nil data_extended" do
+      events = [
+        %{
+          sender: "OBJ-NIL",
+          base_callsign: "OBJ-NIL",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "object",
+          lat: 33.0,
+          lon: -96.0,
+          data_extended: nil,
+          information_field: ";NULL",
+          raw_packet: "OBJ-NIL>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "event with non-map data_extended (binary)" do
+      events = [
+        %{
+          sender: "BIN-1",
+          base_callsign: "BIN-1",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          # Non-map data_extended → extract_position_from_data_extended(_) at line 676.
+          data_extended: "raw-binary",
+          information_field: "test",
+          raw_packet: "BIN-1>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
     test "object event with 'name' string-keyed in data_extended uses it" do
       events = [
         %{

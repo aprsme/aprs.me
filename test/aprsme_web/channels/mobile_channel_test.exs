@@ -670,4 +670,101 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert pushed.lat == 33.0
     end
   end
+
+  describe "type-conversion helper edge cases" do
+    setup %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 90.0,
+          "south" => -90.0,
+          "east" => 180.0,
+          "west" => -180.0
+        })
+
+      assert_reply ref, :ok, _
+      :ok
+    end
+
+    test "to_float handles Decimal lat/lon values", %{socket: socket} do
+      packet = %{
+        id: "dec-1",
+        sender: "DEC-1",
+        lat: Decimal.new("33.0"),
+        lon: Decimal.new("-96.5"),
+        received_at: DateTime.utc_now(),
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:streaming_packet, packet})
+      assert_push "packet", pushed
+      assert pushed.lat == 33.0
+      assert pushed.lng == -96.5
+    end
+
+    test "to_float drops un-castable atom coords", %{socket: socket} do
+      packet = %{
+        id: "atom-1",
+        sender: "ATM-1",
+        lat: :not_a_number,
+        lon: :still_not,
+        received_at: DateTime.utc_now(),
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:streaming_packet, packet})
+      assert_push "packet", pushed
+      refute Map.has_key?(pushed, :lat)
+      refute Map.has_key?(pushed, :lng)
+    end
+
+    test "format_timestamp returns nil for unsupported value types", %{socket: socket} do
+      packet = %{
+        id: "ts-1",
+        sender: "TS-1",
+        lat: 33.0,
+        lon: -96.0,
+        # Non-DateTime/NaiveDateTime/nil — format_timestamp(_) → nil → field stripped.
+        received_at: 12_345,
+        symbol_table_id: "/",
+        symbol_code: ">"
+      }
+
+      send(socket.channel_pid, {:streaming_packet, packet})
+      assert_push "packet", pushed
+      refute Map.has_key?(pushed, :timestamp)
+    end
+  end
+
+  describe "subscribe_bounds limit and hours_back parsing" do
+    test "ensure_integer parses string limit and hours_back from payload", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 34.0,
+          "south" => 32.0,
+          "east" => -95.0,
+          "west" => -97.0,
+          "limit" => "42",
+          "hours_back" => "2"
+        })
+
+      assert_reply ref, :ok, _
+    end
+
+    test "ensure_integer falls back to default for unparseable limit/hours_back", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 34.0,
+          "south" => 32.0,
+          "east" => -95.0,
+          "west" => -97.0,
+          "limit" => "not-a-number",
+          "hours_back" => :atom
+        })
+
+      # Defaults kick in; the call should still succeed.
+      assert_reply ref, :ok, _
+    end
+  end
 end
