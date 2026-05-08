@@ -657,20 +657,9 @@ defmodule Aprsme.Packet do
 
   defp process_weather_data(attrs, weather_data) do
     case weather_data do
-      weather when is_binary(weather) ->
-        process_binary_weather_data(attrs, weather)
-
-      weather when is_map(weather) ->
-        process_map_weather_data(attrs, weather)
-
-      _ ->
-        attrs
+      weather when is_map(weather) -> process_map_weather_data(attrs, weather)
+      _ -> attrs
     end
-  end
-
-  defp process_binary_weather_data(attrs, _weather) do
-    # If you have a weather parsing function, call it here
-    attrs
   end
 
   defp process_map_weather_data(attrs, weather) do
@@ -791,21 +780,12 @@ defmodule Aprsme.Packet do
     )
   end
 
-  # Extract altitude from APRS comment field (e.g., "/A=000680" means 680 feet)
-  defp extract_altitude_from_comment(nil), do: nil
-
+  # Extract altitude from APRS comment field (e.g., "/A=000680" means 680 feet).
+  # The regex captures exactly six digits, so Integer.parse always succeeds.
   defp extract_altitude_from_comment(comment) when is_binary(comment) do
     case Regex.run(~r/\/A=(\d{6})/, comment) do
-      [_, altitude_str] ->
-        # Convert string to integer (altitude in feet)
-        case Integer.parse(altitude_str) do
-          # Convert to float
-          {altitude, _} -> altitude * 1.0
-          _ -> nil
-        end
-
-      _ ->
-        nil
+      [_, altitude_str] -> String.to_integer(altitude_str) * 1.0
+      _ -> nil
     end
   end
 
@@ -831,30 +811,18 @@ defmodule Aprsme.Packet do
 
   defp extract_phg_from_comment(_), do: nil
 
+  # The PHG regex captures single digits 0-9, so Integer.parse always
+  # succeeds and the value is always in 0..9. No fallback clauses needed.
+
   # PHG power calculation: power = n^2 watts
-  defp calculate_phg_power(n) when is_binary(n) do
-    case Integer.parse(n) do
-      {num, _} -> num * num
-      _ -> 0
-    end
-  end
+  defp calculate_phg_power(<<n>>) when n in ?0..?9, do: (n - ?0) * (n - ?0)
 
   # PHG height calculation: height = 10 * 2^n feet
-  defp calculate_phg_height(n) when is_binary(n) do
-    case Integer.parse(n) do
-      {num, _} -> 10 * trunc(:math.pow(2, num))
-      _ -> 10
-    end
-  end
+  defp calculate_phg_height(<<n>>) when n in ?0..?9, do: 10 * trunc(:math.pow(2, n - ?0))
 
   # PHG directivity: 0-8 = directional (n * 45 degrees), 9 = omni (360 degrees)
-  defp calculate_phg_directivity(n) when is_binary(n) do
-    case Integer.parse(n) do
-      {9, _} -> 360
-      {num, _} when num >= 0 and num <= 8 -> num * 45
-      _ -> 0
-    end
-  end
+  defp calculate_phg_directivity(<<?9>>), do: 360
+  defp calculate_phg_directivity(<<n>>) when n in ?0..?8, do: (n - ?0) * 45
 
   # Normalize format field from atom to string
   defp normalize_format_field(nil), do: nil

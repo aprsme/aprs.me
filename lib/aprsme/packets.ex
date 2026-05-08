@@ -100,18 +100,10 @@ defmodule Aprsme.Packets do
   end
 
   defp normalize_packet_attrs(packet_data) do
-    case_result =
-      case packet_data do
-        %Packet{} = packet ->
-          packet
-          |> Map.from_struct()
-          |> Map.delete(:__meta__)
-
-        %{} ->
-          packet_data
-      end
-
-    case_result
+    # store_packet's rescue branch indexes packet_data[:sender], which only works
+    # on plain maps — Packet structs would raise. So normalize_packet_attrs only
+    # ever sees a plain map here.
+    packet_data
     |> Aprsme.EncodingUtils.sanitize_packet()
     |> normalize_data_type()
   end
@@ -147,9 +139,7 @@ defmodule Aprsme.Packets do
   defp normalize_to_map(%{__struct__: _} = struct), do: Map.from_struct(struct)
   defp normalize_to_map(map) when is_map(map), do: map
 
-  # Safe decimal conversion with pattern matching
-  defp to_decimal_safe(nil), do: {:error, :nil_value}
-
+  # Callers guard with `when not is_nil(value)`, so we never see nil here.
   defp to_decimal_safe(value) do
     case Aprsme.EncodingUtils.to_decimal(value) do
       nil -> {:error, :conversion_failed}
@@ -166,14 +156,13 @@ defmodule Aprsme.Packets do
     extract_coordinate(ext_map, :longitude)
   end
 
-  # Unified coordinate extraction with pattern matching
-  defp extract_coordinate(%{} = map, coord_type) when coord_type in [:latitude, :longitude] do
+  # Callers always pass a map (patch_lat_lon_from_data_extended pattern-matches
+  # %{data_extended: %{} = ext} before calling, then wraps via normalize_to_map).
+  defp extract_coordinate(map, coord_type) when coord_type in [:latitude, :longitude] do
     coord_string = Atom.to_string(coord_type)
 
     find_coordinate_value(map, coord_type) || find_coordinate_value(map, coord_string)
   end
-
-  defp extract_coordinate(_, _), do: nil
 
   # Pattern matching for direct coordinate access
   defp find_coordinate_value(%{latitude: lat}, :latitude) when not is_nil(lat), do: lat
@@ -200,20 +189,10 @@ defmodule Aprsme.Packets do
     |> Map.put(:lon, round_coordinate(lon))
   end
 
-  # Moved out as a separate function to avoid recreating on each call
+  # extract_position runs values through EncodingUtils.to_float, so by the
+  # time round_coordinate sees them they're either float or nil.
   defp round_coordinate(nil), do: nil
-  defp round_coordinate(%Decimal{} = d), do: Decimal.round(d, 6)
   defp round_coordinate(n) when is_float(n), do: Float.round(n, 6)
-  defp round_coordinate(n) when is_integer(n), do: n * 1.0
-
-  defp round_coordinate(n) when is_binary(n) do
-    case Float.parse(n) do
-      {f, _} -> Float.round(f, 6)
-      :error -> nil
-    end
-  end
-
-  defp round_coordinate(_), do: nil
 
   # Pattern matching for SSID normalization
   defp normalize_ssid(%{ssid: nil} = attrs), do: attrs
@@ -474,8 +453,7 @@ defmodule Aprsme.Packets do
 
     case Repo.one(query) do
       nil -> 0
-      count when is_integer(count) -> count
-      _ -> 0
+      count -> count
     end
   rescue
     _ -> 0
@@ -575,27 +553,21 @@ defmodule Aprsme.Packets do
   @impl true
   @spec get_nearby_stations(float(), float(), String.t() | nil, map()) :: [struct()]
   def get_nearby_stations(lat, lon, exclude_callsign \\ nil, opts \\ %{}) do
-    # Use KNN (K-nearest neighbors) query for better performance
-    results = PreparedQueries.get_nearby_stations_knn(lat, lon, exclude_callsign, opts)
-
-    # Convert results back to Packet structs if needed
-    Enum.map(results, fn result ->
-      # If result is already a Packet struct, return it
-      if is_struct(result, Packet) do
-        result
-      else
-        # Otherwise, create a minimal Packet struct from the map
-        %Packet{
-          sender: result.callsign,
-          base_callsign: result.base_callsign,
-          lat: result.lat,
-          lon: result.lon,
-          received_at: result.received_at,
-          symbol_table_id: result.symbol_table_id,
-          symbol_code: result.symbol_code,
-          comment: result.comment
-        }
-      end
+    # PreparedQueries returns plain maps from a select clause; wrap each in a
+    # minimal Packet struct so callers get the shape they expect.
+    lat
+    |> PreparedQueries.get_nearby_stations_knn(lon, exclude_callsign, opts)
+    |> Enum.map(fn result ->
+      %Packet{
+        sender: result.callsign,
+        base_callsign: result.base_callsign,
+        lat: result.lat,
+        lon: result.lon,
+        received_at: result.received_at,
+        symbol_table_id: result.symbol_table_id,
+        symbol_code: result.symbol_code,
+        comment: result.comment
+      }
     end)
   end
 

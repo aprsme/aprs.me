@@ -66,10 +66,12 @@ defmodule AprsmeWeb.MapLive.Index do
 
     # Handle callsign tracking - check path params first, then query params
     tracked_callsign =
-      case Map.get(params, "callsign", Map.get(params, "call", "")) do
-        "" -> ""
-        nil -> ""
-        callsign -> callsign |> String.trim() |> String.upcase()
+      case Map.get(params, "callsign") || Map.get(params, "call") do
+        callsign when is_binary(callsign) and callsign != "" ->
+          callsign |> String.trim() |> String.upcase()
+
+        _ ->
+          ""
       end
 
     {final_map_center, final_map_zoom} =
@@ -1114,20 +1116,10 @@ defmodule AprsmeWeb.MapLive.Index do
 
   defp update_display_for_batch(socket, []), do: socket
 
-  defp update_display_for_batch(socket, marker_data_list) do
-    tracked_callsign = socket.assigns.tracked_callsign || ""
-
-    if socket.assigns.map_zoom <= 8 do
-      # If tracking a callsign, send trail line instead of heat map
-      if tracked_callsign == "" do
-        DisplayManager.send_heat_map_for_current_bounds(socket)
-      else
-        DisplayManager.send_trail_line_for_tracked_callsign(socket)
-      end
-    else
-      send_marker_batch(socket, marker_data_list)
-    end
-  end
+  # PacketProcessor.build_marker_data returns nil when zoom <= 8, so by the time
+  # marker_data_list is non-empty here, zoom is always > 8. Heat-map / trail-line
+  # rendering for low-zoom packet batches happens inside the per-packet handler.
+  defp update_display_for_batch(socket, marker_data_list), do: send_marker_batch(socket, marker_data_list)
 
   defp send_marker_batch(socket, marker_data_list) do
     reversed = Enum.reverse(marker_data_list)
