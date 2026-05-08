@@ -1,7 +1,16 @@
 defmodule Aprsme.PartitionManagerTest do
   use Aprsme.DataCase, async: false
 
+  alias Aprsme.Packet
   alias Aprsme.PartitionManager
+
+  setup do
+    # Defensive: any rows in packets_default block ATTACH PARTITION on
+    # overlapping ranges with a check_violation. Wipe the parent table
+    # so partition tests can freely create/drop partitions.
+    Repo.delete_all(Packet)
+    :ok
+  end
 
   describe "partition_name/1" do
     test "generates correct name for a date" do

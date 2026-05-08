@@ -16,6 +16,9 @@ pool_size =
 # In test we don't send emails.
 config :aprsme, Aprsme.Mailer, adapter: Swoosh.Adapters.Test
 
+# Disable PromEx in test environment
+config :aprsme, Aprsme.PromEx, disabled: true
+
 config :aprsme, Aprsme.Repo,
   username: "postgres",
   password: "postgres",

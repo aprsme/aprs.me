@@ -16,6 +16,13 @@ import Config
 # at the `config/runtime.exs`.
 config :aprsme, Aprsme.Mailer, adapter: Swoosh.Adapters.Local
 
+# PromEx — Prometheus metrics exporter. Disabled in test by config/test.exs.
+config :aprsme, Aprsme.PromEx,
+  manual_metrics_start_delay: :no_delay,
+  drop_metrics_groups: [],
+  grafana: :disabled,
+  metrics_server: :disabled
+
 # Configures the endpoint
 config :aprsme, AprsmeWeb.Endpoint,
   url: [host: "localhost"],

@@ -2,8 +2,17 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
   use Aprsme.DataCase, async: false
 
   alias Aprsme.BadPacket
+  alias Aprsme.Packet
   alias Aprsme.PartitionManager
   alias Aprsme.Workers.PacketCleanupWorker
+
+  setup do
+    # Defensive: rows in packets_default whose received_at falls inside a
+    # range we're about to ATTACH would trigger a check_violation. Wipe
+    # the parent so partition operations are unobstructed.
+    Repo.delete_all(Packet)
+    :ok
+  end
 
   describe "perform/1 with cleanup_days" do
     test "drops old partitions via PartitionManager" do

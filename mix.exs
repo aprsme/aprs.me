@@ -98,6 +98,7 @@ defmodule Aprsme.MixProject do
       {:swoosh, "~> 1.23"},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
+      {:prom_ex, "~> 1.11"},
       aprs_dep(),
       {:esbuild, "~> 0.10", runtime: Mix.env() == :dev},
       {:tailwind, "~> 0.4.0", runtime: Mix.env() == :dev},

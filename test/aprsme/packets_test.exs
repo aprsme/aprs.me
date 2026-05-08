@@ -997,6 +997,14 @@ defmodule Aprsme.PacketsTest do
   end
 
   describe "clean_old_packets/0" do
+    setup do
+      # Defensive: ensure a clean slate so residual rows from prior runs
+      # (e.g. data committed outside a sandbox transaction) don't inflate
+      # the deletion count.
+      Repo.delete_all(Packet)
+      :ok
+    end
+
     test "deletes packets older than retention period" do
       now = DateTime.utc_now()
 
@@ -1024,6 +1032,11 @@ defmodule Aprsme.PacketsTest do
   end
 
   describe "clean_packets_older_than/1" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
     test "deletes packets older than specified days" do
       now = DateTime.utc_now()
 

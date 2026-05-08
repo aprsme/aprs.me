@@ -19,6 +19,10 @@ spec:
     metadata:
       labels:
         app: aprs
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4000"
+        prometheus.io/path: "/metrics"
     spec:
       priorityClassName: system-cluster-critical
       terminationGracePeriodSeconds: 90

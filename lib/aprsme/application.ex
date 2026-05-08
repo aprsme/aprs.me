@@ -18,6 +18,8 @@ defmodule Aprsme.Application do
     children = [
       # Start the Telemetry supervisor
       AprsmeWeb.Telemetry,
+      # Start the Prometheus metrics exporter
+      Aprsme.PromEx,
       # Start the Ecto repository
       Aprsme.Repo,
       # Start the PubSub system
