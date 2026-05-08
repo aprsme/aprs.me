@@ -205,4 +205,36 @@ defmodule Aprsme.StreamingPacketsPubSubTest do
       assert received_count == 1000
     end
   end
+
+  describe "subscribe_to_bounds/2 with invalid bounds" do
+    test "returns {:error, :invalid_bounds} when bounds are not numeric" do
+      bounds = %{north: "north", south: 0.0, east: 0.0, west: 0.0}
+      assert {:error, :invalid_bounds} = StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+    end
+
+    test "returns {:error, :invalid_bounds} when north < south" do
+      bounds = %{north: -10.0, south: 10.0, east: 0.0, west: 0.0}
+      assert {:error, :invalid_bounds} = StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+    end
+
+    test "returns {:error, :invalid_bounds} when latitude is out of range" do
+      bounds = %{north: 100.0, south: 0.0, east: 0.0, west: 0.0}
+      assert {:error, :invalid_bounds} = StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+    end
+
+    test "returns {:error, :invalid_bounds} when longitude is out of range" do
+      bounds = %{north: 30.0, south: 10.0, east: 200.0, west: 0.0}
+      assert {:error, :invalid_bounds} = StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+    end
+
+    test "returns {:error, :invalid_bounds} when bounds is not a map" do
+      assert {:error, :invalid_bounds} =
+               StreamingPacketsPubSub.subscribe_to_bounds(self(), :not_a_map)
+    end
+
+    test "returns {:error, :invalid_bounds} for a map missing required keys" do
+      assert {:error, :invalid_bounds} =
+               StreamingPacketsPubSub.subscribe_to_bounds(self(), %{partial: 1})
+    end
+  end
 end
