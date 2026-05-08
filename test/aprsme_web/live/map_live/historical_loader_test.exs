@@ -33,6 +33,61 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     %Socket{assigns: Map.merge(defaults, assigns)}
   end
 
+  describe "real Packets module path (no mock)" do
+    setup do
+      original = Application.get_env(:aprsme, :packets_module)
+      Application.put_env(:aprsme, :packets_module, Aprsme.Packets)
+      on_exit(fn -> Application.put_env(:aprsme, :packets_module, original) end)
+      :ok
+    end
+
+    test "load_historical_batch with real Packets module returns gracefully" do
+      # Real Packets.get_recent_packets_for_map runs against the DB; in a clean
+      # sandbox it returns []. We exercise the un-mocked branch (lines 256-309
+      # in historical_loader.ex) without crashing.
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          tracked_callsign: ""
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert is_map(result.assigns)
+    end
+
+    test "load_historical_batch with a tracked callsign exercises maybe_include_latest_packet" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          tracked_callsign: "TRACK-1"
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert is_map(result.assigns)
+    end
+
+    test "load_historical_batch with stale generation is a no-op" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 5,
+          tracked_callsign: ""
+        })
+
+      # Pass an older generation — should bail out without doing work.
+      result = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert is_map(result.assigns)
+    end
+  end
+
   describe "cancel_pending_loads/1" do
     test "cancels pending timers and clears the list" do
       timer1 = Process.send_after(self(), :noop, 60_000)

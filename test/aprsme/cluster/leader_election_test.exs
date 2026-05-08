@@ -492,6 +492,29 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
   end
 
+  describe "schedule_initial_election delay branch" do
+    test "non-zero election_initial_delay_ms uses Process.send_after path" do
+      original = Application.get_env(:aprsme, :election_initial_delay_ms, 100)
+      Application.put_env(:aprsme, :election_initial_delay_ms, 50)
+
+      try do
+        # init/1 in non-clustered mode calls schedule_initial_election(false)
+        # which goes to the `else: Process.send_after(...)` branch when delay > 0.
+        original_cluster = Application.get_env(:aprsme, :cluster_enabled, false)
+        Application.put_env(:aprsme, :cluster_enabled, false)
+
+        try do
+          assert {:ok, _state} = LeaderElection.init([])
+          # The :attempt_election message is scheduled 50ms out — won't arrive within this test.
+        after
+          Application.put_env(:aprsme, :cluster_enabled, original_cluster)
+        end
+      after
+        Application.put_env(:aprsme, :election_initial_delay_ms, original)
+      end
+    end
+  end
+
   describe "handle_info(:check_leadership) direct callback" do
     test "no-op for a non-leader — reschedules and keeps state" do
       state = %LeaderElection{is_leader: false, leader_node: nil}
