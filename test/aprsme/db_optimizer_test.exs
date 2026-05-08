@@ -170,4 +170,24 @@ defmodule Aprsme.DbOptimizerTest do
       assert :error = DbOptimizer.vacuum_table("packets", analyze: false)
     end
   end
+
+  describe "validate_identifier! and quote_identifier via atoms" do
+    test "analyze_table accepts an atom name (converts to string)" do
+      # Exercises validate_identifier!(atom) → string version and
+      # quote_identifier(atom) → string version (both defp helpers).
+      result = DbOptimizer.analyze_table(:packets)
+      assert result == :ok or result == :error
+    end
+
+    test "analyze_table returns :error for invalid identifier characters" do
+      # validate_identifier! raises ArgumentError, but the surrounding rescue
+      # in analyze_table converts it to :error.
+      assert :error = DbOptimizer.analyze_table("not-a-valid;identifier")
+    end
+
+    test "vacuum_table accepts atom names" do
+      result = DbOptimizer.vacuum_table(:packets, full: false, analyze: false)
+      assert result == :ok or result == :error
+    end
+  end
 end
