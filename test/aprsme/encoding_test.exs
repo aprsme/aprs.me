@@ -84,6 +84,60 @@ defmodule Aprsme.EncodingTest do
     end
   end
 
+  describe "encoding_info/1" do
+    test "returns the byte_count and char_count for valid UTF-8" do
+      assert %{valid_utf8: true, byte_count: 5, char_count: 5} = Encoding.encoding_info("Hello")
+    end
+
+    test "returns the invalid_at offset for invalid UTF-8" do
+      info = Encoding.encoding_info(<<65, 0xFF, 66>>)
+      assert info.valid_utf8 == false
+      assert info.byte_count == 3
+      assert info.char_count == nil
+      assert is_integer(info.invalid_at)
+    end
+
+    test "returns the non-binary fallback shape for non-binary input" do
+      info = Encoding.encoding_info(:not_a_binary)
+      assert info == %{valid_utf8: false, byte_count: 0, char_count: nil, invalid_at: nil}
+
+      info2 = Encoding.encoding_info(123)
+      assert info2 == %{valid_utf8: false, byte_count: 0, char_count: nil, invalid_at: nil}
+    end
+  end
+
+  describe "valid_codepoint? branches via the slow grapheme path" do
+    test "tab byte (9) survives sanitization in mixed-content strings" do
+      # 9 (tab) + 130 (C1 control) forces the slow path; tab survives.
+      input = <<72, 9, 130, 73>>
+      result = Encoding.sanitize_string(input)
+      assert String.valid?(result)
+      assert String.contains?(result, "\t")
+    end
+
+    test "newline byte (10) survives sanitization in mixed-content strings" do
+      input = <<72, 10, 130, 73>>
+      result = Encoding.sanitize_string(input)
+      assert String.valid?(result)
+      assert String.contains?(result, "\n")
+    end
+
+    test "carriage return byte (13) survives sanitization in mixed-content strings" do
+      input = <<72, 13, 130, 73>>
+      result = Encoding.sanitize_string(input)
+      assert String.valid?(result)
+      assert String.contains?(result, "\r")
+    end
+
+    test "other C0 control bytes are stripped in slow path" do
+      # Byte 1 is a C0 control + byte 130 to trigger slow path.
+      input = <<72, 1, 130, 73>>
+      result = Encoding.sanitize_string(input)
+      assert String.valid?(result)
+      refute String.contains?(result, <<1>>)
+    end
+  end
+
   describe "to_float_safe/1" do
     test "parses valid numeric string" do
       assert Encoding.to_float_safe("3.14") == {:ok, 3.14}

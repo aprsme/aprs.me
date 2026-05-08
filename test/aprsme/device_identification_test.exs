@@ -279,6 +279,23 @@ defmodule Aprsme.DeviceIdentificationTest do
 
       assert match?({:error, _}, result) or result == :ok
     end
+
+    test "fetch_devices_from_url/0 default URL exercises the default-arg head" do
+      original_opts = Application.get_env(:aprsme, :device_id_req_opts, [])
+
+      try do
+        # Stub out the Req call so the default URL doesn't actually hit the network.
+        Application.put_env(:aprsme, :device_id_req_opts,
+          plug: fn conn -> Plug.Conn.send_resp(conn, 200, ~s({"tocalls": {}})) end
+        )
+
+        # Calling without args binds url to the module-level default constant.
+        result = DeviceIdentification.fetch_devices_from_url()
+        assert result == :ok or match?({:error, _}, result)
+      after
+        Application.put_env(:aprsme, :device_id_req_opts, original_opts)
+      end
+    end
   end
 
   describe "lookup_device_from_db fallback when cache is unavailable" do

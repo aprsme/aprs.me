@@ -165,6 +165,105 @@ defmodule Aprsme.SpatialPubSubTest do
     end
   end
 
+  describe "ensure_float branches via register_viewport" do
+    test "accepts integer bounds (ensure_float integer clause)" do
+      client = "int-bounds-#{System.unique_integer([:positive])}"
+
+      bounds = %{north: 41, south: 40, east: -73, west: -74}
+      assert {:ok, _topic} = SpatialPubSub.register_viewport(client, bounds)
+      SpatialPubSub.unregister_client(client)
+    end
+
+    test "ensure_float fallback handles bogus atom values without crashing" do
+      client = "bogus-#{System.unique_integer([:positive])}"
+      # Atoms aren't covered by the binary/integer/float clauses; fall through to 0.0.
+      bounds = %{north: :unknown, south: :unknown, east: :unknown, west: :unknown}
+      assert {:ok, _topic} = SpatialPubSub.register_viewport(client, bounds)
+      SpatialPubSub.unregister_client(client)
+    end
+
+    test "registering the same client_id twice replaces the prior entry" do
+      client = "replace-#{System.unique_integer([:positive])}"
+
+      bounds_a = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+      bounds_b = %{north: 51.0, south: 50.0, east: -83.0, west: -84.0}
+
+      assert {:ok, _} = SpatialPubSub.register_viewport(client, bounds_a)
+      assert {:ok, _} = SpatialPubSub.register_viewport(client, bounds_b)
+
+      SpatialPubSub.unregister_client(client)
+    end
+
+    test "registering two clients in the same grid cell exercises the existing-set branch" do
+      a = "share-a-#{System.unique_integer([:positive])}"
+      b = "share-b-#{System.unique_integer([:positive])}"
+
+      # Same exact bounds → both clients land in the same grid cell.
+      bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+
+      assert {:ok, _} = SpatialPubSub.register_viewport(a, bounds)
+      assert {:ok, _} = SpatialPubSub.register_viewport(b, bounds)
+
+      SpatialPubSub.unregister_client(a)
+      SpatialPubSub.unregister_client(b)
+    end
+  end
+
+  describe "broadcast_packet across the international date line" do
+    test "matches a client whose bounds wrap from positive to negative longitude" do
+      client = "dateline-#{System.unique_integer([:positive])}"
+
+      # west > east → bounds cross the date line.
+      bounds = %{north: 60.0, south: 30.0, east: -170.0, west: 170.0}
+      {:ok, _topic} = SpatialPubSub.register_viewport(client, bounds)
+
+      # A point west of the date line (lon: -179) should match via
+      # `lon <= e` half of the wrap-aware comparison.
+      assert :ok = SpatialPubSub.broadcast_packet(%{lat: 45.0, lon: -179.0})
+
+      # A point east of the date line (lon: 175) should match via the
+      # `lon >= w` half.
+      assert :ok = SpatialPubSub.broadcast_packet(%{lat: 45.0, lon: 175.0})
+
+      SpatialPubSub.unregister_client(client)
+    end
+  end
+
+  describe "extract_location with no coordinates" do
+    test "broadcast_packet ignores packets without lat/lon without crashing" do
+      assert :ok = SpatialPubSub.broadcast_packet(%{some: "field"})
+    end
+  end
+
+  describe "DOWN handler removes the client" do
+    test "monitored client process exiting unregisters the client" do
+      task =
+        Task.async(fn ->
+          receive do
+            :stop -> :ok
+          after
+            2_000 -> :ok
+          end
+        end)
+
+      client = "down-#{System.unique_integer([:positive])}"
+
+      bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+      {:ok, _} = SpatialPubSub |> GenServer.call({:register_viewport, client, bounds}, 5_000) |> tap(fn _ -> :ok end)
+      _ = task
+
+      # The above register_viewport monitored the test process; force the
+      # task to exit and observe stats remain consistent.
+      send(task.pid, :stop)
+      _ = Task.shutdown(task, :brutal_kill)
+
+      Process.sleep(50)
+      assert is_map(SpatialPubSub.get_stats())
+
+      SpatialPubSub.unregister_client(client)
+    end
+  end
+
   describe "when the server is not running" do
     setup do
       pid = Process.whereis(SpatialPubSub)

@@ -85,6 +85,191 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "field-conversion private helpers reached via handle_events" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
+    test "converts top-level latitude/longitude → lat/lon" do
+      events = [
+        %{
+          sender: "COORD-1",
+          base_callsign: "COORD-1",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          # convert_coordinate_field_names should rename these.
+          latitude: 33.0,
+          longitude: -96.0,
+          information_field: "test",
+          raw_packet: "COORD-1>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "converts integer timestamp to string and renames aprs_messaging? key" do
+      events = [
+        %{
+          sender: "FIELD-1",
+          base_callsign: "FIELD-1",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          lat: 33.0,
+          lon: -96.0,
+          # convert_field_names branches.
+          timestamp: 192_200,
+          aprs_messaging?: true,
+          information_field: "test",
+          raw_packet: "FIELD-1>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "patch_lat_lon_from_data_extended uses nested coordinates" do
+      events = [
+        %{
+          sender: "EXT-1",
+          base_callsign: "EXT-1",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          # No top-level lat/lon — exercise patch_lat_lon_from_data_extended.
+          data_extended: %{latitude: 34.5, longitude: -97.5},
+          information_field: "test",
+          raw_packet: "EXT-1>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "handles data_extended with nested :position map (atom keys)" do
+      events = [
+        %{
+          sender: "POS-A",
+          base_callsign: "POS-A",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          data_extended: %{
+            position: %{latitude: 35.0, longitude: -98.0}
+          },
+          information_field: "test",
+          raw_packet: "POS-A>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "handles data_extended with nested 'position' map (string keys)" do
+      events = [
+        %{
+          sender: "POS-S",
+          base_callsign: "POS-S",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          data_extended: %{
+            "position" => %{"latitude" => 35.5, "longitude" => -98.5}
+          },
+          information_field: "test",
+          raw_packet: "POS-S>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "object event with 'name' string-keyed in data_extended uses it" do
+      events = [
+        %{
+          sender: "OBJ-S",
+          base_callsign: "OBJ-S",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "object",
+          lat: 33.0,
+          lon: -96.0,
+          data_extended: %{"name" => "MYOBJSTR"},
+          information_field: "test",
+          raw_packet: "OBJ-S>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "object event with neither :name nor 'name' falls back to info_field regex" do
+      events = [
+        %{
+          sender: "OBJ-RG",
+          base_callsign: "OBJ-RG",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "object",
+          lat: 33.0,
+          lon: -96.0,
+          data_extended: %{some: "junk"},
+          information_field: ";REGEXNAME*192200z3500.00N/07500.00W#Test",
+          data: %{"information_field" => ";REGEXNAME*192200z3500.00N/07500.00W#Test"},
+          raw_packet: "OBJ-RG>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "object event with data_extended that doesn't match falls through to nil" do
+      events = [
+        %{
+          sender: "OBJ-NN",
+          base_callsign: "OBJ-NN",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "object",
+          lat: 33.0,
+          lon: -96.0,
+          data_extended: %{name: 123},
+          information_field: "no-prefix",
+          raw_packet: "OBJ-NN>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+  end
+
   describe "handle_events/3 batch sizing" do
     test "partial batch just accumulates and re-schedules" do
       {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])

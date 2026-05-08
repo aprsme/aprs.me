@@ -127,6 +127,61 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
     end
   end
 
+  describe "shutting_down? helper paths" do
+    test "returns 200 OK when no ShutdownHandler process is registered", %{conn: conn} do
+      Application.put_env(:aprsme, :health_status, :healthy)
+
+      original_pid = Process.whereis(Aprsme.ShutdownHandler)
+
+      if original_pid do
+        :erlang.unregister(Aprsme.ShutdownHandler)
+      end
+
+      try do
+        conn = %{conn | request_path: "/health"}
+        result = HealthCheck.call(conn, probe_type: :readiness)
+        # ask_shutting_down?(nil) → false → readiness_status(_, false) → full_health_checks
+        assert result.status == 200
+      after
+        if original_pid && !Process.whereis(Aprsme.ShutdownHandler) do
+          Process.register(original_pid, Aprsme.ShutdownHandler)
+        end
+      end
+    end
+
+    test "returns 200 OK even when registered ShutdownHandler-named pid is unresponsive", %{conn: conn} do
+      Application.put_env(:aprsme, :health_status, :healthy)
+
+      original_pid = Process.whereis(Aprsme.ShutdownHandler)
+
+      # Register a dummy task pid under the name. GenServer.call to it will
+      # exit; the catch clause in ask_if_alive returns false → readiness OK.
+      if original_pid do
+        :erlang.unregister(Aprsme.ShutdownHandler)
+      end
+
+      task = Task.async(fn -> Process.sleep(2_000) end)
+      Process.register(task.pid, Aprsme.ShutdownHandler)
+
+      try do
+        conn = %{conn | request_path: "/health"}
+        result = HealthCheck.call(conn, probe_type: :readiness)
+        # The dummy pid is alive but won't respond to :shutting_down? → catch → false → OK
+        assert result.status == 200
+      after
+        if Process.whereis(Aprsme.ShutdownHandler) == task.pid do
+          :erlang.unregister(Aprsme.ShutdownHandler)
+        end
+
+        Task.shutdown(task, :brutal_kill)
+
+        if original_pid && !Process.whereis(Aprsme.ShutdownHandler) do
+          Process.register(original_pid, Aprsme.ShutdownHandler)
+        end
+      end
+    end
+  end
+
   describe "readiness probe success path" do
     test "returns 200 with OK when all checks pass", %{conn: conn} do
       Application.put_env(:aprsme, :health_status, :healthy)

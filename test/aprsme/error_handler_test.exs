@@ -272,6 +272,66 @@ defmodule Aprsme.ErrorHandlerTest do
       assert {:error, :timeout} = result
     end
 
+    test "CastError is categorized as a database error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise Ecto.CastError, type: :integer, value: "x", message: "invalid cast"
+               end)
+    end
+
+    test "Ecto.ConstraintError is categorized as a database error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise Ecto.ConstraintError,
+                   type: :unique,
+                   constraint: "x",
+                   action: :insert,
+                   changeset: nil,
+                   message: "violation"
+               end)
+    end
+
+    test "Ecto.QueryError is categorized as a database error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise Ecto.QueryError, query: "fake", message: "bad query"
+               end)
+    end
+
+    test "Postgrex.Error is categorized as a database error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise Postgrex.Error, message: "boom"
+               end)
+    end
+
+    test "circuit_open RuntimeError is categorized as a network error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise RuntimeError, "circuit_open"
+               end)
+    end
+
+    test "timeout RuntimeError is categorized as a network error" do
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise RuntimeError, "timeout"
+               end)
+    end
+
+    test "map with reason: :circuit_open is categorized as network error via raise" do
+      # Raising a struct that pattern-matches the network_error?/1 map clause.
+      defmodule CircuitErr do
+        @moduledoc false
+        defexception [:reason, message: "circuit_open"]
+      end
+
+      assert {:error, _} =
+               ErrorHandler.with_error_handling(fn ->
+                 raise CircuitErr, reason: :circuit_open
+               end)
+    end
+
     test "uncategorized error returns {:error, :unknown_error}" do
       result =
         ErrorHandler.with_error_handling(fn ->
