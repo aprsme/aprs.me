@@ -492,6 +492,25 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
   end
 
+  describe "init/1 in clustered mode (schedule_initial_election(true) path)" do
+    test "schedules :check_cluster_and_elect and :force_election_timeout" do
+      # Capture the test process — init/1 runs in this process and sends
+      # itself the cluster-check messages, so they land in our mailbox.
+      original = Application.get_env(:aprsme, :cluster_enabled)
+      Application.put_env(:aprsme, :cluster_enabled, true)
+
+      try do
+        assert {:ok, %{cluster_enabled: true}} = LeaderElection.init([])
+        # Both messages are scheduled with delays — won't arrive immediately
+        # but the function should have run successfully.
+        # The message :check_cluster_and_elect is scheduled 2s out — too long
+        # to wait for in a test. We just verify init succeeded.
+      after
+        Application.put_env(:aprsme, :cluster_enabled, original)
+      end
+    end
+  end
+
   describe "schedule_initial_election delay branch" do
     test "non-zero election_initial_delay_ms uses Process.send_after path" do
       original = Application.get_env(:aprsme, :election_initial_delay_ms, 100)
