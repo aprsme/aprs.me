@@ -7,6 +7,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
   import Mox
 
   alias AprsmeWeb.MapLive.HistoricalLoader
+  alias Ecto.Adapters.SQL.Sandbox
   alias Phoenix.LiveView.Socket
 
   setup :verify_on_exit!
@@ -33,10 +34,68 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     %Socket{assigns: Map.merge(defaults, assigns)}
   end
 
+  describe "real Packets module path with seeded packets covers maybe_include_latest_packet" do
+    setup do
+      original = Application.get_env(:aprsme, :packets_module)
+      Application.put_env(:aprsme, :packets_module, Aprsme.Packets)
+      Sandbox.checkout(Aprsme.Repo)
+      Sandbox.mode(Aprsme.Repo, {:shared, self()})
+
+      on_exit(fn ->
+        Application.put_env(:aprsme, :packets_module, original)
+      end)
+
+      :ok
+    end
+
+    test "non-empty tracked callsign with seeded packet exercises latest-packet inclusion" do
+      Aprsme.PacketsFixtures.packet_fixture(%{
+        sender: "TEST-CS",
+        base_callsign: "TEST",
+        ssid: "CS",
+        received_at: DateTime.utc_now(),
+        lat: Decimal.new("33.5"),
+        lon: Decimal.new("-96.5"),
+        has_position: true
+      })
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          tracked_callsign: "TEST-CS"
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert is_map(result.assigns)
+    end
+
+    test "non-empty tracked callsign with non-zero batch_offset hits the fallthrough" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          tracked_callsign: "TRACK-N"
+        })
+
+      # batch_offset != 0 means maybe_include_latest_packet hits the catch-all
+      # at line 309 (returns recent_packets unchanged).
+      result = HistoricalLoader.load_historical_batch(socket, 1, 1)
+      assert is_map(result.assigns)
+    end
+  end
+
   describe "real Packets module path (no mock)" do
     setup do
       original = Application.get_env(:aprsme, :packets_module)
       Application.put_env(:aprsme, :packets_module, Aprsme.Packets)
+      # Set up DB sandbox so DB queries actually run against the test repo.
+      Sandbox.checkout(Aprsme.Repo)
+      Sandbox.mode(Aprsme.Repo, {:shared, self()})
       on_exit(fn -> Application.put_env(:aprsme, :packets_module, original) end)
       :ok
     end

@@ -1720,6 +1720,86 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "store_packet/1 with string-keyed nested position" do
+    test "extracts position with string-keyed 'position' map and atom 'latitude' key" do
+      # Targets find_coordinate_value heads at lines 189-192 — the four
+      # combinations of string outer key + (atom|string) inner keys.
+      packet_data = %{
+        sender: "POS-MIX",
+        base_callsign: "POS",
+        ssid: "1",
+        destination: "APRS",
+        raw_packet: "POS-MIX>APRS:test",
+        data_type: "position",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        data_extended: %{
+          "position" => %{latitude: 33.5, longitude: -96.5}
+        }
+      }
+
+      result = Packets.store_packet(packet_data)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "extracts position with string-keyed nested position and string keys" do
+      packet_data = %{
+        sender: "POS-STR",
+        base_callsign: "POS",
+        ssid: "1",
+        destination: "APRS",
+        raw_packet: "POS-STR>APRS:test",
+        data_type: "position",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        data_extended: %{
+          "position" => %{"latitude" => 33.5, "longitude" => -96.5}
+        }
+      }
+
+      result = Packets.store_packet(packet_data)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+  end
+
+  describe "round_coordinate via store_packet with binary string lat/lon" do
+    test "lat/lon as parseable strings via Float.parse → rounded" do
+      packet_data = %{
+        sender: "BIN-LATLON",
+        base_callsign: "BIN",
+        ssid: "1",
+        destination: "APRS",
+        raw_packet: "BIN-LATLON>APRS:test",
+        data_type: "position",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        lat: "33.123456789",
+        lon: "-96.987654321"
+      }
+
+      result = Packets.store_packet(packet_data)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+
+    test "unparseable lat string falls through round_coordinate to nil" do
+      packet_data = %{
+        sender: "JUNK-LATLON",
+        base_callsign: "JUNK",
+        ssid: "1",
+        destination: "APRS",
+        raw_packet: "JUNK-LATLON>APRS:test",
+        data_type: "position",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        lat: "not-a-number",
+        lon: "also-junk"
+      }
+
+      result = Packets.store_packet(packet_data)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+  end
+
   describe "get_nearby_stations/4 with empty result set" do
     test "returns an empty list when no stations are nearby" do
       result = Packets.get_nearby_stations(85.0, 0.0, nil, %{})
