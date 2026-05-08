@@ -103,5 +103,53 @@ defmodule MixUnused.AnalyzerTest do
       result = Analyzer.analyze(app: :no_such_app_for_real)
       assert result == []
     end
+
+    test "honors :compile_path option pointing to an empty directory" do
+      tmp = Path.join(System.tmp_dir!(), "mu_empty_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(tmp)
+
+      try do
+        result = Analyzer.analyze(compile_path: tmp)
+        assert result == []
+      after
+        File.rm_rf(tmp)
+      end
+    end
+
+    test "honors :compile_path option pointing to a non-existent directory" do
+      result = Analyzer.analyze(compile_path: "/nonexistent/path/for/test/#{System.unique_integer([:positive])}")
+      assert result == []
+    end
+
+    test "exclude with both module atoms and MFA tuples filters both kinds" do
+      [first, second | _] = Analyzer.analyze()
+
+      excluded =
+        Analyzer.analyze(exclude: [first.module, {second.module, second.name, second.arity}])
+
+      refute Enum.any?(excluded, &(&1.module == first.module))
+
+      refute Enum.any?(
+               excluded,
+               &(&1.module == second.module and &1.name == second.name and &1.arity == second.arity)
+             )
+    end
+  end
+
+  describe "format/1 with grouped multiple-modules and missing line metadata" do
+    test "formats a mix of present and missing line numbers" do
+      entries = [
+        %{module: A, name: :one, arity: 1, file: "lib/a.ex", line: 5},
+        %{module: A, name: :two, arity: 0, file: "lib/a.ex", line: nil},
+        %{module: B, name: :three, arity: 2, file: nil, line: nil}
+      ]
+
+      out = Analyzer.format(entries)
+      assert out =~ "A"
+      assert out =~ "B"
+      assert out =~ "lib/a.ex:5"
+      assert out =~ "(lib/a.ex)"
+      assert out =~ "(?)"
+    end
   end
 end
