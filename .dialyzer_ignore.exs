@@ -36,5 +36,14 @@
   # Mix.Task PLT limitations: Mix.Task behaviour types and Mix.shell/0 are not available
   # in the dialyzer PLT; also the aprs library's return type is inferred incorrectly from
   # the compiled beam without full type specs
-  {"lib/mix/tasks/aprs.parse_file.ex"}
+  {"lib/mix/tasks/aprs.parse_file.ex"},
+
+  # Mix.Task.Compiler PLT limitations: same root cause — Mix.* functions and the
+  # Mix.Task.Compiler.Diagnostic struct aren't in the dialyzer PLT.
+  {"lib/mix/tasks/compile/unused.ex"},
+
+  # Mix.Project PLT limitations: Mix.Project.compile_path/0 and
+  # Mix.Project.config/0 are not present in the dialyzer PLT, and Code.ensure_loaded
+  # is treated as having an unmatched return when used for side-effect.
+  {"lib/mix_unused/analyzer.ex"}
 ]
