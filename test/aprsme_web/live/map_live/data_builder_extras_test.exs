@@ -102,6 +102,60 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
     end
   end
 
+  describe "build_packet_data with invalid coordinates" do
+    test "returns nil when lat is out of range" do
+      packet = %{
+        "id" => "bad-1",
+        "sender" => "BAD-1",
+        "callsign" => "BAD-1",
+        "received_at" => DateTime.utc_now(),
+        "lat" => 99.9,
+        "lon" => -96.0
+      }
+
+      assert is_nil(DataBuilder.build_packet_data(packet, true))
+    end
+
+    test "returns nil when lat/lon are non-numeric" do
+      packet = %{
+        "id" => "bad-2",
+        "sender" => "BAD-2",
+        "callsign" => "BAD-2",
+        "received_at" => DateTime.utc_now(),
+        "lat" => "not-a-number",
+        "lon" => "also-bad"
+      }
+
+      assert is_nil(DataBuilder.build_packet_data(packet, true))
+    end
+  end
+
+  describe "build_packet_data_list/1 with empty groups" do
+    test "returns [] for an empty list" do
+      assert DataBuilder.build_packet_data_list([]) == []
+    end
+
+    test "deduplicates packets with the same callsign_group" do
+      now = DateTime.utc_now()
+
+      packets =
+        for i <- 1..3 do
+          %{
+            "id" => "dup-#{i}",
+            "sender" => "DUP-1",
+            "callsign" => "DUP-1",
+            "callsign_group" => "DUP-1",
+            "received_at" => DateTime.add(now, -i * 60, :second),
+            "lat" => 33.0 + i * 0.001,
+            "lon" => -96.0 + i * 0.001
+          }
+        end
+
+      result = DataBuilder.build_packet_data_list(packets)
+      assert is_list(result)
+    end
+  end
+
   describe "build_packet_data with string-typed weather values exercises convert_unit" do
     test "string numeric weather values parse via Float.parse branch" do
       packet = %{

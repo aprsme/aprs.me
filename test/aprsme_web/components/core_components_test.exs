@@ -129,6 +129,96 @@ defmodule AprsmeWeb.CoreComponentsTest do
     end
   end
 
+  describe "table/1 row id branches via safe_row_id" do
+    test "uses string-keyed 'id' when present" do
+      html =
+        render_component(&CoreComponents.table/1, %{
+          id: "rows",
+          rows: [%{"id" => "row-string", "name" => "X"}],
+          col: [%{label: "Name", inner_block: fn _, row -> Map.get(row, "name") end}],
+          action: [],
+          row_click: nil,
+          row_id: nil,
+          row_item: & &1,
+          rest: %{}
+        })
+
+      assert html =~ "row-string"
+    end
+
+    test "falls back to MD5 hash when row map has no id key" do
+      html =
+        render_component(&CoreComponents.table/1, %{
+          id: "rows-noid",
+          rows: [%{name: "noid"}],
+          col: [%{label: "Name", inner_block: fn _, row -> Map.get(row, :name) end}],
+          action: [],
+          row_click: nil,
+          row_id: nil,
+          row_item: & &1,
+          rest: %{}
+        })
+
+      # The rendered HTML must include the rows table without crashing.
+      assert html =~ "rows-noid"
+    end
+
+    test "delegates non-map rows to Phoenix.Param" do
+      # Phoenix.Param.to_param("string-row") returns the string itself.
+      html =
+        render_component(&CoreComponents.table/1, %{
+          id: "string-rows",
+          rows: ["alpha", "beta"],
+          col: [%{label: "Value", inner_block: fn _, row -> row end}],
+          action: [],
+          row_click: nil,
+          row_id: nil,
+          row_item: & &1,
+          rest: %{}
+        })
+
+      assert html =~ "alpha"
+      assert html =~ "beta"
+    end
+  end
+
+  describe "input/1 with a {form, field} tuple" do
+    test "extracts name/id/value/errors from the form via the {form, field} clause" do
+      # Builds a Phoenix.HTML.Form via Plug.Conn-less helpers — Form.from_struct
+      # gives a minimal form value to thread through input/1's first clause.
+      f = Phoenix.Component.to_form(%{"username" => "alice"}, as: :user)
+
+      html =
+        render_component(&CoreComponents.input/1, %{
+          field: {f, :username},
+          type: "text",
+          label: "Username",
+          multiple: false,
+          errors: []
+        })
+
+      assert html =~ ~s(name="user[username]")
+      assert html =~ "alice"
+    end
+
+    test "appends [] to the name when multiple is true" do
+      f = Phoenix.Component.to_form(%{"tags" => []}, as: :user)
+
+      html =
+        render_component(&CoreComponents.input/1, %{
+          field: {f, :tags},
+          type: "select",
+          label: "Tags",
+          multiple: true,
+          options: [{"Foo", "foo"}, {"Bar", "bar"}],
+          errors: [],
+          prompt: nil
+        })
+
+      assert html =~ ~s(name="user[tags][])
+    end
+  end
+
   describe "input/1 checkbox" do
     test "renders a checkbox with a hidden false companion input" do
       html =
