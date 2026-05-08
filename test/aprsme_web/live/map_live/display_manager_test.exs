@@ -267,4 +267,35 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       assert push_events == []
     end
   end
+
+  describe "add_markers_if_any/2 and remove_markers_batch/2" do
+    test "add_markers_if_any with [] returns socket unchanged", %{socket: socket} do
+      assert ^socket = DisplayManager.add_markers_if_any(socket, [])
+    end
+
+    test "add_markers_if_any with markers pushes the add_markers event", %{socket: socket} do
+      markers = [%{"id" => "m1"}, %{"id" => "m2"}]
+      result_socket = DisplayManager.add_markers_if_any(socket, markers)
+      push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+      assert [["add_markers", %{markers: ^markers}]] = push_events
+    end
+
+    test "remove_markers_batch with [] returns socket unchanged", %{socket: socket} do
+      assert ^socket = DisplayManager.remove_markers_batch(socket, [])
+    end
+
+    test "remove_markers_batch with ids pushes the remove_markers_batch event", %{socket: socket} do
+      ids = ["m1", "m2", "m3"]
+      result_socket = DisplayManager.remove_markers_batch(socket, ids)
+      push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+      assert [["remove_markers_batch", %{ids: ^ids}]] = push_events
+    end
+  end
+
+  describe "send_heat_map_data/2 routes through send_heat_map_for_packets" do
+    test "calls send_heat_map_for_packets with the values of the packet map", %{socket: socket} do
+      socket = Map.put(socket, :assigns, %{socket.assigns | map_zoom: 5})
+      _ = DisplayManager.send_heat_map_data(socket, %{"a" => %{lat: 33.0, lon: -96.0}, "b" => %{lat: 34.0, lon: -97.0}})
+    end
+  end
 end

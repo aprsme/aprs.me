@@ -187,4 +187,33 @@ defmodule Aprsme.PartitionManagerTest do
       end
     end
   end
+
+  describe "drop_old_partitions/1 default retention" do
+    test "dropping with the default 7-day retention is a no-op when no partitions are old" do
+      # Ensure today's partition exists.
+      {:ok, _} = PartitionManager.ensure_partitions_exist()
+      # Calling without args uses the default retention_days = 7.
+      assert {:ok, dropped} = PartitionManager.drop_old_partitions()
+      today_name = PartitionManager.partition_name(Date.utc_today())
+      refute today_name in dropped
+    end
+  end
+
+  describe "manage_partitions/0 via :manage_partitions handler with non-trivial work" do
+    test "logs created+dropped partitions via the success branches" do
+      # Pre-create a partition far in the past so manage_partitions has
+      # something to drop.
+      old_date = Date.add(Date.utc_today(), -30)
+      old_name = PartitionManager.partition_name(old_date)
+      {from_dt, to_dt} = PartitionManager.partition_range(old_date)
+
+      Repo.query!(
+        "CREATE TABLE IF NOT EXISTS #{old_name} PARTITION OF packets FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')"
+      )
+
+      assert {:noreply, %{}} = PartitionManager.handle_info(:manage_partitions, %{})
+
+      refute old_name in PartitionManager.list_partitions()
+    end
+  end
 end

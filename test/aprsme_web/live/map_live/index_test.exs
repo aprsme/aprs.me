@@ -420,6 +420,67 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       send(view.pid, {:historical_loading_timeout, -999})
       assert render(view) =~ "aprs-map"
     end
+
+    test "postgres_packet for tracked callsign exercises preferred_tracked_packet flow", %{conn: conn} do
+      # Mount with a tracked callsign so the tracked-callsign branch of
+      # handle_info(:postgres_packet) runs (preferred_tracked_packet/newer_packet?).
+      {:ok, view, _html} = live(conn, "/?call=TR-1", on_error: :warn)
+
+      now = DateTime.utc_now()
+
+      first = %{
+        id: "tr-1-old",
+        sender: "TR-1",
+        base_callsign: "TR",
+        ssid: "1",
+        lat: 35.0,
+        lon: -90.0,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        comment: "first",
+        received_at: DateTime.add(now, -120, :second),
+        path: ""
+      }
+
+      second = %{
+        id: "tr-1-new",
+        sender: "TR-1",
+        base_callsign: "TR",
+        ssid: "1",
+        lat: 35.1,
+        lon: -90.1,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        comment: "second",
+        received_at: now,
+        path: ""
+      }
+
+      send(view.pid, {:postgres_packet, first})
+      send(view.pid, {:postgres_packet, second})
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "postgres_packet without coordinates exercises preferred_tracked_packet no-position fallback", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?call=NPOS-9", on_error: :warn)
+
+      no_pos = %{
+        id: "npos-1",
+        sender: "NPOS-9",
+        base_callsign: "NPOS",
+        ssid: "9",
+        lat: nil,
+        lon: nil,
+        symbol_table_id: "/",
+        symbol_code: ">",
+        comment: "no position",
+        received_at: DateTime.utc_now(),
+        path: ""
+      }
+
+      send(view.pid, {:postgres_packet, no_pos})
+      assert render(view) =~ "aprs-map"
+    end
   end
 
   describe "MapLive.Index with URL params" do
