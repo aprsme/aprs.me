@@ -5,6 +5,19 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
 
   alias AprsmeWeb.Plugs.HealthCheck
 
+  setup do
+    # Ensure ShutdownHandler isn't lingering in shutting_down: true from prior tests.
+    if pid = Process.whereis(Aprsme.ShutdownHandler) do
+      :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
+    end
+
+    original = Application.get_env(:aprsme, :health_status, :healthy)
+    Application.put_env(:aprsme, :health_status, :healthy)
+
+    on_exit(fn -> Application.put_env(:aprsme, :health_status, original) end)
+    :ok
+  end
+
   describe "call/2 pass-through" do
     test "returns the conn unchanged for non-/health paths", %{conn: conn} do
       conn = %{conn | request_path: "/something-else"}
@@ -111,6 +124,36 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
       conn = %{conn | request_path: "/health"}
       result = HealthCheck.call(conn, probe_type: :liveness)
       assert result.halted
+    end
+  end
+
+  describe "readiness probe success path" do
+    test "returns 200 with OK when all checks pass", %{conn: conn} do
+      Application.put_env(:aprsme, :health_status, :healthy)
+
+      conn = %{conn | request_path: "/health"}
+      result = HealthCheck.call(conn, probe_type: :readiness)
+
+      assert result.status == 200
+      assert result.resp_body == "OK"
+      assert result.halted
+    end
+
+    test "returns 503 when ShutdownHandler reports shutting_down via the live process", %{conn: conn} do
+      Application.put_env(:aprsme, :health_status, :healthy)
+
+      pid = Process.whereis(Aprsme.ShutdownHandler)
+      assert pid, "ShutdownHandler must be running to exercise the live shutting_down? path"
+      :sys.replace_state(pid, fn state -> %{state | shutting_down: true} end)
+
+      try do
+        conn = %{conn | request_path: "/health"}
+        result = HealthCheck.call(conn, probe_type: :readiness)
+        assert result.status == 503
+        assert result.resp_body =~ "shutting down"
+      after
+        :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
+      end
     end
   end
 end

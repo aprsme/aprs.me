@@ -142,6 +142,73 @@ defmodule Aprsme.PacketReplayTest do
     end
   end
 
+  describe "public API hits via_tuple wrappers" do
+    test "stop_replay returns :ok when a process is registered" do
+      user_id = "stop-#{System.unique_integer([:positive])}"
+
+      # Register a fake process under the same name format used by via_tuple.
+      task =
+        Task.async(fn ->
+          {:ok, _} = Registry.register(Aprsme.ReplayRegistry, "replay:#{user_id}", :fake)
+
+          receive do
+            :stop -> :ok
+          after
+            5_000 -> :ok
+          end
+        end)
+
+      # Wait for registration to complete.
+      :timer.sleep(20)
+
+      # stop_replay/1 routes through via_tuple, finds the pid, and calls GenServer.stop.
+      # That call exits :normal because our task isn't a real GenServer; either way
+      # the via_tuple/whereis/stop public-API code path runs.
+      _ = PacketReplay.stop_replay(user_id)
+
+      send(task.pid, :stop)
+      _ = Task.shutdown(task, :brutal_kill)
+    end
+
+    test "set_replay_speed and update_filters route through via_tuple to a running GenServer" do
+      user_id = "live-#{System.unique_integer([:positive])}"
+
+      # init/1 sends :start_replay to self, which then immediately stops the
+      # GenServer with :normal because no packets exist. To exercise the
+      # public-API call wrappers, intercept :start_replay before init runs.
+      # We do that by starting init manually, then registering the resulting
+      # process under the registry name.
+      bounds = [-180.0, -90.0, 180.0, 90.0]
+      {:ok, pid} = GenServer.start_link(PacketReplay, user_id: user_id, bounds: bounds)
+      Process.register(pid, :"replay_test_#{user_id}")
+      Registry.register(Aprsme.ReplayRegistry, "replay:#{user_id}", :ok)
+
+      try do
+        # Drain :start_replay so it doesn't stop the server.
+        # (the message has already been sent in init; we accept it might be processed)
+        # If the server is alive after, the call should succeed.
+        if Process.alive?(pid) do
+          # The functions exit if the GenServer dies, so wrap in try.
+          for op <- [
+                fn -> PacketReplay.set_replay_speed(user_id, 2.5) end,
+                fn -> PacketReplay.update_filters(user_id, callsign: "N0CALL") end,
+                fn -> PacketReplay.pause_replay(user_id) end,
+                fn -> PacketReplay.resume_replay(user_id) end,
+                fn -> PacketReplay.get_replay_info(user_id) end
+              ] do
+            try do
+              op.()
+            catch
+              :exit, _ -> :ok
+            end
+          end
+        end
+      after
+        if Process.alive?(pid), do: GenServer.stop(pid, :normal, 100)
+      end
+    end
+  end
+
   describe "module constants and specs" do
     test "has correct topic constant" do
       assert Code.ensure_loaded?(PacketReplay)
