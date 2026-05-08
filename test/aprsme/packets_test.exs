@@ -1812,6 +1812,53 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "round_coordinate via store_packet with various input types" do
+    test "store_packet with Decimal lat/lon hits round_coordinate(%Decimal{})" do
+      packet = %{
+        sender: "DEC-COORD",
+        base_callsign: "DEC-COORD",
+        ssid: "0",
+        destination: "APRS",
+        raw_packet: "DEC-COORD>APRS",
+        data_type: "position",
+        lat: Decimal.new("33.123456789"),
+        lon: Decimal.new("-96.987654321")
+      }
+
+      assert {:ok, _} = Packets.store_packet(packet)
+    end
+
+    test "store_packet with integer lat/lon hits round_coordinate(integer)" do
+      packet = %{
+        sender: "INT-COORD",
+        base_callsign: "INT-COORD",
+        ssid: "0",
+        destination: "APRS",
+        raw_packet: "INT-COORD>APRS",
+        data_type: "position",
+        lat: 33,
+        lon: -96
+      }
+
+      assert {:ok, _} = Packets.store_packet(packet)
+    end
+
+    test "store_packet with valid binary lat/lon hits round_coordinate(binary) parse path" do
+      packet = %{
+        sender: "BIN-COORD",
+        base_callsign: "BIN-COORD",
+        ssid: "0",
+        destination: "APRS",
+        raw_packet: "BIN-COORD>APRS",
+        data_type: "position",
+        lat: "33.5",
+        lon: "-96.5"
+      }
+
+      assert {:ok, _} = Packets.store_packet(packet)
+    end
+  end
+
   describe "store_bad_packet/2 with various error shapes" do
     test "store_bad_packet/2 with binary packet_data and a struct error uses Exception.message" do
       result = Packets.store_bad_packet("rawpacket-binary", %ArgumentError{message: "boom"})

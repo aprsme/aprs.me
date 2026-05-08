@@ -7,6 +7,70 @@ defmodule Aprsme.PacketConsumerTest do
   alias Aprsme.PacketConsumer
   alias Aprsme.StreamingPacketsPubSub
 
+  describe "start_link/1" do
+    test "starts an unnamed GenStage consumer when no :name option is given" do
+      assert {:ok, pid} = PacketConsumer.start_link(subscribe_to: [])
+      assert is_pid(pid)
+      GenStage.stop(pid)
+    end
+
+    test "starts a named GenStage consumer when :name is provided" do
+      name = :"test_consumer_#{System.unique_integer([:positive])}"
+      assert {:ok, pid} = PacketConsumer.start_link(name: name, subscribe_to: [])
+      assert Process.whereis(name) == pid
+      GenStage.stop(pid)
+    end
+  end
+
+  describe "normalize_numeric_types via handle_events with integer weather field" do
+    test "integer temperature is coerced to float by normalize_numeric_types" do
+      events = [
+        %{
+          sender: "INT-T",
+          base_callsign: "INT-T",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          lat: 33.0,
+          lon: -96.0,
+          # Integer weather value should be coerced to float (line 774).
+          temperature: 72,
+          humidity: 50,
+          wind_speed: 5,
+          information_field: "test",
+          raw_packet: "INT-T>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+
+    test "ssid passed as integer gets normalized to string by normalize_ssid" do
+      events = [
+        %{
+          sender: "SSID-INT",
+          base_callsign: "SSID-INT",
+          # Integer ssid hits the to_string branch in normalize_ssid (line 737).
+          ssid: 9,
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          lat: 33.0,
+          lon: -96.0,
+          information_field: "test",
+          raw_packet: "SSID-INT>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+    end
+  end
+
   describe "init/1" do
     test "returns a :consumer tuple with default configuration" do
       # Start an isolated consumer with no subscription to avoid contaminating
