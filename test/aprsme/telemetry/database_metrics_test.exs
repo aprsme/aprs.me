@@ -85,6 +85,29 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
     end
   end
 
+  describe "to_number/1 and to_number/2 helpers (private — exercised through emit)" do
+    # to_number/1 has 4 heads (nil, %Decimal{}, number, fallback). to_number/2 has
+    # the same shape for the :integer overload. We exercise these via the public
+    # functions that build telemetry payloads from query results.
+
+    test "emits packets_table telemetry with Decimal values converted via to_number/1" do
+      attach_collector([:aprsme, :postgres, :packets_table])
+
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :prod)
+
+      try do
+        DatabaseMetrics.collect_postgres_metrics()
+      after
+        Application.put_env(:aprsme, :env, original)
+      end
+
+      # Values should always be plain numbers, not Decimals.
+      assert_receive {:telemetry, [:aprsme, :postgres, :packets_table], measurements, _}, 2_000
+      Enum.each(measurements, fn {_k, v} -> assert is_number(v) end)
+    end
+  end
+
   describe "collect_postgres_metrics/0 outside :test env" do
     test "emits database, connections, packets_table and query_stats telemetry events" do
       original = Application.get_env(:aprsme, :env)

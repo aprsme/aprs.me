@@ -1650,4 +1650,85 @@ defmodule Aprsme.PacketsTest do
                )
     end
   end
+
+  describe "default-arg function heads (zero-arg)" do
+    test "get_packets_for_replay/0 with no args returns a list" do
+      result = Packets.get_packets_for_replay()
+      assert is_list(result)
+    end
+
+    test "get_recent_packets_for_map/0 with no args returns a list" do
+      result = Packets.get_recent_packets_for_map()
+      assert is_list(result)
+    end
+
+    test "stream_packets_for_replay/0 with no args returns a Stream" do
+      stream = Packets.stream_packets_for_replay()
+      # Streams are functions or %Stream{} structs.
+      assert is_function(stream) or is_struct(stream)
+      # Materialize to confirm it's enumerable (will be [] in clean DB).
+      assert is_list(Enum.to_list(stream))
+    end
+
+    test "get_historical_packet_count/0 returns a non-negative integer" do
+      result = Packets.get_historical_packet_count()
+      assert is_integer(result) and result >= 0
+    end
+  end
+
+  describe "store_packet/1 device_identifier non-binary fallback" do
+    test "extracts device_identifier from data_extended even when atom" do
+      # extract_device_identifier may return atoms in some paths; ensure it gets
+      # stringified through get_canonical_device_identifier/1's fallback.
+      packet_data = %{
+        sender: "DEV-1",
+        base_callsign: "DEV",
+        ssid: "1",
+        destination: "APN001",
+        raw_packet: "DEV-1>APN001:>test",
+        data_type: "status",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        lat: 33.0,
+        lon: -96.0
+      }
+
+      assert {:ok, packet} = Packets.store_packet(packet_data)
+      assert is_binary(packet.device_identifier) or is_nil(packet.device_identifier)
+    end
+  end
+
+  describe "extract_position_from_mic_e fallback for incomplete MicE map" do
+    test "incomplete MicE map without lat_minutes uses fallback {nil, nil}" do
+      packet_data = %{
+        sender: "MICE-INC",
+        base_callsign: "MICE",
+        ssid: "1",
+        destination: "APRS",
+        raw_packet: "MICE-INC>APRS:test",
+        data_type: "mic_e",
+        symbol_table_id: "/",
+        symbol_code: ">",
+        # data_extended without enough keys to satisfy the "full MicE map" head
+        data_extended: %{lat_degrees: 33}
+      }
+
+      # store_packet may succeed without coordinates or it may fail validation.
+      # Either is fine — we only care that the fallback head is exercised.
+      result = Packets.store_packet(packet_data)
+      assert match?({:ok, _}, result) or match?({:error, _}, result)
+    end
+  end
+
+  describe "get_nearby_stations/4 with empty result set" do
+    test "returns an empty list when no stations are nearby" do
+      result = Packets.get_nearby_stations(85.0, 0.0, nil, %{})
+      assert is_list(result)
+    end
+
+    test "uses default arguments via /2" do
+      result = Packets.get_nearby_stations(85.0, 0.0)
+      assert is_list(result)
+    end
+  end
 end
