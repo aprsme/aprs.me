@@ -97,15 +97,32 @@ defmodule Aprsme.BroadcastTaskSupervisor do
     if Application.get_env(:aprsme, :env) == :test do
       0.0
     else
-      1
-      |> :scheduler.utilization()
-      |> Enum.map(fn {_, usage, _} -> usage end)
-      |> Enum.sum()
-      |> Kernel./(System.schedulers_online())
-      |> Float.round(2)
+      sample_seconds = Application.get_env(:aprsme, :scheduler_sample_seconds, 1)
+      compute_scheduler_usage(sample_seconds)
     end
   rescue
     _ -> 0.0
+  end
+
+  # When sample_seconds is 0, use sample-pair API to avoid blocking.
+  defp compute_scheduler_usage(0) do
+    sample = :scheduler.sample_all()
+
+    sample
+    |> :scheduler.utilization()
+    |> Enum.map(fn {_, usage, _} -> usage end)
+    |> Enum.sum()
+    |> Kernel./(System.schedulers_online())
+    |> Float.round(2)
+  end
+
+  defp compute_scheduler_usage(seconds) when is_integer(seconds) and seconds > 0 do
+    seconds
+    |> :scheduler.utilization()
+    |> Enum.map(fn {_, usage, _} -> usage end)
+    |> Enum.sum()
+    |> Kernel./(System.schedulers_online())
+    |> Float.round(2)
   end
 
   # Private helper to broadcast to multiple topics

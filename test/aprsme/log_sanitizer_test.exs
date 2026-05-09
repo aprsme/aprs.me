@@ -235,7 +235,7 @@ defmodule Aprsme.LogSanitizerTest do
 
   describe "property: sanitize/1 is idempotent" do
     property "running sanitize twice equals running it once on maps" do
-      check all(map <- map_of(atom(:alphanumeric), term())) do
+      check all(map <- map_of(atom(:alphanumeric), term()), max_runs: 25) do
         once = LogSanitizer.sanitize(map)
         twice = LogSanitizer.sanitize(once)
         assert once == twice

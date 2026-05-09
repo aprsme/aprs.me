@@ -222,7 +222,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Wait for historical loading
-      Process.sleep(200)
+      Process.sleep(50)
 
       # At zoom level 5, the limit should be 100 packets
       # This is defined in HistoricalLoader's @zoom_packet_limits
@@ -272,7 +272,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Wait for historical loading
-      Process.sleep(200)
+      Process.sleep(50)
 
       # Verify all packets would be included in the query
       recent_packets =

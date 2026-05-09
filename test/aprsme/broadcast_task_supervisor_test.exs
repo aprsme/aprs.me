@@ -148,17 +148,23 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
 
     test "scheduler_usage with non-test env exercises the live scheduler sampling" do
       # Mutating :aprsme :env into :prod for one call lets get_stats hit the
-      # live :scheduler.utilization/1 branch. We restore env immediately
-      # afterward so we don't disrupt downstream tests.
-      original = Application.get_env(:aprsme, :env)
+      # live :scheduler.utilization branch. Sample seconds=0 uses the
+      # instant sample-pair API rather than blocking for a full second.
+      original_env = Application.get_env(:aprsme, :env)
+      original_seconds = Application.get_env(:aprsme, :scheduler_sample_seconds)
       Application.put_env(:aprsme, :env, :prod)
+      Application.put_env(:aprsme, :scheduler_sample_seconds, 0)
 
       try do
         stats = BroadcastTaskSupervisor.get_stats()
         assert is_float(stats.scheduler_usage)
         assert stats.scheduler_usage >= 0.0
       after
-        Application.put_env(:aprsme, :env, original)
+        Application.put_env(:aprsme, :env, original_env)
+
+        if original_seconds,
+          do: Application.put_env(:aprsme, :scheduler_sample_seconds, original_seconds),
+          else: Application.delete_env(:aprsme, :scheduler_sample_seconds)
       end
     end
   end

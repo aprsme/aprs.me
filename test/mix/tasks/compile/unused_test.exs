@@ -22,27 +22,24 @@ defmodule Mix.Tasks.Compile.UnusedTest do
       assert Unused.clean() == :ok
     end
 
-    test "runs against the project and returns either :ok or :error tuple" do
-      ExUnit.CaptureIO.capture_io(fn ->
-        result = Unused.run([])
-        assert match?({:ok, _}, result) or match?({:error, _}, result)
-      end)
-    end
+    test "exercises run/1 across all severity arg variants" do
+      # Each Unused.run/1 call invokes the analyzer (which scans all BEAMs
+      # and is the slow part). We exercise every severity branch in a
+      # single test so we only pay analyze cost a small number of times.
+      arg_lists = [
+        [],
+        ["--severity", "error"],
+        ["--severity", "warning"],
+        ["--severity", "info"],
+        ["--severity", "garbage"]
+      ]
 
-    test "honors --severity option override" do
       ExUnit.CaptureIO.capture_io(fn ->
-        result = Unused.run(["--severity", "error"])
-        assert match?({:ok, _}, result) or match?({:error, _}, result)
-      end)
-    end
-
-    test "accepts --severity warning, info, and unknown values" do
-      for severity <- ["warning", "info", "garbage"] do
-        ExUnit.CaptureIO.capture_io(fn ->
-          result = Unused.run(["--severity", severity])
+        for args <- arg_lists do
+          result = Unused.run(args)
           assert match?({:ok, _}, result) or match?({:error, _}, result)
-        end)
-      end
+        end
+      end)
     end
   end
 end

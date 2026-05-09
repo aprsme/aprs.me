@@ -151,16 +151,17 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
 
     test "returns 200 OK even when registered ShutdownHandler-named pid is unresponsive", %{conn: conn} do
       Application.put_env(:aprsme, :health_status, :healthy)
+      Application.put_env(:aprsme, :health_check_call_timeout_ms, 50)
 
       original_pid = Process.whereis(Aprsme.ShutdownHandler)
 
       # Register a dummy task pid under the name. GenServer.call to it will
-      # exit; the catch clause in ask_if_alive returns false → readiness OK.
+      # time out (50ms); the catch clause in ask_if_alive returns false → readiness OK.
       if original_pid do
         :erlang.unregister(Aprsme.ShutdownHandler)
       end
 
-      task = Task.async(fn -> Process.sleep(2_000) end)
+      task = Task.async(fn -> Process.sleep(500) end)
       Process.register(task.pid, Aprsme.ShutdownHandler)
 
       try do
@@ -169,6 +170,8 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
         # The dummy pid is alive but won't respond to :shutting_down? → catch → false → OK
         assert result.status == 200
       after
+        Application.delete_env(:aprsme, :health_check_call_timeout_ms)
+
         if Process.whereis(Aprsme.ShutdownHandler) == task.pid do
           :erlang.unregister(Aprsme.ShutdownHandler)
         end

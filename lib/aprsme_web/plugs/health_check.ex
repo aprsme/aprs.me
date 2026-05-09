@@ -105,7 +105,8 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
   defp ask_if_alive(false, _pid), do: false
 
   defp ask_if_alive(true, pid) do
-    GenServer.call(pid, :shutting_down?, 5000)
+    timeout = Application.get_env(:aprsme, :health_check_call_timeout_ms, 5000)
+    GenServer.call(pid, :shutting_down?, timeout)
   catch
     _kind, _reason -> false
   end

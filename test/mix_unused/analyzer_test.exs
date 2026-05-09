@@ -3,6 +3,13 @@ defmodule MixUnused.AnalyzerTest do
 
   alias MixUnused.Analyzer
 
+  setup_all do
+    # Cache one analyze() result and reuse across tests. analyze() walks
+    # every BEAM file and is the slow part — running it once per module
+    # avoids paying that cost per test.
+    {:ok, baseline: Analyzer.analyze()}
+  end
+
   describe "format/1" do
     test "renders a friendly message when there are no entries" do
       assert Analyzer.format([]) =~ "No unused public functions"
@@ -47,9 +54,7 @@ defmodule MixUnused.AnalyzerTest do
   end
 
   describe "analyze/1 against the running project" do
-    test "returns a list of unused-entry maps" do
-      result = Analyzer.analyze()
-
+    test "returns a list of unused-entry maps", %{baseline: result} do
       assert is_list(result)
 
       # Every entry has the expected shape.
@@ -62,9 +67,7 @@ defmodule MixUnused.AnalyzerTest do
       end)
     end
 
-    test "result is sorted by module then name then arity" do
-      result = Analyzer.analyze()
-
+    test "result is sorted by module then name then arity", %{baseline: result} do
       sorted =
         Enum.sort_by(result, fn e -> {Atom.to_string(e.module), e.name, e.arity} end)
 
@@ -75,8 +78,8 @@ defmodule MixUnused.AnalyzerTest do
                Enum.map(sorted, & &1.module)
     end
 
-    test "exclude option removes whole modules from the output" do
-      [first | _] = Analyzer.analyze()
+    test "exclude option removes whole modules from the output", %{baseline: result} do
+      [first | _] = result
 
       assert first
 
@@ -84,8 +87,7 @@ defmodule MixUnused.AnalyzerTest do
       refute Enum.any?(excluded, &(&1.module == first.module))
     end
 
-    test "exclude option removes specific MFA triples" do
-      result = Analyzer.analyze()
+    test "exclude option removes specific MFA triples", %{baseline: result} do
       [first | _] = result
 
       assert first
@@ -136,8 +138,8 @@ defmodule MixUnused.AnalyzerTest do
       assert result == []
     end
 
-    test "exclude with both module atoms and MFA tuples filters both kinds" do
-      [first, second | _] = Analyzer.analyze()
+    test "exclude with both module atoms and MFA tuples filters both kinds", %{baseline: result} do
+      [first, second | _] = result
 
       excluded =
         Analyzer.analyze(exclude: [first.module, {second.module, second.name, second.arity}])

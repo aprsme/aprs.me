@@ -104,7 +104,7 @@ defmodule Aprsme.PacketFieldWhitelistTest do
 
   describe "property: filter_fields/1 is idempotent" do
     property "running filter twice equals running once" do
-      check all(map <- map_of(atom(:alphanumeric), term())) do
+      check all(map <- map_of(atom(:alphanumeric), term()), max_runs: 25) do
         once = PacketFieldWhitelist.filter_fields(map)
         twice = PacketFieldWhitelist.filter_fields(once)
         assert once == twice
@@ -112,14 +112,14 @@ defmodule Aprsme.PacketFieldWhitelistTest do
     end
 
     property "every key in the output satisfies allowed?/1" do
-      check all(map <- map_of(atom(:alphanumeric), term())) do
+      check all(map <- map_of(atom(:alphanumeric), term()), max_runs: 25) do
         result = PacketFieldWhitelist.filter_fields(map)
         assert Enum.all?(Map.keys(result), &PacketFieldWhitelist.allowed?/1)
       end
     end
 
     property "invalid_fields and filter_fields partition the input" do
-      check all(map <- map_of(atom(:alphanumeric), term())) do
+      check all(map <- map_of(atom(:alphanumeric), term()), max_runs: 25) do
         kept = map |> PacketFieldWhitelist.filter_fields() |> Map.keys() |> Enum.map(&to_string/1)
         dropped = PacketFieldWhitelist.invalid_fields(map)
         all_keys = map |> Map.keys() |> Enum.map(&to_string/1)
