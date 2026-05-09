@@ -183,6 +183,8 @@ defmodule MixUnused.Analyzer do
         {{^name, ^arity}, _kind, meta, _clauses} -> Keyword.get(meta, :line)
         _ -> nil
       end)
+    else
+      _ -> nil
     end
   rescue
     _ -> nil
