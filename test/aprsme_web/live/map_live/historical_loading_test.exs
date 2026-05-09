@@ -66,7 +66,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Wait for historical loading to process
-      Process.sleep(100)
+      Process.sleep(30)
 
       # The view should have pushed events to add the historical packets
       # We can verify by checking that the packets were queried from the database
@@ -116,7 +116,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Wait for historical loading
-      Process.sleep(100)
+      Process.sleep(30)
 
       # Verify the old packet would be included with 6-hour window
       recent_packets =
@@ -174,7 +174,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Wait for historical loading
-      Process.sleep(100)
+      Process.sleep(30)
 
       # Both packets should be loaded since they're in the bounds
       recent_packets =
@@ -321,7 +321,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => invalid_bounds})
 
       # Wait briefly
-      Process.sleep(100)
+      Process.sleep(30)
 
       # Since we can't check internal state, we verify the view is still functional
       # by sending valid bounds and checking it still works
@@ -369,7 +369,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
       # Allow time for progressive loading batches
-      Process.sleep(100)
+      Process.sleep(30)
 
       # The loading should have completed in multiple batches
       # This tests that the progressive loading mechanism works

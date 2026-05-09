@@ -32,10 +32,18 @@ defmodule MixUnused.Analyzer do
   """
   @spec analyze(keyword()) :: [unused_entry()]
   def analyze(opts \\ []) do
-    excluded = Keyword.get(opts, :exclude, [])
-    excluded_modules = MapSet.new(for m <- excluded, is_atom(m), do: m)
-    excluded_mfas = MapSet.new(for {m, f, a} <- excluded, do: {m, f, a})
+    state = Keyword.get_lazy(opts, :precomputed_state, fn -> compute_state(opts) end)
+    filter_state(state, opts)
+  end
 
+  @doc """
+  Computes the heavy parts of analysis (project modules, defs, calls) once.
+  Pass the result back into `analyze/1` via the `:precomputed_state` option to
+  amortize this cost across multiple `analyze` calls (e.g. in tests that
+  re-run analysis with different `:exclude` filters).
+  """
+  @spec compute_state(keyword()) :: map()
+  def compute_state(opts \\ []) do
     compile_path =
       Keyword.get_lazy(opts, :compile_path, fn -> Mix.Project.compile_path() end)
 
@@ -44,8 +52,17 @@ defmodule MixUnused.Analyzer do
     project_modules = collect_project_modules(compile_path, app)
     project_module_set = MapSet.new(project_modules)
 
-    defs = collect_definitions(project_modules)
-    calls = collect_calls(project_modules)
+    %{
+      defs: collect_definitions(project_modules),
+      calls: collect_calls(project_modules),
+      project_module_set: project_module_set
+    }
+  end
+
+  defp filter_state(%{defs: defs, calls: calls, project_module_set: project_module_set}, opts) do
+    excluded = Keyword.get(opts, :exclude, [])
+    excluded_modules = MapSet.new(for m <- excluded, is_atom(m), do: m)
+    excluded_mfas = MapSet.new(for {m, f, a} <- excluded, do: {m, f, a})
 
     defs
     |> Enum.reject(fn {{m, f, a}, _meta} ->

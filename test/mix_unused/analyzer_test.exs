@@ -4,10 +4,11 @@ defmodule MixUnused.AnalyzerTest do
   alias MixUnused.Analyzer
 
   setup_all do
-    # Cache one analyze() result and reuse across tests. analyze() walks
-    # every BEAM file and is the slow part — running it once per module
-    # avoids paying that cost per test.
-    {:ok, baseline: Analyzer.analyze()}
+    # Compute the heavy analyzer state once and share it across tests.
+    # Tests that need an exclude-filtered result pass `precomputed_state` to
+    # `analyze/1` to avoid re-scanning every BEAM file.
+    state = Analyzer.compute_state()
+    {:ok, baseline: Analyzer.analyze(precomputed_state: state), state: state}
   end
 
   describe "format/1" do
@@ -78,22 +79,26 @@ defmodule MixUnused.AnalyzerTest do
                Enum.map(sorted, & &1.module)
     end
 
-    test "exclude option removes whole modules from the output", %{baseline: result} do
+    test "exclude option removes whole modules from the output",
+         %{baseline: result, state: state} do
       [first | _] = result
 
       assert first
 
-      excluded = Analyzer.analyze(exclude: [first.module])
+      excluded = Analyzer.analyze(exclude: [first.module], precomputed_state: state)
       refute Enum.any?(excluded, &(&1.module == first.module))
     end
 
-    test "exclude option removes specific MFA triples", %{baseline: result} do
+    test "exclude option removes specific MFA triples", %{baseline: result, state: state} do
       [first | _] = result
 
       assert first
 
       excluded =
-        Analyzer.analyze(exclude: [{first.module, first.name, first.arity}])
+        Analyzer.analyze(
+          exclude: [{first.module, first.name, first.arity}],
+          precomputed_state: state
+        )
 
       refute Enum.any?(
                excluded,
@@ -138,11 +143,15 @@ defmodule MixUnused.AnalyzerTest do
       assert result == []
     end
 
-    test "exclude with both module atoms and MFA tuples filters both kinds", %{baseline: result} do
+    test "exclude with both module atoms and MFA tuples filters both kinds",
+         %{baseline: result, state: state} do
       [first, second | _] = result
 
       excluded =
-        Analyzer.analyze(exclude: [first.module, {second.module, second.name, second.arity}])
+        Analyzer.analyze(
+          exclude: [first.module, {second.module, second.name, second.arity}],
+          precomputed_state: state
+        )
 
       refute Enum.any?(excluded, &(&1.module == first.module))
 

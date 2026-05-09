@@ -69,8 +69,13 @@ defmodule Mix.Tasks.Compile.Unused do
     # Make sure the project is compiled before analyzing.
     _ = Mix.Task.run("compile", [])
 
+    # Tests may stash a precomputed Analyzer state in the process dict to
+    # avoid scanning all BEAM files on every Unused.run/1 call.
+    extra_analyze_opts = Process.get(:mix_unused_extra_analyze_opts, [])
+
     config
     |> filter_options()
+    |> Keyword.merge(extra_analyze_opts)
     |> Analyzer.analyze()
     |> filter_test_files(Keyword.get(config, :ignore_test_files, true))
     |> emit(severity)

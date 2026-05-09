@@ -2,6 +2,19 @@ defmodule Mix.Tasks.Compile.UnusedTest do
   use ExUnit.Case, async: false
 
   alias Mix.Tasks.Compile.Unused
+  alias MixUnused.Analyzer
+
+  setup_all do
+    # Compute the heavy Analyzer state once and stash it so each Unused.run/1
+    # call below skips re-scanning every BEAM file.
+    {:ok, state: Analyzer.compute_state()}
+  end
+
+  setup %{state: state} do
+    # Each test runs in its own process — no need to clean up the dict.
+    Process.put(:mix_unused_extra_analyze_opts, precomputed_state: state)
+    :ok
+  end
 
   describe "manifests/0" do
     test "returns an empty list (no manifest tracking)" do
