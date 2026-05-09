@@ -10,7 +10,7 @@ ExUnit.start(
   max_cases: max_cases,
   timeout: 30_000,
   capture_log: true,
-  exclude: [:slow, :integration]
+  exclude: [:integration]
 )
 
 Ecto.Adapters.SQL.Sandbox.mode(Aprsme.Repo, :manual)

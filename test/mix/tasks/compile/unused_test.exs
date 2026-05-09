@@ -22,7 +22,6 @@ defmodule Mix.Tasks.Compile.UnusedTest do
       assert Unused.clean() == :ok
     end
 
-    @tag :slow
     test "runs against the project and returns either :ok or :error tuple" do
       ExUnit.CaptureIO.capture_io(fn ->
         result = Unused.run([])
@@ -37,7 +36,6 @@ defmodule Mix.Tasks.Compile.UnusedTest do
       end)
     end
 
-    @tag :slow
     test "accepts --severity warning, info, and unknown values" do
       for severity <- ["warning", "info", "garbage"] do
         ExUnit.CaptureIO.capture_io(fn ->

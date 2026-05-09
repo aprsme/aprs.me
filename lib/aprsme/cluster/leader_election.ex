@@ -8,9 +8,16 @@ defmodule Aprsme.Cluster.LeaderElection do
   require Logger
 
   @election_key {:aprs_is_leader, __MODULE__}
-  @check_interval 5_000
+  @default_check_interval 5_000
   # Maximum time to wait for cluster formation before proceeding with election (30 seconds)
-  @max_cluster_wait 30_000
+  @default_max_cluster_wait 30_000
+  @default_cluster_check_interval 2_000
+
+  defp check_interval, do: Application.get_env(:aprsme, :election_check_interval_ms, @default_check_interval)
+  defp max_cluster_wait, do: Application.get_env(:aprsme, :election_max_cluster_wait_ms, @default_max_cluster_wait)
+
+  defp cluster_check_interval,
+    do: Application.get_env(:aprsme, :election_cluster_check_interval_ms, @default_cluster_check_interval)
 
   defstruct is_leader: false,
             leader_node: nil,
@@ -63,7 +70,7 @@ defmodule Aprsme.Cluster.LeaderElection do
     schedule_initial_election(cluster_enabled)
 
     # Schedule periodic checks
-    Process.send_after(self(), :check_leadership, @check_interval)
+    Process.send_after(self(), :check_leadership, check_interval())
 
     # Initialize cached leadership state
     :persistent_term.put({__MODULE__, :is_leader}, false)
@@ -74,8 +81,8 @@ defmodule Aprsme.Cluster.LeaderElection do
   # Clustered mode: wait for formation, then elect; schedule a backstop timeout.
   defp schedule_initial_election(true) do
     Logger.info("Clustering enabled - waiting for cluster formation before leader election")
-    Process.send_after(self(), :check_cluster_and_elect, 2_000)
-    Process.send_after(self(), :force_election_timeout, @max_cluster_wait)
+    Process.send_after(self(), :check_cluster_and_elect, cluster_check_interval())
+    Process.send_after(self(), :force_election_timeout, max_cluster_wait())
   end
 
   # Non-clustered mode: elect immediately.
@@ -118,12 +125,12 @@ defmodule Aprsme.Cluster.LeaderElection do
 
       if connected_nodes == [] do
         Logger.warning(
-          "Cluster formation timeout reached after #{@max_cluster_wait}ms with no connected nodes. " <>
+          "Cluster formation timeout reached after #{max_cluster_wait()}ms with no connected nodes. " <>
             "Proceeding with leader election in single-node mode to ensure APRS-IS connection."
         )
       else
         Logger.info(
-          "Forcing leader election after #{@max_cluster_wait}ms wait with #{length(connected_nodes)} connected nodes"
+          "Forcing leader election after #{max_cluster_wait()}ms wait with #{length(connected_nodes)} connected nodes"
         )
       end
 
@@ -165,7 +172,7 @@ defmodule Aprsme.Cluster.LeaderElection do
       end
 
     # Schedule next check
-    _ = Process.send_after(self(), :check_leadership, @check_interval)
+    _ = Process.send_after(self(), :check_leadership, check_interval())
 
     {:noreply, state}
   end

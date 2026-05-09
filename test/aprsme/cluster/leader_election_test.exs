@@ -161,15 +161,17 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       assert :global.whereis_name(@election_key) == :undefined
     end
 
-    @tag :slow
     test "periodic leadership check continues running" do
+      Application.put_env(:aprsme, :election_check_interval_ms, 50)
+      on_exit(fn -> Application.delete_env(:aprsme, :election_check_interval_ms) end)
+
       {:ok, _pid} = LeaderElection.start_link([])
 
       # Initial state - might not be leader yet
       _initial_leader = LeaderElection.leader?()
 
-      # Wait for periodic check
-      Process.sleep(6000)
+      # Wait for periodic check (50ms interval, plus buffer)
+      Process.sleep(150)
 
       # Should still be able to query leadership
       current_leader = LeaderElection.leader?()
@@ -208,12 +210,11 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
   end
 
   describe "stale registration cleanup" do
-    @tag :slow
     test "cleans up registration when process dies" do
       # Register a dead process
       dead_pid = spawn(fn -> :ok end)
       # Ensure it's dead
-      Process.sleep(50)
+      Process.sleep(10)
 
       # Force register it globally (simulating stale registration)
       :global.re_register_name(@election_key, dead_pid)
@@ -222,8 +223,8 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       Application.put_env(:aprsme, :cluster_enabled, false)
       {:ok, _pid} = LeaderElection.start_link([])
 
-      # Wait longer for cleanup and election to occur
-      Process.sleep(500)
+      # Wait for cleanup and election to occur
+      Process.sleep(150)
 
       # Should have taken over leadership
       assert LeaderElection.leader?() == true
@@ -236,16 +237,20 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       :ok
     end
 
-    @tag :slow
     test "waits for cluster formation when enabled" do
+      Application.put_env(:aprsme, :election_max_cluster_wait_ms, 100)
+      Application.put_env(:aprsme, :election_cluster_check_interval_ms, 50)
+
+      on_exit(fn ->
+        Application.delete_env(:aprsme, :election_max_cluster_wait_ms)
+        Application.delete_env(:aprsme, :election_cluster_check_interval_ms)
+      end)
+
       {:ok, _pid} = LeaderElection.start_link([])
 
-      # Immediately after start, might not be leader yet
-      Process.sleep(100)
-
       # In cluster mode with no other nodes, it will eventually become leader
-      # but might take longer than non-clustered mode
-      Process.sleep(3000)
+      # after the (now shortened) max_cluster_wait timeout fires
+      Process.sleep(250)
 
       # Should eventually attempt election
       assert is_boolean(LeaderElection.leader?())
