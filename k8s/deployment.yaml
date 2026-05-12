@@ -4,7 +4,7 @@ metadata:
   name: aprs
   namespace: aprs
 spec:
-  replicas: 1
+  replicas: 2
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -130,7 +130,7 @@ spec:
             - name: MIX_ENV
               value: "prod"
             - name: POOL_SIZE
-              value: "5"
+              value: "25"
             - name: PACKET_RETENTION_DAYS
               value: "1"
             - name: APRS_CALLSIGN
@@ -161,11 +161,11 @@ spec:
                 name: aprs-db
           resources:
             requests:
-              memory: "256Mi"
-              cpu: "100m"
-            limits:
               memory: "512Mi"
               cpu: "500m"
+            limits:
+              memory: "1Gi"
+              cpu: "2000m"
           startupProbe:
             httpGet:
               path: /health

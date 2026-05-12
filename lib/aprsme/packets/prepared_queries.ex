@@ -13,13 +13,20 @@ defmodule Aprsme.Packets.PreparedQueries do
   Get the latest packet for a callsign using a prepared statement.
   This is one of the most frequently called queries.
   Searches by sender, object_name, or item_name.
+
+  Bounded by the configured `:packet_retention_days` so PostgreSQL can prune
+  unrelated daily partitions. Data older than retention is already cleaned up
+  by `Aprsme.Workers.PacketCleanupWorker`, so this bound does not exclude any
+  packets that would otherwise exist.
   """
   @spec get_latest_packet_for_callsign(String.t()) :: Packet.t() | nil
   def get_latest_packet_for_callsign(callsign) when is_binary(callsign) do
     normalized = String.upcase(String.trim(callsign))
+    cutoff = retention_cutoff()
 
     Repo.one(
       from(p in Packet,
+        where: p.received_at >= ^cutoff,
         where:
           fragment("upper(?)", p.sender) == ^normalized or
             fragment("upper(?)", p.object_name) == ^normalized or
@@ -32,6 +39,11 @@ defmodule Aprsme.Packets.PreparedQueries do
         select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
       )
     )
+  end
+
+  defp retention_cutoff do
+    retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+    DateTime.add(DateTime.utc_now(), -retention_days * 86_400, :second)
   end
 
   @doc """
@@ -146,11 +158,20 @@ defmodule Aprsme.Packets.PreparedQueries do
   @doc """
   Get nearby stations using KNN (K-nearest neighbors) search.
   Uses the <-> operator for efficient spatial queries.
+
+  Options:
+    * `:limit` - max number of stations to return (default 10)
+    * `:hours_back` - only consider packets received in the last N hours (default 1)
+    * `:max_radius_km` - only consider stations within N kilometers of the point
+      (default 500 km / ~310 mi). This bound lets PostgreSQL pre-filter via
+      the GiST geography index before the DISTINCT ON sort, which is otherwise
+      the hot spot in this query.
   """
   @spec get_nearby_stations_knn(float(), float(), String.t() | nil, map()) :: [map()]
   def get_nearby_stations_knn(lat, lon, exclude_callsign \\ nil, opts \\ %{}) do
     limit = Map.get(opts, :limit, 10)
     hours_back = Map.get(opts, :hours_back, 1)
+    max_radius_meters = Map.get(opts, :max_radius_km, 500) * 1000
     cutoff_time = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
 
     # Build point for KNN search
@@ -161,6 +182,7 @@ defmodule Aprsme.Packets.PreparedQueries do
         where: p.has_position == true,
         where: p.received_at >= ^cutoff_time,
         where: not is_nil(p.location),
+        where: fragment("ST_DWithin(?::geography, ?::geography, ?)", p.location, ^point, ^max_radius_meters),
         distinct: p.base_callsign,
         order_by: [
           asc: p.base_callsign,

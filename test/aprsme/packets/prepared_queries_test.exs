@@ -158,6 +158,112 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       assert packet.sender == "STATUS-ONLY"
       assert packet.has_position == false
     end
+
+    test "ignores packets older than the retention window" do
+      # Insert a packet whose received_at is way beyond any reasonable retention
+      # window — older than the configured retention_days plus a margin. The
+      # query should not return it, so partition pruning can skip those
+      # partitions on the live table.
+      retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+      ancient = DateTime.add(DateTime.utc_now(), -(retention_days + 30) * 86_400, :second)
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "ANCIENT-1",
+          base_callsign: "ANCIENT",
+          ssid: "1",
+          received_at: DateTime.truncate(ancient, :second)
+        })
+
+      assert is_nil(PreparedQueries.get_latest_packet_for_callsign("ANCIENT-1"))
+    end
+  end
+
+  describe "get_nearby_stations_knn/4" do
+    test "returns stations sorted by distance from the point" do
+      # Close to center
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "NEAR-1",
+          base_callsign: "NEAR",
+          ssid: "1",
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100")
+        })
+
+      # Further
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "FAR-1",
+          base_callsign: "FAR",
+          ssid: "1",
+          lat: Decimal.new("33.5000"),
+          lon: Decimal.new("-96.5000")
+        })
+
+      result = PreparedQueries.get_nearby_stations_knn(33.0, -96.0, nil, %{limit: 5})
+
+      callsigns = Enum.map(result, & &1.callsign)
+      assert "NEAR-1" in callsigns
+      assert "FAR-1" in callsigns
+      # NEAR-1 must come before FAR-1 (sorted by distance)
+      assert Enum.find_index(result, &(&1.callsign == "NEAR-1")) <
+               Enum.find_index(result, &(&1.callsign == "FAR-1"))
+    end
+
+    test "excludes the specified callsign" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "ME-1",
+          base_callsign: "ME",
+          ssid: "1",
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100")
+        })
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OTHER-1",
+          base_callsign: "OTHER",
+          ssid: "1",
+          lat: Decimal.new("33.0200"),
+          lon: Decimal.new("-96.0200")
+        })
+
+      result = PreparedQueries.get_nearby_stations_knn(33.0, -96.0, "ME-1", %{limit: 5})
+
+      callsigns = Enum.map(result, & &1.callsign)
+      refute "ME-1" in callsigns
+      assert "OTHER-1" in callsigns
+    end
+
+    test "honors :max_radius_km option" do
+      # Within 10km of (33.0, -96.0): ~1km offset
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "INSIDE-1",
+          base_callsign: "INSIDE",
+          ssid: "1",
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100")
+        })
+
+      # Outside 10km: ~50km away
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OUTSIDE-1",
+          base_callsign: "OUTSIDE",
+          ssid: "1",
+          lat: Decimal.new("33.5000"),
+          lon: Decimal.new("-96.5000")
+        })
+
+      result = PreparedQueries.get_nearby_stations_knn(33.0, -96.0, nil, %{limit: 10, max_radius_km: 10})
+
+      callsigns = Enum.map(result, & &1.callsign)
+      assert "INSIDE-1" in callsigns
+      refute "OUTSIDE-1" in callsigns
+    end
   end
 
   describe "get_latest_positions_for_callsigns/1" do

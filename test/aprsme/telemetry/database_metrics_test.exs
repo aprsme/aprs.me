@@ -109,25 +109,18 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
   end
 
   describe "collect_postgres_metrics/0 outside :test env" do
-    test "emits database, connections, packets_table and query_stats telemetry events" do
+    test "emits connections and packets_table telemetry events" do
       original = Application.get_env(:aprsme, :env)
       Application.put_env(:aprsme, :env, :prod)
 
-      # Attach collectors for every event emitted by the helpers.
-      attach_collector([:aprsme, :postgres, :database])
       attach_collector([:aprsme, :postgres, :connections])
       attach_collector([:aprsme, :postgres, :packets_table])
-      # Query stats requires pg_stat_statements which may not be loaded —
-      # don't assert on that one, just call the function.
 
       try do
         DatabaseMetrics.collect_postgres_metrics()
       after
         Application.put_env(:aprsme, :env, original)
       end
-
-      assert_receive {:telemetry, [:aprsme, :postgres, :database], %{size_bytes: size}, _}, 2_000
-      assert is_number(size) and size > 0
 
       assert_receive {:telemetry, [:aprsme, :postgres, :connections], conn_metrics, _}, 2_000
       assert Map.has_key?(conn_metrics, :total)

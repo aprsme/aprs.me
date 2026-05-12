@@ -107,24 +107,12 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
   end
 
   defp collect_database_metrics do
-    collect_database_size()
     collect_connection_stats()
     collect_packets_table_stats()
-    collect_query_performance_stats()
     collect_replication_lag()
   rescue
     e ->
       Logger.debug("Error collecting PostgreSQL metrics: #{inspect(e)}")
-  end
-
-  defp collect_database_size do
-    case Aprsme.Repo.query("SELECT pg_database_size(current_database()) as size") do
-      {:ok, %{rows: [[size]]}} ->
-        :telemetry.execute([:aprsme, :postgres, :database], %{size_bytes: to_number(size)}, %{})
-
-      _ ->
-        :ok
-    end
   end
 
   defp collect_connection_stats do
@@ -163,42 +151,12 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
              n_dead_tup as dead_tuples,
              n_tup_ins as inserts,
              n_tup_upd as updates,
-             n_tup_del as deletes,
-             pg_table_size(c.oid) as table_size,
-             pg_indexes_size(c.oid) as indexes_size
-           FROM pg_stat_user_tables s
-           JOIN pg_class c ON c.relname = s.relname
-           WHERE s.relname = 'packets'
+             n_tup_del as deletes
+           FROM pg_stat_user_tables
+           WHERE relname = 'packets'
          """) do
-      {:ok, %{rows: [[live, dead, ins, upd, del, table_size, idx_size]]}} ->
-        emit_packets_table_telemetry(live, dead, ins, upd, del, table_size, idx_size)
-
-      _ ->
-        :ok
-    end
-  end
-
-  defp collect_query_performance_stats do
-    case Aprsme.Repo.query("""
-           SELECT
-             sum(calls) as total_calls,
-             sum(total_exec_time) as total_time,
-             avg(mean_exec_time) as avg_time,
-             max(max_exec_time) as max_time
-           FROM pg_stat_statements
-           WHERE query NOT LIKE '%pg_stat%'
-         """) do
-      {:ok, %{rows: [[calls, total_time, avg_time, max_time]]}} ->
-        :telemetry.execute(
-          [:aprsme, :postgres, :query_stats],
-          %{
-            total_calls: to_number(calls, :integer),
-            total_time_ms: to_number(total_time),
-            avg_time_ms: to_number(avg_time),
-            max_time_ms: to_number(max_time)
-          },
-          %{}
-        )
+      {:ok, %{rows: [[live, dead, ins, upd, del]]}} ->
+        emit_packets_table_telemetry(live, dead, ins, upd, del)
 
       _ ->
         :ok
@@ -225,7 +183,7 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
     :ok
   end
 
-  defp emit_packets_table_telemetry(live, dead, ins, upd, del, table_size, idx_size) do
+  defp emit_packets_table_telemetry(live, dead, ins, upd, del) do
     :telemetry.execute(
       [:aprsme, :postgres, :packets_table],
       %{
@@ -233,9 +191,7 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
         dead_tuples: to_number(dead),
         total_inserts: to_number(ins),
         total_updates: to_number(upd),
-        total_deletes: to_number(del),
-        table_size_bytes: to_number(table_size),
-        indexes_size_bytes: to_number(idx_size)
+        total_deletes: to_number(del)
       },
       %{}
     )
@@ -246,9 +202,4 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
   defp to_number(%Decimal{} = d), do: Decimal.to_float(d)
   defp to_number(n) when is_number(n), do: n
   defp to_number(_), do: 0
-
-  defp to_number(nil, :integer), do: 0
-  defp to_number(%Decimal{} = d, :integer), do: d |> Decimal.to_float() |> trunc()
-  defp to_number(n, :integer) when is_number(n), do: trunc(n)
-  defp to_number(_, :integer), do: 0
 end
