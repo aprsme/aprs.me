@@ -5,8 +5,6 @@ defmodule Aprsme.SpatialPubSub do
   """
   use GenServer
 
-  require Logger
-
   # Grid size in degrees for spatial indexing
   @grid_size 1.0
   # Maximum number of concurrent clients

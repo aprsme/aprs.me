@@ -98,12 +98,8 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
     end
   end
 
-  def safe_parse_coordinate(value, default, min, max) when is_number(value) do
-    if finite_number?(value) do
-      clamp_coordinate(value, min, max)
-    else
-      default
-    end
+  def safe_parse_coordinate(value, _default, min, max) when is_number(value) do
+    clamp_coordinate(value, min, max)
   end
 
   def safe_parse_coordinate(_, default, _, _), do: default

@@ -10,8 +10,6 @@ defmodule Aprsme.RegexCache do
 
   use GenServer
 
-  require Logger
-
   @table_name :regex_cache
   @max_cache_size 1000
   # When the cache is full, drop this fraction of least-recently-used entries.

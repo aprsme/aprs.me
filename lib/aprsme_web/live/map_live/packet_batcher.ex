@@ -6,8 +6,6 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
 
   use GenServer
 
-  require Logger
-
   @batch_size 10
   # milliseconds
   @batch_timeout 100

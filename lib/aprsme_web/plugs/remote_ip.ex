@@ -11,8 +11,6 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
 
   import Plug.Conn
 
-  require Logger
-
   @impl true
   def init(opts), do: opts
 

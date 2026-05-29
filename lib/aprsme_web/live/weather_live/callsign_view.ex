@@ -231,7 +231,6 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     case value do
       "N/A" -> false
       "" -> false
-      nil -> false
       _ -> true
     end
   end

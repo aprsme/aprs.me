@@ -187,7 +187,7 @@
         </div>
         
 <!-- Map showing station location -->
-        <%= if @packet && @packet.lat && @packet.lon do %>
+        <%= if @packet.lat && @packet.lon do %>
           <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10 h-full">
             <% {symbol_table, symbol_code} = AprsmeWeb.AprsSymbol.extract_from_packet(@packet) %>
             <% symbol_html = AprsmeWeb.AprsSymbol.render_marker_html(symbol_table, symbol_code, @callsign, 32) %>

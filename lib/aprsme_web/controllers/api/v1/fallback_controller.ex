@@ -73,7 +73,6 @@ defmodule AprsmeWeb.Api.V1.FallbackController do
     |> render(:"500")
   end
 
-  defp format_error_message(:not_found), do: gettext("Resource not found")
   defp format_error_message(:unauthorized), do: gettext("Unauthorized access")
   defp format_error_message(:forbidden), do: gettext("Access forbidden")
   defp format_error_message(:bad_request), do: gettext("Bad request")

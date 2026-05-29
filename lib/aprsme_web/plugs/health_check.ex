@@ -8,8 +8,6 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
 
   alias Ecto.Adapters.SQL
 
-  require Logger
-
   def init(opts), do: opts
 
   def call(%{request_path: "/health"} = conn, opts) do

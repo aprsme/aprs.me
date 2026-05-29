@@ -8,8 +8,6 @@ defmodule Aprsme.StreamingPacketsPubSub do
 
   use GenServer
 
-  require Logger
-
   @table_name :streaming_packets_subscribers
 
   # Client API
