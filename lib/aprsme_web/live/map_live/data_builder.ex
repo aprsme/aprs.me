@@ -33,29 +33,20 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   def build_packet_data_list_from_map(packets_map, is_most_recent, socket) do
     locale = get_locale(socket)
 
-    # Preload weather callsigns in one batch query instead of N+1 individual queries
     callsigns =
       packets_map
       |> Map.values()
       |> Enum.map(&display_name/1)
       |> Enum.uniq()
 
-    weather_set = Aprsme.Packets.weather_callsigns(callsigns)
-    Process.put(:weather_callsigns_cache, weather_set)
+    Aprsme.WeatherCache.cache_weather_callsigns(callsigns)
 
-    # try/after so the cache is cleared even if packet building raises —
-    # otherwise a leftover :weather_callsigns_cache entry would poison
-    # subsequent calls on the same LiveView process.
-    try do
-      packets_map
-      |> Enum.map(fn {_callsign, packet} ->
-        build_packet_data(packet, is_most_recent, locale)
-      end)
-      |> Enum.filter(& &1)
-      |> deduplicate_by_callsign_group()
-    after
-      Process.delete(:weather_callsigns_cache)
-    end
+    packets_map
+    |> Enum.map(fn {_callsign, packet} ->
+      build_packet_data(packet, is_most_recent, locale)
+    end)
+    |> Enum.filter(& &1)
+    |> deduplicate_by_callsign_group()
   end
 
   @doc """
@@ -175,7 +166,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   """
   @spec build_packet_data_list(list()) :: list()
   def build_packet_data_list(historical_packets) do
-    # Include weather data in initial grouping to avoid separate query
     # Group by display name so objects/items are grouped by their name, not sender
     grouped_packets =
       Enum.group_by(historical_packets, fn packet ->
@@ -190,10 +180,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     # each group, so the JS can iterate directly for trail drawing without re-sorting.
     grouped_packets
     |> Enum.flat_map(fn {callsign, packets} ->
-      # Sort by received_at to find most recent
-      sorted_packets = Enum.sort_by(packets, &get_packet_received_at(&1), {:desc, DateTime})
-
-      case sorted_packets do
+      case packets do
         [] ->
           []
 
@@ -548,12 +535,14 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
   @spec has_weather_packets?(String.t()) :: boolean()
   defp has_weather_packets?(callsign) when is_binary(callsign) do
-    case Process.get(:weather_callsigns_cache) do
-      nil -> Aprsme.Packets.has_weather_packets?(callsign)
-      weather_set -> MapSet.member?(weather_set, String.upcase(String.trim(callsign)))
+    case Aprsme.WeatherCache.weather_callsign?(callsign) do
+      :unknown ->
+        Aprsme.WeatherCache.cache_weather_callsigns([callsign])
+        Aprsme.WeatherCache.weather_callsign?(callsign) == true
+
+      result when is_boolean(result) ->
+        result
     end
-  rescue
-    _ -> false
   end
 
   @spec convert_tuples_to_strings(any()) :: any()

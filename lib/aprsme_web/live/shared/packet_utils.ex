@@ -94,13 +94,21 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
 
   @doc """
   Check if packet contains weather data.
+  Uses the pre-computed has_weather boolean when available (DB structs),
+  falls back to field-by-field scan for live PubSub payloads.
   """
   @spec has_weather_data?(map()) :: boolean()
   def has_weather_data?(packet) do
-    Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
-      value = get_packet_field(packet, field, nil)
-      not is_nil(value)
-    end)
+    case Map.get(packet, :has_weather) || Map.get(packet, "has_weather") do
+      nil ->
+        Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
+          value = get_packet_field(packet, field, nil)
+          not is_nil(value)
+        end)
+
+      bool when is_boolean(bool) ->
+        bool
+    end
   end
 
   @doc """
@@ -126,17 +134,26 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
 
   @doc """
   Get packet field value with fallback and default.
-  Checks both atom and string keys, and data_extended field.
   """
   @spec get_packet_field(map(), atom() | String.t(), any()) :: any()
   def get_packet_field(packet, field, default \\ nil) do
-    data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended", %{})) || %{}
+    case Map.get(packet, field) do
+      nil ->
+        case Map.get(packet, to_string(field)) do
+          nil ->
+            de =
+              Map.get(packet, :data_extended) ||
+                Map.get(packet, "data_extended", %{}) || %{}
 
-    Map.get(packet, field) ||
-      Map.get(packet, to_string(field)) ||
-      Map.get(data_extended, field) ||
-      Map.get(data_extended, to_string(field)) ||
-      default
+            Map.get(de, field) || Map.get(de, to_string(field)) || default
+
+          val ->
+            val
+        end
+
+      val ->
+        val
+    end
   end
 
   # Private helper functions
