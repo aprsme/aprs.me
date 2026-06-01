@@ -56,12 +56,14 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   def get_latest_packets_for_callsigns(callsigns) when is_list(callsigns) do
     normalized = Enum.map(callsigns, &String.upcase(String.trim(&1)))
+    limit = length(callsigns)
 
     Repo.all(
       from(p in Packet,
         where: fragment("upper(?)", p.sender) in ^normalized,
         distinct: fragment("upper(?)", p.sender),
         order_by: [asc: fragment("upper(?)", p.sender), desc: p.received_at],
+        limit: ^limit,
         select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
       )
     )
@@ -77,6 +79,7 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   def get_latest_positions_for_callsigns(callsigns) when is_list(callsigns) do
     normalized = Enum.map(callsigns, &String.upcase(String.trim(&1)))
+    limit = length(callsigns)
 
     Repo.all(
       from(p in Packet,
@@ -84,6 +87,7 @@ defmodule Aprsme.Packets.PreparedQueries do
         where: not is_nil(p.location),
         distinct: fragment("upper(?)", p.sender),
         order_by: [asc: fragment("upper(?)", p.sender), desc: p.received_at],
+        limit: ^limit,
         select: %{callsign: p.sender, lat: fragment("ST_Y(?)", p.location), lng: fragment("ST_X(?)", p.location)}
       )
     )

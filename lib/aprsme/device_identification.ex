@@ -228,17 +228,15 @@ defmodule Aprsme.DeviceIdentification do
   end
 
   defp lookup_device_from_db(identifier) do
-    # Fetch all device patterns from DB
-    devices =
-      try do
-        Repo.all(Devices)
-      rescue
-        _ -> []
-      end
+    if Repo.exists?(from(d in Devices, limit: 1)) do
+      devices = Repo.all(Devices)
 
-    Enum.find(devices, fn device ->
-      pattern_matches?(device.identifier, identifier)
-    end)
+      Enum.find(devices, fn device ->
+        pattern_matches?(device.identifier, identifier)
+      end)
+    end
+  rescue
+    _ -> nil
   end
 
   defp pattern_matches?(pattern, identifier) do
