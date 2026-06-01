@@ -298,12 +298,11 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
   end
 
   describe "MapLive handle_info coverage" do
-    test ":cleanup_old_packets, :update_time_display, :reload_historical_packets do not crash", %{conn: conn} do
+    test ":cleanup_old_packets, :reload_historical_packets do not crash", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
       send(view.pid, :cleanup_old_packets)
-      send(view.pid, :update_time_display)
       send(view.pid, :reload_historical_packets)
       Process.sleep(50)
       assert render(view) =~ "aprs-map"
