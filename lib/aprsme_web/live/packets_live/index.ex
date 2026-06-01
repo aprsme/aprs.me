@@ -12,14 +12,27 @@ defmodule AprsmeWeb.PacketsLive.Index do
         Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
       end
 
-    {:ok, assign(socket, :packets, [])}
+    {:ok, stream(socket, :packets, [], at: 0)}
   end
 
   @impl true
   def handle_info({:postgres_packet, payload}, socket) do
     sanitized_payload = EncodingUtils.sanitize_packet(payload)
-    packets = Enum.take([sanitized_payload | socket.assigns.packets], 100)
-    socket = assign(socket, :packets, packets)
+
+    socket =
+      socket
+      |> stream_insert(:packets, sanitized_payload, at: 0)
+      |> then(fn s ->
+        stream = s.assigns.streams.packets
+
+        if Enum.count(stream) > 100 do
+          {id, _} = stream |> Enum.reverse() |> hd()
+          stream_delete(s, :packets, id)
+        else
+          s
+        end
+      end)
+
     {:noreply, socket}
   end
 
