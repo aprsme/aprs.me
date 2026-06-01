@@ -10,7 +10,6 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
-  alias AprsmeWeb.MapLive.DisplayManager
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
 
@@ -108,10 +107,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     render_for_zoom(socket.assigns.map_zoom, marker_data, socket)
   end
 
-  # Zoom 8 and below use the heatmap instead of individual markers.
-  defp render_for_zoom(zoom, _marker_data, socket) when zoom <= 8 do
-    send_heat_map_for_current_bounds(socket)
-  end
+  defp render_for_zoom(zoom, _marker_data, socket) when zoom <= 8, do: socket
 
   defp render_for_zoom(_zoom, nil, socket), do: socket
 
@@ -222,10 +218,6 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
 
   defp get_locale(socket) do
     Map.get(socket.assigns, :locale, "en")
-  end
-
-  defp send_heat_map_for_current_bounds(socket) do
-    DisplayManager.send_heat_map_for_current_bounds(socket)
   end
 
   defp send_marker_with_popup_check(socket, marker_data) do

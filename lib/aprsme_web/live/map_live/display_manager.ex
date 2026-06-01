@@ -161,7 +161,10 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
   defp trail_packets_for_callsign(visible_packets, historical_packets, callsign, threshold) do
     (Map.values(visible_packets) ++ Map.values(historical_packets))
-    |> Enum.uniq_by(&trail_packet_key/1)
+    |> Enum.reduce(%{}, fn p, acc ->
+      Map.put_new(acc, trail_packet_key(p), p)
+    end)
+    |> Map.values()
     |> Enum.filter(&tracked_packet?(&1, callsign, threshold))
     |> Enum.sort_by(&packet_timestamp/1, :asc)
   end

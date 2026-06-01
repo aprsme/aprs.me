@@ -141,8 +141,6 @@ defmodule AprsmeWeb.MapLive.Index do
       _ = Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), default_bounds)
 
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
-      # Schedule UI update timer to refresh "time ago" display every 30 seconds
-      _ = Process.send_after(self(), :update_time_display, 30_000)
 
       socket
       |> assign(:spatial_client_id, client_id)
@@ -829,8 +827,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info(:initialize_replay, socket), do: handle_info_initialize_replay(socket)
 
   def handle_info(:cleanup_old_packets, socket), do: handle_cleanup_old_packets(socket)
-
-  def handle_info(:update_time_display, socket), do: handle_update_time_display(socket)
 
   def handle_info(:reload_historical_packets, socket), do: handle_reload_historical_packets(socket)
 
@@ -1743,13 +1739,6 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, assign(socket, :visible_packets, kept)}
   end
 
-  defp handle_update_time_display(socket) do
-    # Schedule next update
-    Process.send_after(self(), :update_time_display, 30_000)
-
-    {:noreply, assign(socket, :time_display_tick, System.monotonic_time())}
-  end
-
   defp handle_reload_historical_packets(socket) do
     require Logger
 
@@ -1807,15 +1796,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   # Helper functions for marker operations
-
-  @spec remove_markers_batch(Socket.t(), list()) :: Socket.t()
-  defp remove_markers_batch(socket, []), do: socket
-
-  defp remove_markers_batch(socket, marker_ids) do
-    Enum.reduce(marker_ids, socket, fn id, acc ->
-      push_event(acc, "remove_marker", %{id: id})
-    end)
-  end
 
   @spec add_markers_if_any(Socket.t(), list()) :: Socket.t()
   defp add_markers_if_any(socket, []), do: socket
@@ -2014,7 +1994,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
     socket =
       socket
-      |> remove_markers_batch(packets_to_remove)
+      |> DisplayManager.remove_markers_batch(packets_to_remove)
       |> maybe_clear_historical_packets(bounds_state)
       |> push_event("filter_markers_by_bounds", %{bounds: map_bounds})
       |> assign(map_bounds: map_bounds, visible_packets: new_visible_packets)
