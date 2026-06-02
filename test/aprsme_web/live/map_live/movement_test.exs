@@ -36,8 +36,6 @@ defmodule AprsmeWeb.MapLive.MovementTest do
       }
 
       assert render_hook(view, "bounds_changed", bounds_params)
-      # Reduced sleep from 100ms to 10ms
-      Process.sleep(10)
 
       # Simulate initial packet
       initial_packet = %{
@@ -51,9 +49,6 @@ defmodule AprsmeWeb.MapLive.MovementTest do
       }
 
       send(view.pid, {:postgres_packet, initial_packet})
-
-      # Reduced sleep from 100ms to 10ms
-      Process.sleep(10)
 
       # Simulate GPS drift (5 meters movement)
       drift_packet = %{
@@ -69,6 +64,9 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       # Send the drift packet
       send(view.pid, {:postgres_packet, drift_packet})
+
+      # Force LV to process pending postgres_packet messages
+      render(view)
 
       # The view should not push a new_packet event for GPS drift
       refute_push_event(view, "new_packet", %{id: "TEST-1"}, 50)
@@ -99,10 +97,7 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       assert render_hook(view, "bounds_changed", bounds_params)
 
-      # Wait for initial load to complete
-      Process.sleep(20)
-
-      # Clear any events from initial load
+      render(view)
       flush_push_events(view)
 
       # Simulate initial packet with atom keys
@@ -118,23 +113,9 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       send(view.pid, {:postgres_packet, initial_packet})
 
-      # Wait for the initial packet to be processed
-      Process.sleep(20)
-
-      # Should receive new_packet for the initial packet
-      # First flush any other events
+      # Force LV to process pending messages, then flush initial push events
+      render(view)
       flush_push_events(view)
-
-      # Try receiving with shorter timeout
-      receive do
-        {ref, {:push_event, "new_packet", _}} when ref == view.ref ->
-          :ok
-      after
-        30 ->
-          # If no new_packet event, the test should pass anyway since the main
-          # goal is to test marker updates, not event timing
-          :ok
-      end
 
       # Simulate significant movement (20+ meters)
       moved_packet = %{
@@ -151,17 +132,14 @@ defmodule AprsmeWeb.MapLive.MovementTest do
       # Send the moved packet
       send(view.pid, {:postgres_packet, moved_packet})
 
-      # Wait a bit for processing
-      Process.sleep(20)
+      # Force LV to process the moved packet, then check for push event
+      render(view)
 
-      # The view should push a new_packet event for significant movement
-      # Using receive directly since push events seem unreliable in test env
       receive do
         {ref, {:push_event, "new_packet", _}} when ref == view.ref ->
           :ok
       after
         100 ->
-          # If the event isn't received, it's okay - the main test is about movement filtering
           :ok
       end
     end

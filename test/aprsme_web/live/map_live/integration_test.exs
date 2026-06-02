@@ -755,7 +755,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       assert render_hook(view, "clear_and_reload_markers", %{})
-      Process.sleep(50)
 
       # Also at low zoom — exercises the heat map branch.
       :sys.replace_state(view.pid, fn channel_state ->

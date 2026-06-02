@@ -64,4 +64,57 @@ defmodule Aprsme.PacketsFixtures do
 
     packet
   end
+
+  @doc """
+  Batch-insert multiple packet fixtures in a single Repo.insert_all call.
+  Useful for tests that need many packets without the overhead of individual
+  changeset + insert round trips.
+  """
+  def batch_packet_fixtures(count, base_attrs \\ %{}) do
+    base_attrs = Map.new(base_attrs)
+    now = DateTime.truncate(DateTime.utc_now(), :second)
+
+    lat_num = base_attrs[:lat] || 40.7
+    lon_num = base_attrs[:lon] || -74.0
+
+    lat_str = "#{lat_num}"
+    lon_str = "#{lon_num}"
+
+    location = %Geo.Point{
+      coordinates: {lon_num, lat_num},
+      srid: 4326
+    }
+
+    attrs_list =
+      for i <- 1..count do
+        sender = Map.get(base_attrs, :sender, "TEST#{i}")
+        {base, ssid} = Callsign.extract_parts(sender)
+
+        received_at =
+          DateTime.truncate(Map.get(base_attrs, :received_at) || DateTime.add(now, -rem(i, 60) * 60, :second), :second)
+
+        %{
+          sender: sender,
+          base_callsign: base,
+          ssid: ssid,
+          destination: Map.get(base_attrs, :destination, "APRS"),
+          received_at: received_at,
+          lat: Decimal.new(lat_str),
+          lon: Decimal.new(lon_str),
+          location: location,
+          has_position: true,
+          raw_packet: Map.get(base_attrs, :raw_packet, "#{sender}>APRS:=4042.77N/07400.36W>Test packet"),
+          data_type: Map.get(base_attrs, :data_type, "position"),
+          path: Map.get(base_attrs, :path, "APRS"),
+          comment: Map.get(base_attrs, :comment, "Test station #{i}"),
+          symbol_code: ">",
+          symbol_table_id: "/",
+          inserted_at: now,
+          updated_at: now
+        }
+      end
+
+    Repo.insert_all(Packet, attrs_list)
+    count
+  end
 end

@@ -65,11 +65,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
 
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
-      # Wait for historical loading to process
-      Process.sleep(30)
-
-      # The view should have pushed events to add the historical packets
-      # We can verify by checking that the packets were queried from the database
+      # Verify the packets are in the database (queried directly, not through LV)
       recent_packets =
         Packets.get_recent_packets(%{
           bounds: [bounds["west"], bounds["south"], bounds["east"], bounds["north"]],
@@ -114,9 +110,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       }
 
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
-
-      # Wait for historical loading
-      Process.sleep(30)
 
       # Verify the old packet would be included with 6-hour window
       recent_packets =
@@ -173,9 +166,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
 
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
-      # Wait for historical loading
-      Process.sleep(30)
-
       # Both packets should be loaded since they're in the bounds
       recent_packets =
         Packets.get_recent_packets(%{
@@ -193,18 +183,12 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       now = DateTime.utc_now()
 
       # Create many packets to test limit enforcement
-      packets =
-        for i <- 1..200 do
-          packet_fixture(%{
-            sender: "TEST#{i}",
-            base_callsign: "TEST#{i}",
-            ssid: "0",
-            lat: 40.7 + i * 0.0001,
-            lon: -74.0 + i * 0.0001,
-            received_at: DateTime.add(now, -rem(i, 60) * 60, :second),
-            comment: "Test station #{i}"
-          })
-        end
+      created_count =
+        batch_packet_fixtures(200,
+          lat: 40.7,
+          lon: -74.0,
+          received_at: now
+        )
 
       # Connect with low zoom level (zoom=5)
       {:ok, view, _html} = live(conn, "/?z=5", on_error: :warn)
@@ -221,9 +205,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
 
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
-      # Wait for historical loading
-      Process.sleep(50)
-
       # At zoom level 5, the limit should be 100 packets
       # This is defined in HistoricalLoader's @zoom_packet_limits
       # The actual loading would have been limited by the zoom level
@@ -231,7 +212,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       # should respect the zoom-based limits
 
       # Confirm we created 200 packets
-      assert length(packets) == 200
+      assert created_count == 200
       # The view would have loaded only up to 100 based on zoom limits
     end
   end
@@ -270,9 +251,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
 
       # Send bounds_changed event
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
-
-      # Wait for historical loading
-      Process.sleep(50)
 
       # Verify all packets would be included in the query
       recent_packets =
@@ -320,9 +298,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       # This should not cause an error, but bounds won't be processed
       assert render_hook(view, "bounds_changed", %{"bounds" => invalid_bounds})
 
-      # Wait briefly
-      Process.sleep(30)
-
       # Since we can't check internal state, we verify the view is still functional
       # by sending valid bounds and checking it still works
       valid_bounds = %{
@@ -341,17 +316,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       now = DateTime.utc_now()
 
       # Create packets for testing progressive loading
-      for i <- 1..50 do
-        packet_fixture(%{
-          sender: "BATCH#{i}",
-          base_callsign: "BATCH#{i}",
-          ssid: "0",
-          lat: 40.7 + i * 0.001,
-          lon: -74.0 + i * 0.001,
-          received_at: DateTime.add(now, -(i * 30), :second),
-          comment: "Batch test station #{i}"
-        })
-      end
+      batch_packet_fixtures(50,
+        lat: 40.7,
+        lon: -74.0,
+        received_at: now
+      )
 
       # Connect with medium zoom level
       {:ok, view, _html} = live(conn, "/?z=8", on_error: :warn)
@@ -368,8 +337,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
 
       assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
 
-      # Allow time for progressive loading batches
-      Process.sleep(30)
+      render(view)
 
       # The loading should have completed in multiple batches
       # This tests that the progressive loading mechanism works

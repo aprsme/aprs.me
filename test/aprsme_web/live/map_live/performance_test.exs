@@ -68,9 +68,6 @@ defmodule AprsmeWeb.MapLive.PerformanceTest do
       |> element("#aprs-map")
       |> render_hook("map_ready", %{})
 
-      # Wait for historical packets to load
-      :timer.sleep(200)
-
       queries_executed = Process.get(:query_count) || 0
 
       # Should execute only a few queries:

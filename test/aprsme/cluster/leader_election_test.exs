@@ -246,14 +246,15 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
         Application.delete_env(:aprsme, :election_cluster_check_interval_ms)
       end)
 
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+
       {:ok, _pid} = LeaderElection.start_link([])
 
-      # In cluster mode with no other nodes, it will eventually become leader
-      # after the (now shortened) max_cluster_wait timeout fires
-      Process.sleep(250)
-
-      # Should eventually attempt election
-      assert is_boolean(LeaderElection.leader?())
+      # Wait for force_election_timeout (max_cluster_wait_ms: 100) to fire
+      # and the process to become leader. The :force_election_timeout message
+      # triggers election and publishes {:leadership_change, _, true}.
+      assert_receive {:leadership_change, _, true}, 150
+      assert LeaderElection.leader?() == true
     end
   end
 

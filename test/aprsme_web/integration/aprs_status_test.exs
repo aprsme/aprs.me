@@ -117,8 +117,7 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
       # Should not crash when handling events without APRS connection
       assert render_hook(view, "bounds_changed", bounds_params)
 
-      # Wait a bit for any async processes
-      Process.sleep(50)
+      render(view)
 
       # Test map ready event
       assert render_hook(view, "map_ready", %{})
@@ -142,9 +141,6 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
 
       # This should not cause any updates since APRS.Is is not running
       Endpoint.broadcast("aprs_messages", "packet", test_packet)
-
-      # Give a moment for any potential updates
-      Process.sleep(5)
 
       # View should remain stable (no crashes from missing APRS connection)
       assert has_element?(view, "#aprs-map")
