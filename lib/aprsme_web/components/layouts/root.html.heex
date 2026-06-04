@@ -76,6 +76,14 @@
 <!-- App scripts -->
     <script phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
     </script>
+    
+<!-- Privacy-friendly analytics by Plausible -->
+    <script async src="https://a.w5isp.com/js/pa-7BkaTcdFcxr5y-7yhqhlJ.js">
+    </script>
+    <script>
+      window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
+      plausible.init()
+    </script>
   </head>
   <body class={body_class(assigns)}>
     {@inner_content}
