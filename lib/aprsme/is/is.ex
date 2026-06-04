@@ -277,7 +277,10 @@ defmodule Aprsme.Is do
             if state.keepalive_timer, do: Process.cancel_timer(state.keepalive_timer)
             :gen_tcp.close(socket)
             schedule_reconnect(5000)
-            {:reply, {:error, error}, %{state | socket: nil, timer: nil, keepalive_timer: nil}}
+
+            state = track_failure(%{state | socket: nil, timer: nil, keepalive_timer: nil})
+
+            {:reply, {:error, error}, state}
         end
     end
   end
@@ -405,8 +408,17 @@ defmodule Aprsme.Is do
     # Schedule reconnect
     schedule_reconnect(5000)
 
-    {:noreply,
-     %{state | socket: nil, timer: nil, keepalive_timer: nil, backpressure_active: false, safety_valve_timer: nil}}
+    state =
+      track_failure(%{
+        state
+        | socket: nil,
+          timer: nil,
+          keepalive_timer: nil,
+          backpressure_active: false,
+          safety_valve_timer: nil
+      })
+
+    {:noreply, state}
   end
 
   def handle_info({:tcp_error, _socket, reason}, state) do
@@ -419,8 +431,17 @@ defmodule Aprsme.Is do
     # Schedule reconnect
     schedule_reconnect(5000)
 
-    {:noreply,
-     %{state | socket: nil, timer: nil, keepalive_timer: nil, backpressure_active: false, safety_valve_timer: nil}}
+    state =
+      track_failure(%{
+        state
+        | socket: nil,
+          timer: nil,
+          keepalive_timer: nil,
+          backpressure_active: false,
+          safety_valve_timer: nil
+      })
+
+    {:noreply, state}
   end
 
   def handle_info(:reconnect, state) do
@@ -440,26 +461,26 @@ defmodule Aprsme.Is do
             keepalive_timer = create_keepalive_timer(@keepalive_interval)
 
             {:noreply,
-             %{
+             reset_failure(%{
                state
                | socket: socket,
                  timer: timer,
                  keepalive_timer: keepalive_timer,
                  backpressure_active: false,
                  safety_valve_timer: nil
-             }}
+             })}
 
           error ->
             Logger.warning("Failed to login to APRS-IS: #{inspect(error)}, will retry in 10 seconds")
             :gen_tcp.close(socket)
             schedule_reconnect(10_000)
-            {:noreply, state}
+            {:noreply, track_failure(state)}
         end
 
       error ->
         Logger.warning("Unable to reconnect to APRS-IS: #{inspect(error)}, will retry in 10 seconds")
         schedule_reconnect(10_000)
-        {:noreply, state}
+        {:noreply, track_failure(state)}
     end
   end
 
