@@ -243,3 +243,54 @@
 .historical-dot-marker {
     z-index: 15 !important;
 }
+
+/* JSON syntax highlighting for API docs */
+.json-key {
+    color: #7c3aed;
+}
+
+.json-string {
+    color: #059669;
+}
+
+.json-number {
+    color: #d97706;
+}
+
+.json-boolean {
+    color: #dc2626;
+}
+
+.json-null {
+    color: #6b7280;
+    font-style: italic;
+}
+
+.json-punc {
+    color: #6b7280;
+}
+
+[data-theme="dark"] .json-key {
+    color: #a78bfa;
+}
+
+[data-theme="dark"] .json-string {
+    color: #34d399;
+}
+
+[data-theme="dark"] .json-number {
+    color: #fbbf24;
+}
+
+[data-theme="dark"] .json-boolean {
+    color: #f87171;
+}
+
+[data-theme="dark"] .json-null {
+    color: #9ca3af;
+    font-style: italic;
+}
+
+[data-theme="dark"] .json-punc {
+    color: #9ca3af;
+}
