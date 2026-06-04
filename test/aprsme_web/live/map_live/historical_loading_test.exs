@@ -37,7 +37,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         })
 
       # Create an old packet that should not be loaded
-      _old_packet =
+      old_packet =
         packet_fixture(%{
           sender: "TEST3",
           base_callsign: "TEST3",
@@ -77,7 +77,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       packet_ids = Enum.map(recent_packets, & &1.id)
       assert packet1.id in packet_ids
       assert packet2.id in packet_ids
-      refute _old_packet.id in packet_ids
+      refute old_packet.id in packet_ids
     end
 
     test "loads historical packets with custom historical hours setting", %{conn: conn} do

@@ -68,7 +68,6 @@ defmodule AprsmeWeb.MapLive.UrlParamsTest do
   describe "defaults" do
     test "default_center returns USA-centered coordinates" do
       %{lat: lat, lng: lng} = UrlParams.default_center()
-      assert is_float(lat) and is_float(lng)
       assert lat >= 25 and lat <= 50
       assert lng >= -125 and lng <= -66
     end

@@ -2,8 +2,6 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
   use ExUnit.Case, async: true
 
   alias AprsmeWeb.PacketsLive.Index
-  alias Phoenix.LiveView.LiveStream
-  alias Phoenix.LiveView.Socket
 
   describe "extract_coordinate/2" do
     test "extracts lat from direct :lat key" do
