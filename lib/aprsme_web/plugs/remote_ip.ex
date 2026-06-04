@@ -22,7 +22,17 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
         :error -> conn
       end
 
-    Logger.metadata(remote_ip: conn.remote_ip |> :inet.ntoa() |> to_string())
+    user_agent =
+      case get_req_header(conn, "user-agent") do
+        [ua | _] -> ua
+        [] -> "-"
+      end
+
+    Logger.metadata(
+      remote_ip: conn.remote_ip |> :inet.ntoa() |> to_string(),
+      user_agent: user_agent
+    )
+
     conn
   end
 

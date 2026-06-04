@@ -85,7 +85,7 @@ config :hammer,
 # The `http:` config above can be replaced with:
 #
 #     https: [
-config :logger, :console, format: "[$level] $metadata$message\n", metadata: [:remote_ip]
+config :logger, :console, format: "[$level] $metadata$message\n", metadata: [:remote_ip, :user_agent]
 
 # Initialize plugs at runtime for faster development compilation
 #       port: 4001,
