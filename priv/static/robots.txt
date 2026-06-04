@@ -3,7 +3,9 @@
 # To ban all spiders from the entire site uncomment the next two lines:
 
 User-agent: *
-Disallow: /
+Disallow: /info
+Disallow: /packets
+Disallow: /api/v1
 
 User-agent: AhrefsBot
 Disallow: /
