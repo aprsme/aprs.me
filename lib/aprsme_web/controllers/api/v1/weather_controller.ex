@@ -4,7 +4,9 @@ defmodule AprsmeWeb.Api.V1.WeatherController do
   """
   use AprsmeWeb, :controller
 
+  alias Aprsme.ApiMetrics
   alias Aprsme.Packets.PreparedQueries
+  alias Aprsme.PlausibleAnalytics
 
   action_fallback AprsmeWeb.Api.V1.FallbackController
 
@@ -26,6 +28,9 @@ defmodule AprsmeWeb.Api.V1.WeatherController do
 
   """
   def nearby(conn, params) do
+    PlausibleAnalytics.track(conn, "api_weather_nearby")
+    ApiMetrics.track(%{}, "api_weather_nearby")
+
     with {:ok, validated_params} <- validate_params(params) do
       stations =
         PreparedQueries.get_nearby_weather_stations(

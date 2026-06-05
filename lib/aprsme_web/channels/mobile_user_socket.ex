@@ -22,7 +22,22 @@ defmodule AprsmeWeb.MobileUserSocket do
     ip = peer_ip(connect_info)
 
     if test_env?() or allow_connect?(ip) do
-      {:ok, assign(socket, :peer_ip, ip)}
+      ua = connect_info[:user_agent] || "unknown"
+
+      socket =
+        socket
+        |> assign(:peer_ip, ip)
+        |> assign(:user_agent, ua)
+
+      # Track connection for analytics (fire-and-forget)
+      Aprsme.PlausibleAnalytics.track(
+        %{user_agent: ua, remote_ip: ip, request_path: "/mobile/websocket"},
+        "ws_connect"
+      )
+
+      Aprsme.ApiMetrics.track(%{}, "ws_connect")
+
+      {:ok, socket}
     else
       Logger.warning("Mobile socket connect rate-limited for ip=#{ip}")
       :error

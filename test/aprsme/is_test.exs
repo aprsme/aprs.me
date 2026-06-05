@@ -768,7 +768,7 @@ defmodule Aprsme.IsTest do
         capture_log(fn ->
           assert {:ok, state} = Aprsme.Is.init([])
           # Socket should be set after successful connect.
-          assert state.socket
+          assert is_port(state.socket)
           assert is_reference(state.timer)
           assert is_reference(state.keepalive_timer)
 

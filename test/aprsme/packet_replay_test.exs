@@ -48,7 +48,8 @@ defmodule Aprsme.PacketReplayTest do
       end
 
       assert_raise FunctionClauseError, fn ->
-        PacketReplay.set_replay_speed(user_id, "invalid")
+        # credo:disable-for-next-line Credo.Check.Refactor.Apply
+        apply(PacketReplay, :set_replay_speed, [user_id, "invalid"])
       end
     end
   end
@@ -58,7 +59,8 @@ defmodule Aprsme.PacketReplayTest do
       user_id = "test_user"
 
       assert_raise FunctionClauseError, fn ->
-        PacketReplay.update_filters(user_id, %{callsign: "N0CALL"})
+        # credo:disable-for-next-line Credo.Check.Refactor.Apply
+        apply(PacketReplay, :update_filters, [user_id, %{callsign: "N0CALL"}])
       end
     end
   end

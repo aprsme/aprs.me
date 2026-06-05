@@ -132,7 +132,7 @@ defmodule Aprsme.PacketsMicETest do
       assert {:ok, stored_packet} = Packets.store_packet(packet_data)
       assert stored_packet.sender == "TEST-2"
       # Should not have position data when components are missing
-      assert stored_packet.has_position != true || stored_packet.has_position == nil
+      assert stored_packet.has_position != true
     end
 
     test "MicE Access behavior works correctly" do
@@ -205,7 +205,7 @@ defmodule Aprsme.PacketsMicETest do
       # Note: longitude 198 is invalid (outside -180 to 180 range)
       # So the packet should be stored but without position data
       # This is correct behavior - the important thing is no KeyError was raised
-      assert stored_packet.has_position != true || stored_packet.has_position == nil
+      assert stored_packet.has_position != true
 
       # The fix prevented the KeyError - that's what we're testing
       # Invalid coordinates are handled gracefully by the validation logic
@@ -240,9 +240,9 @@ defmodule Aprsme.PacketsMicETest do
       assert stored_packet.data_type == "phg_data"
 
       # Should not have position data since ParseError doesn't contain coordinates
-      assert stored_packet.has_position != true || stored_packet.has_position == nil
-      assert is_nil(stored_packet.lat) || stored_packet.lat == nil
-      assert is_nil(stored_packet.lon) || stored_packet.lon == nil
+      assert stored_packet.has_position != true
+      assert is_nil(stored_packet.lat)
+      assert is_nil(stored_packet.lon)
     end
   end
 end

@@ -4,8 +4,10 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
   """
   use AprsmeWeb, :controller
 
+  alias Aprsme.ApiMetrics
   alias Aprsme.ErrorHandler
   alias Aprsme.Packets
+  alias Aprsme.PlausibleAnalytics
   alias AprsmeWeb.Api.V1.CallsignJSON
 
   action_fallback AprsmeWeb.Api.V1.FallbackController
@@ -22,6 +24,9 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
     * 400 - Invalid callsign format
   """
   def show(conn, %{"callsign" => callsign}) do
+    PlausibleAnalytics.track(conn, "api_callsign_lookup", %{callsign: String.upcase(String.trim(callsign))})
+    ApiMetrics.track(%{}, "api_callsign_lookup")
+
     with {:ok, normalized_callsign} <- validate_callsign(callsign),
          {:ok, packet} <- get_latest_packet(normalized_callsign) do
       conn
@@ -47,8 +52,6 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
     normalized = callsign |> String.trim() |> String.upcase()
     check_callsign_format(validate_callsign_format(normalized), normalized)
   end
-
-  defp validate_callsign(_), do: {:error, :invalid_callsign}
 
   defp check_callsign_format(true, normalized), do: {:ok, normalized}
   defp check_callsign_format(false, _normalized), do: {:error, :invalid_callsign}

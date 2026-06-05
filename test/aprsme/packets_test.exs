@@ -1665,7 +1665,7 @@ defmodule Aprsme.PacketsTest do
     test "stream_packets_for_replay/0 with no args returns a Stream" do
       stream = Packets.stream_packets_for_replay()
       # Streams are functions or %Stream{} structs.
-      assert is_function(stream) or is_struct(stream)
+      assert is_function(stream)
       # Materialize to confirm it's enumerable (will be [] in clean DB).
       assert is_list(Enum.to_list(stream))
     end

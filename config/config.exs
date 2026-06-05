@@ -44,6 +44,11 @@ config :aprsme, :cleanup_scheduler,
   # 6 hours in milliseconds
   interval: 6 * 60 * 60 * 1000
 
+# Plausible Analytics server-side tracking
+config :aprsme, :plausible_analytics,
+  endpoint: "https://a.w5isp.com/api/event",
+  domain: "aprs.me"
+
 # Configure position tracking sensitivity
 config :aprsme, :position_tracking,
   # Position change threshold in degrees (~100 meters at equator)

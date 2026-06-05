@@ -25,7 +25,8 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
       spatial_pubsub_metrics(),
       repo_pool_metrics(),
       postgres_metrics(),
-      insert_optimizer_metrics()
+      insert_optimizer_metrics(),
+      api_metrics()
     ]
   end
 
@@ -327,6 +328,21 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           event_name: [:aprsme, :insert_optimizer, :optimizations],
           measurement: :count,
           description: "Number of times the optimizer adjusted batch parameters"
+        )
+      ]
+    )
+  end
+
+  defp api_metrics do
+    Event.build(
+      :aprsme_api_request_event_metrics,
+      [
+        counter(
+          [:aprsme, :api, :request, :total],
+          event_name: [:aprsme, :api, :request],
+          measurement: :count,
+          description: "Total API and WebSocket requests",
+          tags: [:event]
         )
       ]
     )

@@ -12,7 +12,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "returns a list of Event structs", %{groups: groups} do
       assert is_list(groups)
-      assert length(groups) == 6
+      assert length(groups) == 7
       assert Enum.all?(groups, &match?(%Event{}, &1))
     end
 
@@ -98,6 +98,14 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert [:aprsme, :postgres, :query_stats, :avg_time_ms] in names
       assert [:aprsme, :postgres, :query_stats, :max_time_ms] in names
       assert [:aprsme, :postgres, :replication, :lag_seconds] in names
+    end
+
+    test "exposes an api request metrics group", %{groups: groups} do
+      group = find_group(groups, :aprsme_api_request_event_metrics)
+      assert group
+      names = metric_names(group)
+
+      assert [:aprsme, :api, :request, :total] in names
     end
 
     test "exposes an insert optimizer group", %{groups: groups} do

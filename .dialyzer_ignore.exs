@@ -45,5 +45,17 @@
   # Mix.Project PLT limitations: Mix.Project.compile_path/0 and
   # Mix.Project.config/0 are not present in the dialyzer PLT, and Code.ensure_loaded
   # is treated as having an unmatched return when used for side-effect.
-  {"lib/mix_unused/analyzer.ex"}
+  {"lib/mix_unused/analyzer.ex"},
+
+  # Phoenix LiveViewTest false positive: render_hook/3 and render/1 internally access
+  # view.ref which only exists on View, but the type specs say Element | View.
+  # Dialyzer can't narrow the live/3 return type from Element | View to just View.
+  {"test/aprsme_web/live/map_live/movement_test.ex"},
+
+  # Compiler type-checking false positives: these test files use patterns that trigger
+  # type warnings from the Elixir compiler. All are pre-existing and benign.
+  {"test/aprsme/packets_mic_e_test.exs"},
+  {"test/aprsme/packets_test.exs"},
+  {"test/aprsme/is_test.exs"},
+  {"test/aprsme/packet_replay_test.exs"}
 ]

@@ -53,6 +53,8 @@ defmodule AprsmeWeb.MobileChannel do
   """
   use AprsmeWeb, :channel
 
+  alias Aprsme.ApiMetrics
+  alias Aprsme.PlausibleAnalytics
   alias AprsmeWeb.Live.Shared.CoordinateUtils
 
   require Logger
@@ -77,6 +79,8 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received subscribe_bounds: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "subscribe_bounds") do
+      track_event(socket, "ws_subscribe_bounds")
+
       bounds = %{
         north: ensure_float(north),
         south: ensure_float(south),
@@ -133,6 +137,7 @@ defmodule AprsmeWeb.MobileChannel do
       # Validate bounds
       case validate_bounds(bounds) do
         :ok ->
+          track_event(socket, "ws_update_bounds")
           update_subscription_bounds(socket, bounds)
 
         {:error, reason} ->
@@ -168,6 +173,8 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "search_callsign") do
+      track_event(socket, "ws_search_callsign")
+
       # Trim whitespace and control characters from query
       query = String.trim(query)
 
@@ -185,6 +192,8 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received subscribe_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "subscribe_callsign") do
+      track_event(socket, "ws_subscribe_callsign")
+
       hours_back = payload |> Map.get("hours_back", 24) |> ensure_integer(24)
       # Max 1 week
       hours_back = min(hours_back, 168)
@@ -609,5 +618,17 @@ defmodule AprsmeWeb.MobileChannel do
 
   defp callsign_subscription_active?(socket) do
     Map.get(socket.assigns, :callsign_subscription_active, false)
+  end
+
+  defp track_event(socket, event_name) do
+    ip = Map.get(socket.assigns, :peer_ip, "unknown")
+    ua = Map.get(socket.assigns, :user_agent, "unknown")
+
+    PlausibleAnalytics.track(
+      %{user_agent: ua, remote_ip: ip, request_path: "/mobile/websocket"},
+      event_name
+    )
+
+    ApiMetrics.track(%{}, event_name)
   end
 end
