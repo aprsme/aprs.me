@@ -599,8 +599,6 @@ defmodule Aprsme.Is do
           Aprsme.PacketProducer.submit_packet(attrs)
         rescue
           error ->
-            require Logger
-
             Logger.error("Exception while submitting packet from #{inspect(parsed_message.sender)}: #{inspect(error)}")
             Logger.debug("Raw message: #{inspect(message)}")
             Logger.debug("Parsed message: #{inspect(parsed_message)}")

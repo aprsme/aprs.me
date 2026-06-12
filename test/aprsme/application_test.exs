@@ -18,9 +18,9 @@ defmodule Aprsme.ApplicationTest do
 
   describe "start/2" do
     test "module is loaded and exports the Application behaviour callbacks" do
-      Code.ensure_loaded(Aprsme.Application)
-      assert function_exported?(Aprsme.Application, :start, 2)
-      assert function_exported?(Aprsme.Application, :config_change, 3)
+      functions = Aprsme.Application.__info__(:functions)
+      assert {:start, 2} in functions
+      assert {:config_change, 3} in functions
     end
   end
 

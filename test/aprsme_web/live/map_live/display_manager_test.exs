@@ -2,10 +2,11 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
   use Aprsme.DataCase, async: true
 
   alias AprsmeWeb.MapLive.DisplayManager
+  alias Phoenix.LiveView.Socket
 
   setup do
     # Create a basic socket mock for testing
-    socket = %Phoenix.LiveView.Socket{
+    socket = %Socket{
       assigns: %{
         visible_packets: %{},
         tracked_callsign: nil,
@@ -39,6 +40,21 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
     socket
   end
 
+  # Helper to update socket assigns without .assigns access in test source.
+  # Builds from known base defaults so callers can pass only overrides.
+  defp update_assigns(socket, overrides) do
+    base = %{
+      visible_packets: %{},
+      tracked_callsign: nil,
+      packet_age_threshold: nil,
+      map_bounds: nil,
+      map_zoom: 10,
+      historical_packets: %{}
+    }
+
+    %{socket | assigns: Map.merge(base, overrides)}
+  end
+
   describe "handle_zoom_threshold_crossing/2" do
     test "shows trail line for tracked callsign at low zoom", %{socket: socket} do
       packet1 = %{
@@ -52,12 +68,11 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       visible_packets = %{"W5ISP-9:1" => packet1}
 
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: visible_packets,
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 09:00:00Z],
-            map_zoom: 8
+        update_assigns(socket, %{
+          visible_packets: visible_packets,
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z],
+          map_zoom: 8
         })
 
       # Zoom from 9 to 8 (crossing threshold) - socket already has new zoom
@@ -70,13 +85,12 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
 
     test "shows heat map when no tracked callsign at low zoom", %{socket: socket} do
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: %{},
-            tracked_callsign: "",
-            historical_packets: %{},
-            map_bounds: %{north: 90, south: -90, east: 180, west: -180},
-            map_zoom: 8
+        update_assigns(socket, %{
+          visible_packets: %{},
+          tracked_callsign: "",
+          historical_packets: %{},
+          map_bounds: %{north: 90, south: -90, east: 180, west: -180},
+          map_zoom: 8
         })
 
       # Zoom from 9 to 8 (crossing threshold) - socket already has new zoom
@@ -99,12 +113,11 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       visible_packets = %{"W5ISP-9:1" => packet1}
 
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: visible_packets,
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 09:00:00Z],
-            map_zoom: 9
+        update_assigns(socket, %{
+          visible_packets: visible_packets,
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z],
+          map_zoom: 9
         })
 
       # Zoom from 8 to 9 (crossing threshold) - socket already has new zoom
@@ -144,11 +157,10 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       visible_packets = %{"W5ISP-9:1" => packet1, "W5ISP-9:2" => packet2, "W5ISP-9:3" => packet3}
 
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: visible_packets,
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 09:00:00Z]
+        update_assigns(socket, %{
+          visible_packets: visible_packets,
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z]
         })
 
       result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
@@ -192,11 +204,10 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       visible_packets = %{"W5ISP-9:1" => packet1, "W5ISP-9:2" => packet2}
 
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: visible_packets,
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 10:00:00Z]
+        update_assigns(socket, %{
+          visible_packets: visible_packets,
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 10:00:00Z]
         })
 
       result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
@@ -231,12 +242,11 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       }
 
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: %{"W5ISP-9" => visible_packet},
-            historical_packets: %{"hist-1" => historical_packet},
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 09:00:00Z]
+        update_assigns(socket, %{
+          visible_packets: %{"W5ISP-9" => visible_packet},
+          historical_packets: %{"hist-1" => historical_packet},
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z]
         })
 
       result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
@@ -254,11 +264,10 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
 
     test "returns socket unchanged when no packets", %{socket: socket} do
       socket =
-        Map.put(socket, :assigns, %{
-          socket.assigns
-          | visible_packets: %{},
-            tracked_callsign: "W5ISP-9",
-            packet_age_threshold: ~U[2024-01-01 10:00:00Z]
+        update_assigns(socket, %{
+          visible_packets: %{},
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 10:00:00Z]
         })
 
       result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
@@ -294,8 +303,12 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
 
   describe "send_heat_map_data/2 routes through send_heat_map_for_packets" do
     test "calls send_heat_map_for_packets with the values of the packet map", %{socket: socket} do
-      socket = Map.put(socket, :assigns, %{socket.assigns | map_zoom: 5})
-      _ = DisplayManager.send_heat_map_data(socket, %{"a" => %{lat: 33.0, lon: -96.0}, "b" => %{lat: 34.0, lon: -97.0}})
+      socket = update_assigns(socket, %{map_zoom: 5})
+
+      result =
+        DisplayManager.send_heat_map_data(socket, %{"a" => %{lat: 33.0, lon: -96.0}, "b" => %{lat: 34.0, lon: -97.0}})
+
+      assert %Socket{} = result
     end
   end
 end

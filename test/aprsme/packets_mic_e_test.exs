@@ -159,6 +159,21 @@ defmodule Aprsme.PacketsMicETest do
       # Test get_in works
       assert get_in(mic_e, [:latitude]) == 40.5
       assert get_in(mic_e, [:longitude]) == -74.25
+
+      packet_data = %{
+        base_callsign: "TEST",
+        ssid: "9",
+        sender: "TEST-ACC",
+        destination: "APRS",
+        data_type: "mic_e",
+        path: "TCPIP*",
+        information_field: "Access test",
+        data_extended: mic_e
+      }
+
+      assert {:ok, packet} = Packets.store_packet(packet_data)
+      assert packet.sender == "TEST-ACC"
+      assert packet.has_position == true
     end
 
     test "exact error case from bug report - DG1ID-9" do

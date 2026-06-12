@@ -7,7 +7,6 @@ defmodule Aprsme.PacketFieldWhitelistTest do
   describe "allowed_fields/0" do
     test "returns a list of strings" do
       fields = PacketFieldWhitelist.allowed_fields()
-      assert is_list(fields)
       assert match?([_ | _], fields)
       assert Enum.all?(fields, &is_binary/1)
     end

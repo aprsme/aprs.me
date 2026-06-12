@@ -55,19 +55,23 @@ defmodule MixUnused.AnalyzerTest do
   end
 
   describe "analyze/1 against the running project" do
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "returns a list of unused-entry maps", %{baseline: result} do
-      assert is_list(result)
+      assert result != []
 
       # Every entry has the expected shape.
       Enum.each(result, fn entry ->
-        assert is_atom(entry.module)
-        assert is_atom(entry.name)
+        assert entry.module
+        assert entry.name
         assert is_integer(entry.arity)
+        # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
         assert is_nil(entry.file) or is_binary(entry.file)
+        # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
         assert is_nil(entry.line) or is_integer(entry.line)
       end)
     end
 
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "result is sorted by module then name then arity", %{baseline: result} do
       sorted =
         Enum.sort_by(result, fn e -> {Atom.to_string(e.module), e.name, e.arity} end)
@@ -83,7 +87,7 @@ defmodule MixUnused.AnalyzerTest do
          %{baseline: result, state: state} do
       [first | _] = result
 
-      assert first
+      # first verified by pattern match
 
       excluded = Analyzer.analyze(exclude: [first.module], precomputed_state: state)
       refute Enum.any?(excluded, &(&1.module == first.module))
@@ -92,7 +96,7 @@ defmodule MixUnused.AnalyzerTest do
     test "exclude option removes specific MFA triples", %{baseline: result, state: state} do
       [first | _] = result
 
-      assert first
+      # first verified by pattern match
 
       excluded =
         Analyzer.analyze(

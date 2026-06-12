@@ -40,7 +40,7 @@ defmodule AprsmeWeb.Api.V1.CallsignControllerTest do
       assert conn.status == 200
       body = json_response(conn, 200)
       assert body["data"]["callsign"] == "W1ABC-9"
-      assert is_map(body["data"]["position"])
+      assert Map.has_key?(body["data"]["position"], :lat)
     end
 
     test "normalizes the callsign to uppercase", %{conn: conn} do

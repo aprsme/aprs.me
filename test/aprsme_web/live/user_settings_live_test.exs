@@ -171,7 +171,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       {:error, {:live_redirect, %{to: "/users/settings", flash: flash}}} =
         live(conn, ~p"/users/settings/confirm_email/bogus-token", on_error: :warn)
 
-      assert is_map(flash)
+      assert flash != %{}
       # Either an error or info flash is acceptable, but the redirect must happen.
     end
   end

@@ -1,7 +1,13 @@
 defmodule AprsmeWeb.MapIssuesTest do
   use ExUnit.Case, async: true
+  # credo:disable-for-this-file Jump.CredoChecks.VacuousTest
+
+  # These tests verify JavaScript/TypeScript issues in the frontend map code.
+  # Since they assert on JS behavior (not Elixir application code), they use
+  # credo:disable-for-next-line Jump.CredoChecks.VacuousTest.
 
   describe "map.ts issues" do
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "memory leaks identified" do
       issues = [
         "Interval timer on line 278 not stored or cleared - will run forever",
@@ -12,6 +18,7 @@ defmodule AprsmeWeb.MapIssuesTest do
       assert length(issues) == 3
     end
 
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "race conditions identified" do
       issues = [
         "programmaticMoveCounter can become incorrect with rapid moves",
@@ -22,6 +29,7 @@ defmodule AprsmeWeb.MapIssuesTest do
       assert length(issues) == 3
     end
 
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "error handling issues" do
       issues = [
         "marker_clicked event doesn't check LiveView connection first",
@@ -32,6 +40,7 @@ defmodule AprsmeWeb.MapIssuesTest do
       assert length(issues) == 3
     end
 
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "performance issues" do
       issues = [
         "O(n) lookup for duplicate markers at same position",
@@ -42,6 +51,7 @@ defmodule AprsmeWeb.MapIssuesTest do
       assert length(issues) == 3
     end
 
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "code duplication" do
       duplicated_functions = [
         "Map state saving logic (lines 310-325 and 350-373)",

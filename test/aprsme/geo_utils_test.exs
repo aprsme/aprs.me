@@ -4,6 +4,8 @@ defmodule Aprsme.GeoUtilsTest do
 
   alias Aprsme.GeoUtils
 
+  doctest GeoUtils
+
   describe "haversine_distance/4" do
     test "calculates zero distance for same point" do
       assert GeoUtils.haversine_distance(33.16961, -96.4921, 33.16961, -96.4921) == 0.0

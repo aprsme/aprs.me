@@ -128,18 +128,23 @@ defmodule Aprsme.IsTest do
     end
 
     test "dispatches invalid packet and stores bad packet" do
-      capture_log(fn ->
-        Aprsme.Is.dispatch("totally invalid data that cannot be parsed")
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch("totally invalid data that cannot be parsed")
+        end)
 
       # Should not crash — the function handles errors gracefully
+      assert log =~ "PARSE ERROR"
     end
 
     test "handles parse error with specific error message" do
-      capture_log(fn ->
-        # A packet that triggers {:error, some_message} rather than {:error, :invalid_packet}
-        Aprsme.Is.dispatch("X>Y:")
-      end)
+      log =
+        capture_log(fn ->
+          # A packet that triggers {:error, some_message} rather than {:error, :invalid_packet}
+          Aprsme.Is.dispatch("X>Y:")
+        end)
+
+      assert log =~ "PARSE ERROR"
     end
   end
 
@@ -162,7 +167,7 @@ defmodule Aprsme.IsTest do
       assert status.filter == "r/33/-96/100"
       assert status.connected_at == connected_at
       assert status.uptime_seconds >= 0
-      assert is_map(status.packet_stats)
+      assert status.packet_stats.total_packets == 0
     end
 
     test "returns disconnected status when socket is nil" do
@@ -259,8 +264,7 @@ defmodule Aprsme.IsTest do
       try do
         result = Aprsme.Is.start_link([])
 
-        assert match?({:error, :test_environment_disabled}, result) or
-                 match?({:error, _}, result)
+        assert match?({:error, _}, result)
       catch
         :exit, _ -> :ok
       after
@@ -438,32 +442,68 @@ defmodule Aprsme.IsTest do
 
     test "dispatches a position-with-timestamp packet" do
       raw = "N0CALL>APRS,WIDE1-1:/092345z3300.00N/09600.00W>Test"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a telemetry packet" do
       raw = "N0CALL>APRS,WIDE1-1:T#001,000,000,000,000,000,00000000"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a status packet" do
       raw = "N0CALL>APRS,WIDE1-1:>Status update text"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a message packet" do
       raw = "N0CALL>APRS,WIDE1-1::KE5ABC   :Hello{001"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches an object packet" do
       raw = "N0CALL>APRS,WIDE1-1:;MyObj    *111111z3300.00N/09600.00W-"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches an item packet" do
       raw = "N0CALL>APRS,WIDE1-1:)MyItem!3300.00N/09600.00W-"
-      capture_log(fn -> Aprsme.Is.dispatch(raw) end)
+
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches an empty string (no-op)" do
@@ -725,7 +765,7 @@ defmodule Aprsme.IsTest do
       capture_log(fn ->
         assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
 
-        assert is_port(new_state.socket) or is_tuple(new_state.socket)
+        assert new_state.socket
         assert is_reference(new_state.timer)
         assert is_reference(new_state.keepalive_timer)
         refute new_state.backpressure_active
@@ -995,7 +1035,7 @@ defmodule Aprsme.IsTest do
       assert status.server == "mock.aprs.test"
       assert status.port == 14_580
       assert status.login_id == "TEST"
-      assert is_map(status.packet_stats)
+      assert status.packet_stats.total_packets == 0
     end
 
     test "mock should handle message sending safely", %{mock_pid: _pid} do
@@ -1051,15 +1091,19 @@ defmodule Aprsme.IsTest do
                end),
                "Test environment should not be configured with real APRS servers"
       end
+
+      # Verify Aprsme.Is returns disconnected status without network calls
+      status = Aprsme.Is.get_status()
+      assert status.connected == false
     end
 
-    test "test environment marker is properly set" do
+    test "test environment and connection config are properly set" do
       assert Mix.env() == :test
       assert Application.get_env(:aprsme, :env) == :test
-    end
-
-    test "APRS-IS connection is disabled in test config" do
       assert Application.get_env(:aprsme, :disable_aprs_connection) == true
+
+      # Verify Aprsme.Is respects the test-only configuration
+      assert Aprsme.Is.init([]) == {:stop, :test_environment_disabled}
     end
   end
 
@@ -1071,7 +1115,6 @@ defmodule Aprsme.IsTest do
       assert status.connected == false
       assert status.uptime_seconds == 0
       assert status.connected_at == nil
-      assert is_map(status.packet_stats)
       assert status.packet_stats.total_packets == 0
     end
 
@@ -1220,37 +1263,52 @@ defmodule Aprsme.IsTest do
     test "dispatches a valid position packet without crashing" do
       raw = "N0CALL>APRS,TCPIP*:!3300.00N/09600.00W#Test station"
 
-      capture_log(fn ->
-        Aprsme.Is.dispatch(raw)
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a weather packet" do
       raw = "N0CALL>APRS,TCPIP*:@092345z3300.00N/09600.00W_090/000g005t077"
 
-      capture_log(fn ->
-        Aprsme.Is.dispatch(raw)
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "handles rescue in dispatch when packet processing raises" do
-      capture_log(fn ->
-        Aprsme.Is.dispatch("???")
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch("???")
+        end)
+
+      assert log =~ "PARSE ERROR"
     end
 
     test "stores bad packet on parse error" do
-      capture_log(fn ->
-        Aprsme.Is.dispatch("not a valid aprs packet at all")
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch("not a valid aprs packet at all")
+        end)
+
+      assert log =~ "PARSE ERROR"
     end
 
     test "dispatches a status packet" do
       raw = "N0CALL>APRS,TCPIP*:>Test status message"
 
-      capture_log(fn ->
-        Aprsme.Is.dispatch(raw)
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
 
     test "handles comment with only whitespace after hash" do
@@ -1302,9 +1360,12 @@ defmodule Aprsme.IsTest do
       # A packet with an SSID and path that exercises full dispatch path
       raw = "W5ISP-9>APRS,TCPIP*,qAR,W5ISP:!3300.00N/09600.00W>PHG2360 Mobile"
 
-      capture_log(fn ->
-        Aprsme.Is.dispatch(raw)
-      end)
+      log =
+        capture_log(fn ->
+          Aprsme.Is.dispatch(raw)
+        end)
+
+      refute log =~ "PARSE ERROR"
     end
   end
 
@@ -1374,7 +1435,7 @@ defmodule Aprsme.IsTest do
         status = Aprsme.Is.get_status()
 
         assert status.connected == false
-        assert is_map(status)
+        assert status.server == "rotate.aprs2.net"
       after
         if Process.whereis(Aprsme.Is) == pid do
           :erlang.unregister(Aprsme.Is)

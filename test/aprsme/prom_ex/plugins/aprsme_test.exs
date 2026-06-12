@@ -10,24 +10,26 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       {:ok, groups: groups}
     end
 
-    test "returns a list of Event structs", %{groups: groups} do
-      assert is_list(groups)
+    test "returns a list of Event structs" do
+      groups = Plugin.event_metrics([])
+      assert groups != []
       assert length(groups) == 7
       assert Enum.all?(groups, &match?(%Event{}, &1))
     end
 
-    test "every Event has a unique group_name and a non-empty metrics list", %{groups: groups} do
+    test "every Event has a unique group_name and a non-empty metrics list" do
+      groups = Plugin.event_metrics([])
       group_names = Enum.map(groups, & &1.group_name)
       assert length(Enum.uniq(group_names)) == length(group_names)
 
       assert Enum.all?(groups, fn %Event{metrics: metrics} ->
-               is_list(metrics) and metrics != []
+               metrics != []
              end)
     end
 
     test "exposes a packet pipeline group", %{groups: groups} do
       group = find_group(groups, :aprsme_packet_pipeline_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
 
       names = metric_names(group)
       assert [:aprsme, :packet_pipeline, :batch, :count] in names
@@ -38,13 +40,13 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "exposes a producer backpressure group", %{groups: groups} do
       group = find_group(groups, :aprsme_packet_producer_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       assert [:aprsme, :packet_producer, :backpressure, :count] in metric_names(group)
     end
 
     test "exposes a spatial pubsub group with all expected metrics", %{groups: groups} do
       group = find_group(groups, :aprsme_spatial_pubsub_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       Enum.each(
@@ -64,7 +66,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "exposes a repo pool group with size/idle/busy/available/queue/total", %{groups: groups} do
       group = find_group(groups, :aprsme_repo_pool_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       assert [:aprsme, :repo, :pool, :size] in names
@@ -77,7 +79,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "exposes a postgres group covering db size, connections, table stats and replication", %{groups: groups} do
       group = find_group(groups, :aprsme_postgres_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       assert [:aprsme, :postgres, :database, :size_bytes] in names
@@ -102,7 +104,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "exposes an api request metrics group", %{groups: groups} do
       group = find_group(groups, :aprsme_api_request_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       assert [:aprsme, :api, :request, :total] in names
@@ -110,7 +112,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "exposes an insert optimizer group", %{groups: groups} do
       group = find_group(groups, :aprsme_insert_optimizer_event_metrics)
-      assert group
+      assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       assert [:aprsme, :insert_optimizer, :batch_size] in names
@@ -119,9 +121,11 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert [:aprsme, :insert_optimizer, :optimizations] in names
     end
 
-    test "every metric carries a non-empty description", %{groups: groups} do
+    test "every metric carries a non-empty description" do
+      groups = Plugin.event_metrics([])
+
       for group <- groups, metric <- group.metrics do
-        assert is_binary(metric.description)
+        assert byte_size(metric.description) > 0
         assert metric.description != ""
       end
     end
@@ -134,10 +138,10 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
           m.name == [:aprsme, :packet_pipeline, :batch, :duration_milliseconds]
         end)
 
-      assert dist
+      assert %{name: _, unit: _, reporter_options: _} = dist
       assert dist.unit == :millisecond
       buckets = Keyword.get(dist.reporter_options, :buckets)
-      assert is_list(buckets)
+      assert buckets != []
       assert 10 in buckets
       assert 10_000 in buckets
     end

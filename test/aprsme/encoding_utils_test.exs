@@ -327,7 +327,6 @@ defmodule Aprsme.EncodingUtilsTest do
     test "converts struct to map and sanitizes" do
       input = %MicE{message: <<0, 72, 73>>}
       result = EncodingUtils.sanitize_packet_strings(input)
-      assert is_map(result)
       assert result[:message] == "HI"
     end
 

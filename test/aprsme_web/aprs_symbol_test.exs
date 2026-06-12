@@ -3,6 +3,8 @@ defmodule AprsmeWeb.AprsSymbolTest do
 
   alias AprsmeWeb.AprsSymbol
 
+  doctest AprsSymbol
+
   describe "overlay symbol rendering" do
     test "D& should show black diamond background from table 1" do
       # Test the get_sprite_info for overlay symbol D&
@@ -152,25 +154,23 @@ defmodule AprsmeWeb.AprsSymbolTest do
   describe "render_marker_html/4 default arg coverage" do
     test "renders without callsign or size args (uses defaults)" do
       html = AprsSymbol.render_marker_html("/", ">")
-      assert is_binary(html)
       assert html =~ "background-image"
     end
 
     test "renders without callsign with explicit size" do
       html = AprsSymbol.render_marker_html("/", ">", nil, 32)
-      assert is_binary(html)
+      assert String.length(html) > 0
     end
 
     test "renders an overlay marker without callsign" do
       html = AprsSymbol.render_marker_html("A", ">", nil)
-      assert is_binary(html)
+      assert String.length(html) > 0
     end
   end
 
   describe "render_style/3 default arg coverage" do
     test "renders an inline style string with default size" do
       style = AprsSymbol.render_style("/", ">")
-      assert is_binary(style)
       assert style =~ "background-image"
     end
 
@@ -184,8 +184,7 @@ defmodule AprsmeWeb.AprsSymbolTest do
     test "non-binary symbol_code yields default ord (?)" do
       # nil/integer symbol_code lands on the catch-all in get_symbol_code_ord/1
       info = AprsSymbol.get_sprite_info("/", nil)
-      assert is_map(info)
-      assert is_binary(info.sprite_file)
+      assert String.length(info.sprite_file) > 0
     end
   end
 

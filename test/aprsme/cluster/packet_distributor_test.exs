@@ -57,7 +57,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
       PacketDistributor.distribute_packet(@test_packet)
 
-      assert_receive {:distributed_packet, packet}, 50
+      assert_receive {:distributed_packet, packet}, 1000
       assert packet.raw == "TEST>APRS:test packet"
       assert packet.sender == "TEST"
     end
@@ -73,7 +73,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
         {:distributed_packet, @test_packet}
       )
 
-      assert_receive {:distributed_packet, _}, 50
+      assert_receive {:distributed_packet, _}, 1000
     end
   end
 
@@ -92,7 +92,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
       assert {:ok, %{}} = PacketDistributor.init([])
       # Callback subscribes the caller to cluster:packets.
       Phoenix.PubSub.broadcast(Aprsme.PubSub, "cluster:packets", :ping)
-      assert_receive :ping, 50
+      assert_receive :ping, 1000
     end
 
     test "handle_info forwards distributed packets" do

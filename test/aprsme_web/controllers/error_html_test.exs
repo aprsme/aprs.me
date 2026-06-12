@@ -22,6 +22,6 @@ defmodule AprsmeWeb.ErrorHTMLTest do
   end
 
   test "unknown template falls through to the delegated default" do
-    assert is_binary(AprsmeWeb.ErrorHTML.render("999.html", %{}))
+    assert String.length(AprsmeWeb.ErrorHTML.render("999.html", %{})) > 0
   end
 end

@@ -5,6 +5,8 @@ defmodule Aprsme.Application do
 
   use Application
 
+  require Logger
+
   # Configure Oban for background jobs
 
   @impl true
@@ -118,8 +120,6 @@ defmodule Aprsme.Application do
     if auto_migrate and not cluster_enabled do
       do_migrate(true)
     else
-      require Logger
-
       if cluster_enabled do
         Logger.info("Skipping auto-migration in cluster mode")
       else
@@ -130,8 +130,6 @@ defmodule Aprsme.Application do
     # Gettext translations are automatically compiled during Mix compilation
   rescue
     error ->
-      require Logger
-
       Logger.error("Failed to run migrations: #{inspect(error)}")
       # Don't crash the application, just log the error
       :ok
@@ -176,8 +174,6 @@ defmodule Aprsme.Application do
   end
 
   defp do_migrate(true) do
-    require Logger
-
     Logger.info("Running database migrations...")
     Aprsme.Release.migrate()
     Logger.info("Database migrations completed")
@@ -188,8 +184,6 @@ defmodule Aprsme.Application do
   end
 
   defp redis_children do
-    require Logger
-
     Logger.info("Starting ETS-based caching and rate limiting")
 
     # Create ETS tables for caching — use :public so the Cache GenServer (a separate process)

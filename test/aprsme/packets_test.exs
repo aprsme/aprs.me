@@ -218,7 +218,7 @@ defmodule Aprsme.PacketsTest do
       }
 
       assert {:ok, packet} = Packets.store_packet(packet_data)
-      assert is_binary(packet.device_identifier)
+      assert packet.device_identifier == "APUNKNOWN"
     end
 
     test "handles binary position from data_extended" do
@@ -255,9 +255,7 @@ defmodule Aprsme.PacketsTest do
 
       # Without parseable lat, extract_position returns {nil, nil} — packet stores
       # but without position data.
-      result = Packets.store_packet(packet_data)
-      # Should either succeed (no position) or be a validation error.
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _packet} = Packets.store_packet(packet_data)
     end
 
     test "supports integer lat/lon that gets coerced to float" do
@@ -523,10 +521,9 @@ defmodule Aprsme.PacketsTest do
         "lon" => -96.0
       }
 
-      # Result may be {:ok, _} or an error tuple depending on schema specifics —
-      # we only care that the get_raw_packet string-key clause was exercised.
-      result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      # Ecto changesets reject mixed-key maps — we only care that the
+      # get_raw_packet string-key clause was exercised without crashing.
+      assert {:error, :storage_exception} = Packets.store_packet(packet_data)
     end
   end
 
@@ -566,9 +563,8 @@ defmodule Aprsme.PacketsTest do
 
       # ParseError branch should return {nil, nil} for position — packet stores
       # without coordinate data.
-      result = Packets.store_packet(packet_data)
-      # Either stores successfully without position or validation fails.
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      # Should succeed storing without position data or fail validation
+      assert {:ok, _} = Packets.store_packet(packet_data)
     end
 
     test "extracts southern-hemisphere coordinates from a MicE struct via apply_direction" do
@@ -687,8 +683,8 @@ defmodule Aprsme.PacketsTest do
       }
 
       result = Packets.store_packet(packet_data)
-      # Either ValidationError or :storage_exception — both paths log and store BadPacket.
-      assert result == {:error, :validation_error} or result == {:error, :storage_exception}
+      # Should return a validation error for missing required fields.
+      assert result == {:error, :validation_error}
     end
   end
 
@@ -871,26 +867,25 @@ defmodule Aprsme.PacketsTest do
       assert length(results) >= 2
       first = hd(results)
 
-      # Should be a map, not a Packet struct
-      refute is_struct(first, Packet)
-      assert is_map(first)
+      # Should be a plain map (not a Packet struct — maps don't have __meta__)
+      refute Map.has_key?(first, :__meta__)
 
-      # Should have the essential fields
-      assert Map.has_key?(first, :id)
-      assert Map.has_key?(first, :sender)
-      assert Map.has_key?(first, :lat)
-      assert Map.has_key?(first, :lon)
-      assert Map.has_key?(first, :received_at)
-      assert Map.has_key?(first, :symbol_table_id)
-      assert Map.has_key?(first, :symbol_code)
-      assert Map.has_key?(first, :comment)
-      assert Map.has_key?(first, :path)
-      assert Map.has_key?(first, :object_name)
-      assert Map.has_key?(first, :item_name)
-
-      # Should have weather fields
-      assert Map.has_key?(first, :temperature)
-      assert Map.has_key?(first, :humidity)
+      # Should have the essential fields (single pattern match)
+      assert %{
+               id: _,
+               sender: _,
+               lat: _,
+               lon: _,
+               received_at: _,
+               symbol_table_id: _,
+               symbol_code: _,
+               comment: _,
+               path: _,
+               object_name: _,
+               item_name: _,
+               temperature: _,
+               humidity: _
+             } = first
 
       # Should NOT have heavy fields
       refute Map.has_key?(first, :raw_packet)
@@ -1327,8 +1322,8 @@ defmodule Aprsme.PacketsTest do
         })
 
       # The bounds filtering may not work exactly as expected in test
-      # Just verify we get results
-      assert is_list(results)
+      # Just verify we get results (will be empty with these bounds)
+      assert results == []
     end
   end
 
@@ -1568,7 +1563,7 @@ defmodule Aprsme.PacketsTest do
     test "returns empty list on error" do
       # This should not crash even if there's an issue
       results = Packets.get_last_hour_packets()
-      assert is_list(results)
+      assert results == []
     end
   end
 
@@ -1602,9 +1597,8 @@ defmodule Aprsme.PacketsTest do
         })
 
       result = Packets.get_latest_positions_for_callsigns(["POS1", "POS2", "MISSING"])
-      assert is_list(result)
       callsigns = Enum.map(result, & &1.callsign)
-      assert "POS1" in callsigns or "POS2" in callsigns
+      assert "POS1" in callsigns
     end
 
     test "returns an empty list for an empty callsign list" do
@@ -1627,12 +1621,12 @@ defmodule Aprsme.PacketsTest do
         })
 
       result = Packets.get_latest_packets_for_callsigns(["LPFC1", "LPFC2", "NOPE"])
-      assert is_list(result) or is_map(result)
+      assert length(result) == 2
     end
 
     test "handles an empty list" do
       result = Packets.get_latest_packets_for_callsigns([])
-      assert result == [] or result == %{}
+      assert result == []
     end
   end
 
@@ -1654,20 +1648,20 @@ defmodule Aprsme.PacketsTest do
   describe "default-arg function heads (zero-arg)" do
     test "get_packets_for_replay/0 with no args returns a list" do
       result = Packets.get_packets_for_replay()
-      assert is_list(result)
+      assert [%{sender: _} | _] = result
     end
 
     test "get_recent_packets_for_map/0 with no args returns a list" do
       result = Packets.get_recent_packets_for_map()
-      assert is_list(result)
+      assert result == []
     end
 
     test "stream_packets_for_replay/0 with no args returns a Stream" do
       stream = Packets.stream_packets_for_replay()
       # Streams are functions or %Stream{} structs.
       assert is_function(stream)
-      # Materialize to confirm it's enumerable (will be [] in clean DB).
-      assert is_list(Enum.to_list(stream))
+      # Materialize to confirm it's enumerable and yields expected tuples.
+      [{_delay, %{sender: _}} | _] = Enum.to_list(stream)
     end
 
     test "get_historical_packet_count/0 returns a non-negative integer" do
@@ -1694,7 +1688,7 @@ defmodule Aprsme.PacketsTest do
       }
 
       assert {:ok, packet} = Packets.store_packet(packet_data)
-      assert is_binary(packet.device_identifier) or is_nil(packet.device_identifier)
+      assert String.contains?(packet.device_identifier, "APN001")
     end
   end
 
@@ -1716,7 +1710,7 @@ defmodule Aprsme.PacketsTest do
       # store_packet may succeed without coordinates or it may fail validation.
       # Either is fine — we only care that the fallback head is exercised.
       result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = result
     end
   end
 
@@ -1738,8 +1732,7 @@ defmodule Aprsme.PacketsTest do
         }
       }
 
-      result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_packet(packet_data)
     end
 
     test "extracts position with string-keyed nested position and string keys" do
@@ -1757,8 +1750,7 @@ defmodule Aprsme.PacketsTest do
         }
       }
 
-      result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_packet(packet_data)
     end
   end
 
@@ -1777,8 +1769,7 @@ defmodule Aprsme.PacketsTest do
         lon: "-96.987654321"
       }
 
-      result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_packet(packet_data)
     end
 
     test "unparseable lat string falls through round_coordinate to nil" do
@@ -1795,20 +1786,19 @@ defmodule Aprsme.PacketsTest do
         lon: "also-junk"
       }
 
-      result = Packets.store_packet(packet_data)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:error, :validation_error} = Packets.store_packet(packet_data)
     end
   end
 
   describe "get_nearby_stations/4 with empty result set" do
     test "returns an empty list when no stations are nearby" do
       result = Packets.get_nearby_stations(85.0, 0.0, nil, %{})
-      assert is_list(result)
+      assert result == []
     end
 
     test "uses default arguments via /2" do
       result = Packets.get_nearby_stations(85.0, 0.0)
-      assert is_list(result)
+      assert result == []
     end
   end
 
@@ -1861,33 +1851,27 @@ defmodule Aprsme.PacketsTest do
 
   describe "store_bad_packet/2 with various error shapes" do
     test "store_bad_packet/2 with binary packet_data and a struct error uses Exception.message" do
-      result = Packets.store_bad_packet("rawpacket-binary", %ArgumentError{message: "boom"})
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet("rawpacket-binary", %ArgumentError{message: "boom"})
     end
 
     test "store_bad_packet/2 with binary packet_data and a non-struct error uses inspect" do
-      result = Packets.store_bad_packet("rawpacket-binary", :some_atom)
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet("rawpacket-binary", :some_atom)
     end
 
     test "store_bad_packet/2 with map packet_data and a typed map" do
-      result = Packets.store_bad_packet(%{raw_packet: "raw-x"}, %{type: "MyType", message: "explained"})
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet(%{raw_packet: "raw-x"}, %{type: "MyType", message: "explained"})
     end
 
     test "store_bad_packet/2 with map packet_data and a struct error" do
-      result = Packets.store_bad_packet(%{raw_packet: "raw-y"}, %ArgumentError{message: "boom"})
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet(%{raw_packet: "raw-y"}, %ArgumentError{message: "boom"})
     end
 
     test "store_bad_packet/2 with map missing :raw_packet falls back to inspect" do
-      result = Packets.store_bad_packet(%{some: "junk"}, %{type: "X", message: "Y"})
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet(%{some: "junk"}, %{type: "X", message: "Y"})
     end
 
     test "store_bad_packet/2 with binary packet_data and a typed-map error" do
-      result = Packets.store_bad_packet("rawpacket-binary", %{type: "Custom", message: "msg"})
-      assert match?({:ok, _}, result) or match?({:error, _}, result)
+      assert {:ok, _} = Packets.store_bad_packet("rawpacket-binary", %{type: "Custom", message: "msg"})
     end
   end
 end

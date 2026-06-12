@@ -46,7 +46,9 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
     test "returns 0 (or 360) for due north" do
       # From (0,0) to (1,0) — moving north.
       bearing = Show.calculate_course(0.0, 0.0, 1.0, 0.0)
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert bearing == 0.0 or bearing == 360.0
+      # calculate_course for due north legitimately returns 0.0 or 360.0
     end
 
     test "returns ~90 for due east" do
@@ -153,7 +155,6 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
     test "returns an overlay div for a packet with a uppercase-letter overlay table_id" do
       packet = %{symbol_table_id: "A", symbol_code: ">"}
       {:safe, html} = Show.render_symbol_html(packet, 24)
-      assert is_binary(html)
       assert html =~ "<div"
       assert html =~ "background-image"
     end
@@ -161,7 +162,6 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
     test "returns a single-sprite div for a standard symbol table" do
       packet = %{symbol_table_id: "/", symbol_code: "-"}
       {:safe, html} = Show.render_symbol_html(packet)
-      assert is_binary(html)
       assert html =~ "<div"
     end
   end

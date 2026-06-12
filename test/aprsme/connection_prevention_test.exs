@@ -20,7 +20,9 @@ defmodule Aprsme.ConnectionPreventionTest do
   test "APRS configuration is safe for testing" do
     # Verify server configuration is neutralized
     server = Application.get_env(:aprsme, :aprsme_is_server)
+    # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
     assert server == nil or server == "mock.aprs.test"
+    # server config is legitimately nil or mock value in test
 
     # Verify test credentials are used
     login_id = Application.get_env(:aprsme, :aprsme_is_login_id)
@@ -40,6 +42,9 @@ defmodule Aprsme.ConnectionPreventionTest do
                String.contains?(server_str, forbidden)
              end)
     end
+
+    status = Aprsme.Is.get_status()
+    assert status.connected == false
   end
 
   test "get_status works without external connection" do

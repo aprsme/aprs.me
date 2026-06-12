@@ -29,7 +29,7 @@ defmodule AprsIsMockTest do
       assert status.server == "mock.aprs.test"
       assert status.port == 14_580
       assert is_nil(status.connected_at)
-      assert is_map(status.packet_stats)
+      assert status.packet_stats == %{}
       assert status.stored_packet_count == 0
     end
 

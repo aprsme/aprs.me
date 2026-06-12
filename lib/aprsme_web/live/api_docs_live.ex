@@ -853,7 +853,7 @@ defmodule AprsmeWeb.ApiDocsLive do
             </p>
 
             <div class="max-w-md">
-              <form phx-submit="test_api" class="space-y-4">
+              <form phx-submit="test_api" phx-change="test_api_form" id="test-api-form" class="space-y-4">
                 <div>
                   <label for="test_callsign" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
                     Callsign (e.g., N0CALL or N0CALL-9)

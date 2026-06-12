@@ -99,7 +99,7 @@ defmodule Aprsme.StreamingPacketsPubSubTest do
 
       # Verify subscriber1 gets the packet
       send(subscriber1, {:check, self()})
-      assert_receive {:DOWN, ^ref1, :process, ^subscriber1, :normal}, 100
+      assert_receive {:DOWN, ^ref1, :process, ^subscriber1, :normal}, 1000
 
       # Verify subscriber2 is still alive (didn't receive packet)
       Process.alive?(subscriber2)

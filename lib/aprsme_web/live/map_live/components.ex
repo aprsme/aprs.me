@@ -174,7 +174,7 @@ defmodule AprsmeWeb.MapLive.Components do
   defp callsign_filter(assigns) do
     ~H"""
     <div>
-      <form phx-submit="filter_callsign" class="relative">
+      <form phx-submit="filter_callsign" phx-change="filter_callsign_form" id="filter-callsign-form" class="relative">
         <input
           type="text"
           name="callsign"

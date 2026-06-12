@@ -69,7 +69,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, 1)
-      assert is_map(result.assigns)
+      %{assigns: assigns} = result
+      assert assigns.loading_batch == 1
     end
 
     test "non-empty tracked callsign with non-zero batch_offset hits the fallthrough" do
@@ -85,7 +86,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       # batch_offset != 0 means maybe_include_latest_packet hits the catch-all
       # at line 309 (returns recent_packets unchanged).
       result = HistoricalLoader.load_historical_batch(socket, 1, 1)
-      assert is_map(result.assigns)
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
     end
   end
 
@@ -114,7 +116,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, 1)
-      assert is_map(result.assigns)
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
     end
 
     test "load_historical_batch with a tracked callsign exercises maybe_include_latest_packet" do
@@ -128,7 +131,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, 1)
-      assert is_map(result.assigns)
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
     end
 
     test "load_historical_batch with stale generation is a no-op" do
@@ -143,7 +147,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       # Pass an older generation — should bail out without doing work.
       result = HistoricalLoader.load_historical_batch(socket, 0, 1)
-      assert is_map(result.assigns)
+      assert result == socket
     end
   end
 
@@ -156,7 +160,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.cancel_pending_loads(socket)
 
-      assert result.assigns.pending_batch_tasks == []
+      %{assigns: assigns} = result
+      assert assigns.pending_batch_tasks == []
       # Timers should no longer be active (returns false after cancel).
       assert Process.cancel_timer(timer1) == false
       assert Process.cancel_timer(timer2) == false
@@ -165,7 +170,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     test "is a no-op when no timers are pending" do
       socket = build_socket(%{pending_batch_tasks: []})
       result = HistoricalLoader.cancel_pending_loads(socket)
-      assert result.assigns.pending_batch_tasks == []
+      %{assigns: assigns} = result
+      assert assigns.pending_batch_tasks == []
     end
   end
 
@@ -198,13 +204,13 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       # loading_batch / historical_loading / generation before calling into
       # do_load_historical_batch.
       result = HistoricalLoader.start_progressive_historical_loading(socket)
-      assert result.assigns.loading_generation == 1
-      assert result.assigns.historical_loading
-      assert result.assigns.historical_cursor == nil
+      %{assigns: assigns} = result
+      assert assigns.loading_generation == 1
+      assert assigns.historical_loading
+      assert assigns.historical_cursor == nil
       # With map_zoom 5, progressive (non-single-batch) path is used —
       # total_batches should be a positive integer determined by the zoom.
-      assert is_integer(result.assigns.total_batches)
-      assert result.assigns.total_batches >= 2
+      assert assigns.total_batches >= 2
     end
 
     test "uses a single batch at high zoom" do
@@ -216,8 +222,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
-      assert result.assigns.total_batches == 1
-      assert result.assigns.historical_loading
+      %{assigns: assigns} = result
+      assert assigns.total_batches == 1
+      assert assigns.historical_loading
     end
 
     test "cancels pending timers on restart" do
@@ -233,8 +240,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
-      assert result.assigns.loading_generation == 4
-      assert result.assigns.pending_batch_tasks == []
+      %{assigns: assigns} = result
+      assert assigns.loading_generation == 4
+      assert assigns.pending_batch_tasks == []
       # Original timer should have been cancelled.
       assert Process.cancel_timer(timer) == false
     end
@@ -256,8 +264,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
 
       # Loading should be marked complete and batch advanced.
-      refute result.assigns.historical_loading
-      assert result.assigns.loading_batch == 1
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
+      assert assigns.loading_batch == 1
     end
 
     test "advances loading_batch when packets come back from the mock" do
@@ -291,7 +300,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
 
       # Either loading complete (under-full batch) or advanced a batch.
-      assert result.assigns.loading_batch >= 1
+      %{assigns: assigns} = result
+      assert assigns.loading_batch >= 1
     end
 
     test "handles empty result with pending bounds set" do
@@ -307,10 +317,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
-      refute result.assigns.historical_loading
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
       # process_pending_bounds is sent when loading completes with pending bounds.
       assert_received {:process_pending_bounds}
-      refute result.assigns.historical_loading
     end
   end
 
@@ -327,10 +337,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
 
-      assert result.assigns.loading_generation == 1
+      %{assigns: assigns} = result
+      assert assigns.loading_generation == 1
       # With empty mock results at low zoom, the first batch completes and
       # historical_loading flips back to false.
-      refute result.assigns.historical_loading
+      refute assigns.historical_loading
     end
   end
 
@@ -366,7 +377,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
       # Cursor should be set from last packet.
-      assert result.assigns.historical_cursor == %{received_at: now, id: "cursor-test-1"}
+      %{assigns: assigns} = result
+      assert assigns.historical_cursor == %{received_at: now, id: "cursor-test-1"}
     end
   end
 
@@ -402,8 +414,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
-      # Still advanced loading state even when all packets were filtered.
-      assert is_map(result.assigns)
+      # The pipeline handles the filtered packet gracefully.
+      %{assigns: assigns} = result
+      assert assigns.loading_generation == 1
     end
   end
 
@@ -421,8 +434,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       result = HistoricalLoader.start_progressive_historical_loading(socket)
 
       # High zoom → total_batches set to 1 for single-batch path.
-      assert result.assigns.total_batches == 1
-      assert result.assigns.loading_generation == 1
+      %{assigns: assigns} = result
+      assert assigns.total_batches == 1
+      assert assigns.loading_generation == 1
     end
   end
 
@@ -499,7 +513,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
       # Packet should be merged into historical_packets map.
-      assert map_size(result.assigns.historical_packets) >= 1
+      %{assigns: assigns} = result
+      assert map_size(assigns.historical_packets) >= 1
     end
   end
 
@@ -532,8 +547,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
       # Cursor not advanced since no valid id was found.
-      assert result.assigns.historical_cursor == nil
+      assert assigns.historical_cursor == nil
     end
   end
 
@@ -551,7 +567,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
-      assert is_map(result.assigns)
+      %{assigns: assigns} = result
+      assert %{loading_generation: _} = assigns
     end
   end
 
@@ -586,9 +603,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
       # The string-keyed id was placed into historical_packets via the
       # get_packet_key/1 string-key clause.
-      assert is_map(result.assigns.historical_packets)
+      assert map_size(assigns.historical_packets) >= 1
     end
   end
 
@@ -604,8 +622,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
+      %{assigns: assigns} = result
       # Catch-all clause produces 5 batches.
-      assert result.assigns.total_batches == 5
+      assert assigns.total_batches == 5
     end
   end
 
@@ -653,8 +672,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
       # After pruning, the historical_packets size should be <= 5000.
-      assert map_size(result.assigns.historical_packets) <= 5_000
+      assert map_size(assigns.historical_packets) <= 5_000
     end
   end
 
@@ -691,9 +711,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
       # Saturated + total_batches >= 5 → non-final → handle_zoom_based_display
       # with is_final_batch=false hits the else-branch returning socket.
-      assert is_map(result.assigns)
+      assert %{loading_generation: _} = assigns
     end
   end
 
@@ -712,7 +733,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       # batch_offset 3 with limit-1500 (zoom 10) and batch_size 500 →
       # packets_so_far = 3 * 500 = 1500 ≥ max → finish_historical_loading.
       result = HistoricalLoader.load_historical_batch(socket, 3, nil)
-      refute result.assigns.historical_loading
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
       # process_pending_bounds was sent.
       assert_received {:process_pending_bounds}
     end
@@ -754,9 +776,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
 
       # maybe_schedule_next_batch should have queued a timer.
-      assert is_list(result.assigns.pending_batch_tasks)
+      assert is_list(assigns.pending_batch_tasks) and assigns.pending_batch_tasks != []
     end
   end
 
@@ -774,8 +797,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       result = HistoricalLoader.load_historical_batch(socket, 3, nil)
+      %{assigns: assigns} = result
       # finish_historical_loading flips historical_loading off.
-      refute result.assigns.historical_loading
+      refute assigns.historical_loading
     end
   end
 end

@@ -24,8 +24,6 @@ defmodule Aprsme.Packets do
   """
   @spec store_packet(map()) :: {:ok, struct()} | {:error, :validation_error | :storage_exception}
   def store_packet(packet_data) do
-    require Logger
-
     with {:ok, sanitized_data} <- sanitize_packet_data(packet_data),
          {:ok, packet_attrs} <- build_packet_attrs(sanitized_data),
          {:ok, packet} <- insert_packet(packet_attrs, packet_data) do
@@ -658,14 +656,10 @@ defmodule Aprsme.Packets do
     end
   rescue
     DBConnection.ConnectionError ->
-      require Logger
-
       Logger.warning("Database connection error in get_total_packet_count, returning 0")
       0
 
     error ->
-      require Logger
-
       Logger.error("Error getting total packet count: #{inspect(error)}")
       0
   end
@@ -770,8 +764,6 @@ defmodule Aprsme.Packets do
   """
   @spec get_latest_weather_packet(String.t()) :: struct() | nil
   def get_latest_weather_packet(callsign) when is_binary(callsign) do
-    import Ecto.Query
-
     query =
       from p in Packet,
         where: p.sender == ^callsign,

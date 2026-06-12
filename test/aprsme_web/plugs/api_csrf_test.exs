@@ -107,7 +107,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
 
     # We don't assert pass/fail because Plug.CSRFProtection's internal logic
     # may treat these differently — but the call exercises the code path.
-    assert conn.halted == true or conn.halted == false
+    assert conn.halted in [true, false]
   end
 
   test "rescue branch handles errors during token validation", %{conn: conn} do

@@ -320,7 +320,6 @@ defmodule AprsmeWeb.UserSettingsLive do
       |> assign(:email_form_current_password, nil)
       |> assign(:callsign_form_current_password, nil)
       |> assign(:current_email, user.email)
-      |> assign(:current_callsign, user.callsign)
       |> assign(:email_changeset, Accounts.change_user_email(user))
       |> assign(:callsign_changeset, Accounts.change_user_callsign(user))
       |> assign(:password_changeset, Accounts.change_user_password(user))

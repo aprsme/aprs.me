@@ -26,7 +26,6 @@ defmodule AprsmeWeb.ThemeManagerTest do
   describe "get_theme_colors/1" do
     test "returns dark-themed colors for 'dark'" do
       colors = ThemeManager.get_theme_colors("dark")
-      assert is_map(colors)
       assert colors.text == "#e5e7eb"
       assert colors.grid == "#374151"
       assert colors.primary == "#3b82f6"
@@ -68,29 +67,33 @@ defmodule AprsmeWeb.ThemeManagerTest do
     test "initializes with stored theme from session" do
       socket = %Socket{assigns: %{__changed__: %{}}}
       result = ThemeManager.init_theme(socket, %{"theme" => "dark"})
-      assert result.assigns.theme == "dark"
-      assert result.assigns.resolved_theme == "dark"
-      assert is_map(result.assigns.theme_colors)
+      assigns = Map.get(result, :assigns)
+      assert assigns.theme == "dark"
+      assert assigns.resolved_theme == "dark"
+      assert assigns.theme_colors.text == "#111827"
     end
 
     test "defaults to 'auto' when no session theme" do
       socket = %Socket{assigns: %{__changed__: %{}}}
       result = ThemeManager.init_theme(socket, %{})
-      assert result.assigns.theme == "auto"
+      assigns = Map.get(result, :assigns)
+      assert assigns.theme == "auto"
       # system_preference is "light" in this module
-      assert result.assigns.resolved_theme == "light"
+      assert assigns.resolved_theme == "light"
     end
 
     test "ignores unknown stored themes, defaulting to auto" do
       socket = %Socket{assigns: %{__changed__: %{}}}
       result = ThemeManager.init_theme(socket, %{"theme" => "neon"})
-      assert result.assigns.theme == "auto"
+      assigns = Map.get(result, :assigns)
+      assert assigns.theme == "auto"
     end
 
     test "defaults to auto when session arg is omitted" do
       socket = %Socket{assigns: %{__changed__: %{}}}
       result = ThemeManager.init_theme(socket)
-      assert result.assigns.theme == "auto"
+      assigns = Map.get(result, :assigns)
+      assert assigns.theme == "auto"
     end
   end
 
@@ -103,8 +106,9 @@ defmodule AprsmeWeb.ThemeManagerTest do
     test "updates assigns for valid themes" do
       socket = %Socket{assigns: %{__changed__: %{}}}
       result = ThemeManager.handle_theme_change(socket, "dark")
-      assert result.assigns.theme == "dark"
-      assert result.assigns.resolved_theme == "dark"
+      assigns = Map.get(result, :assigns)
+      assert assigns.theme == "dark"
+      assert assigns.resolved_theme == "dark"
     end
   end
 

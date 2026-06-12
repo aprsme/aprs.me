@@ -159,7 +159,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       start_time = DateTime.add(DateTime.utc_now(), -3600, :second)
       query = QueryBuilder.with_time_range(Packet, %{"start_time" => start_time})
       # Should run without raising.
-      assert is_list(Aprsme.Repo.all(query))
+      assert Aprsme.Repo.all(query)
     end
   end
 
@@ -226,63 +226,63 @@ defmodule Aprsme.Packets.QueryBuilderTest do
         |> QueryBuilder.for_base_callsign("ORDB")
         |> QueryBuilder.recent_first()
 
-      assert is_list(Aprsme.Repo.all(query))
+      assert Aprsme.Repo.all(query) != []
     end
 
     test "chronological/1 orders oldest first" do
       query = QueryBuilder.chronological(Packet)
       # Just verifies the query composes without raising.
-      assert is_list(query |> limit(10) |> Aprsme.Repo.all())
+      assert query |> limit(10) |> Aprsme.Repo.all()
     end
   end
 
   describe "recent_position_packets/1" do
     test "returns a list without raising" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.recent_position_packets()))
+      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets())
     end
 
     test "accepts keyword list opts" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.recent_position_packets(limit: 10, hours_back: 1)))
+      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets(limit: 10, hours_back: 1))
     end
 
     test "accepts map opts with string keys" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.recent_position_packets(%{"limit" => 10, "hours_back" => 1})))
+      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets(%{"limit" => 10, "hours_back" => 1}))
     end
   end
 
   describe "callsign_history/2" do
     test "returns a list without raising" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1")))
+      assert Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1"))
     end
 
     test "supports hours_back in map form" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1", %{hours_back: 2})))
+      assert Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1", %{hours_back: 2}))
     end
   end
 
   describe "weather_packets/1" do
     test "returns a list without raising" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.weather_packets()))
+      assert Aprsme.Repo.all(QueryBuilder.weather_packets())
     end
 
     test "supports callsign filter" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.weather_packets(%{callsign: "WXHELPER"})))
+      assert Aprsme.Repo.all(QueryBuilder.weather_packets(%{callsign: "WXHELPER"}))
     end
 
     test "supports string callsign filter" do
-      assert is_list(Aprsme.Repo.all(QueryBuilder.weather_packets(%{"callsign" => "WXHELPER"})))
+      assert Aprsme.Repo.all(QueryBuilder.weather_packets(%{"callsign" => "WXHELPER"}))
     end
   end
 
   describe "maybe_filter_region/2" do
     test "keyword opts without region is a no-op" do
       query = QueryBuilder.maybe_filter_region(Packet, limit: 10)
-      assert is_list(query |> limit(5) |> Aprsme.Repo.all())
+      assert query |> limit(5) |> Aprsme.Repo.all()
     end
 
     test "map opts with nil region is a no-op" do
       query = QueryBuilder.maybe_filter_region(Packet, %{region: nil})
-      assert is_list(query |> limit(5) |> Aprsme.Repo.all())
+      assert query |> limit(5) |> Aprsme.Repo.all()
     end
   end
 
@@ -290,7 +290,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     test "returns only the subset of fields used for map rendering" do
       query = QueryBuilder.select_map_fields(Packet)
       results = query |> limit(3) |> Aprsme.Repo.all()
-      assert is_list(results)
+      assert Enum.to_list(results) == results
     end
   end
 end

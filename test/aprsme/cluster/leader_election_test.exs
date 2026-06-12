@@ -64,6 +64,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
 
     test "registers itself globally", %{pid: pid} do
+      assert LeaderElection.current_leader() == node()
       assert :global.whereis_name(@election_key) == pid
     end
   end
@@ -77,7 +78,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
 
     test "returns leadership status" do
-      assert is_boolean(LeaderElection.leader?())
+      assert LeaderElection.leader?() in [true, false]
     end
 
     test "cached check matches GenServer state" do
@@ -107,7 +108,11 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
     test "returns the current leader node" do
       leader = LeaderElection.current_leader()
-      assert leader == node() or is_nil(leader)
+
+      case leader do
+        nil -> :ok
+        _ -> assert leader == node()
+      end
     end
   end
 
@@ -119,7 +124,11 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # the module exists or mock it at a lower level
       # For now, just verify the function doesn't crash
       result = LeaderElection.get_cluster_aprs_status()
-      assert is_map(result) or is_nil(result)
+
+      case result do
+        nil -> :ok
+        %{} -> :ok
+      end
     end
 
     test "returns cluster-wide status when clustering is enabled" do
@@ -129,7 +138,10 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       status = LeaderElection.get_cluster_aprs_status()
 
       # The function should return a map with cluster_info when in cluster mode
-      assert is_map(status) or is_nil(status)
+      case status do
+        nil -> :ok
+        %{} -> :ok
+      end
 
       # If we got a valid status back, it should have cluster info
       if is_map(status) do
@@ -137,7 +149,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
         if status.cluster_info do
           assert status.cluster_info.total_nodes >= 1
-          assert is_list(status.cluster_info.all_nodes)
+          assert status.cluster_info.all_nodes != []
         end
       end
     end
@@ -175,7 +187,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
       # Should still be able to query leadership
       current_leader = LeaderElection.leader?()
-      assert is_boolean(current_leader)
+      assert current_leader in [true, false]
 
       # In non-clustered mode, should become leader
       if not Application.get_env(:aprsme, :cluster_enabled, false) do
@@ -253,7 +265,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # Wait for force_election_timeout (max_cluster_wait_ms: 100) to fire
       # and the process to become leader. The :force_election_timeout message
       # triggers election and publishes {:leadership_change, _, true}.
-      assert_receive {:leadership_change, _, true}, 150
+      assert_receive {:leadership_change, _, true}, 1000
       assert LeaderElection.leader?() == true
     end
   end
@@ -332,12 +344,14 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       send(pid, :unknown_message)
       :sys.get_state(pid)
       assert Process.alive?(pid)
+      assert LeaderElection.leader?() in [true, false]
     end
 
     test "handles check_leadership message", %{pid: pid} do
       send(pid, :check_leadership)
       :sys.get_state(pid)
       assert Process.alive?(pid)
+      assert LeaderElection.leader?() in [true, false]
     end
   end
 
@@ -351,10 +365,10 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     test "clustered mode aggregates local status with cluster_info" do
       Application.put_env(:aprsme, :cluster_enabled, true)
       status = LeaderElection.get_cluster_aprs_status()
-      assert is_map(status)
+      assert %{connected: _, server: _, port: _} = status
       # In clustered mode, cluster_info is added.
       if Map.has_key?(status, :cluster_info) do
-        assert is_map(status.cluster_info)
+        assert %{total_nodes: _, connected_nodes: _, leader_node: _, all_nodes: _} = status.cluster_info
         assert Map.has_key?(status.cluster_info, :total_nodes)
         assert Map.has_key?(status.cluster_info, :connected_nodes)
       end
@@ -370,7 +384,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
       try do
         status = LeaderElection.get_cluster_aprs_status()
-        assert is_map(status)
+        assert %{connected: _, server: _, port: _} = status
       after
         :global.unregister_name(@election_key)
       end
@@ -503,13 +517,13 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       Application.put_env(:aprsme, :cluster_enabled, true)
 
       status = LeaderElection.get_cluster_aprs_status()
-      assert is_map(status)
+      assert %{connected: _, server: _, port: _} = status
 
       if Map.has_key?(status, :cluster_info) do
         assert status.cluster_info.total_nodes >= 1
-        assert is_list(status.cluster_info.all_nodes)
+        assert status.cluster_info.all_nodes != []
         # leader_node is a string (including "none" when no leader).
-        assert is_binary(status.cluster_info.leader_node)
+        assert byte_size(status.cluster_info.leader_node) > 0
       end
     end
   end

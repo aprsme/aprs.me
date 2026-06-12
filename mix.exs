@@ -111,7 +111,8 @@ defmodule Aprsme.MixProject do
       {:stream_data, "~> 1.3", only: [:dev, :test]},
       {:mox, "~> 1.2", only: :test},
       {:styler, "~> 1.10", only: :dev, runtime: false},
-      {:hammer, "~> 7.0"}
+      {:hammer, "~> 7.0"},
+      {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false}
     ]
   end
 

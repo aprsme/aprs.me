@@ -12,15 +12,15 @@ defmodule AprsmeWeb.Api.V1.ChangesetJSONTest do
     test "returns validation_error envelope with details" do
       result = ChangesetJSON.render("error.json", %{changeset: invalid_changeset()})
       assert result.error.code == "validation_error"
-      assert is_binary(result.error.message)
-      assert is_map(result.error.details)
+      assert String.length(result.error.message) > 0
+      assert Map.has_key?(result.error.details, :identifier)
     end
 
     test "details include the failing field" do
       result = ChangesetJSON.render("error.json", %{changeset: invalid_changeset()})
       assert Map.has_key?(result.error.details, :identifier)
       [msg | _] = result.error.details.identifier
-      assert is_binary(msg)
+      assert String.length(msg) > 0
     end
 
     test "interpolates values from error opts" do

@@ -8,7 +8,6 @@ defmodule AprsmeWeb.LayoutsTest do
   describe "body_class/1" do
     test "returns the default light/dark-aware class list" do
       result = Layouts.body_class(%{})
-      assert is_list(result)
       [classes] = result
       assert classes =~ "bg-white"
       assert classes =~ "dark:bg-gray-900"

@@ -14,6 +14,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
 
+  require Logger
+
   @max_historical_packets 5000
 
   # Viewport-based loading limits by zoom level
@@ -35,8 +37,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   """
   @spec start_progressive_historical_loading(Socket.t()) :: Socket.t()
   def start_progressive_historical_loading(socket) do
-    require Logger
-
     Logger.debug("HistoricalLoader: Starting progressive historical loading")
 
     Logger.debug(
@@ -131,8 +131,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   defp do_load_historical_batch(%{assigns: %{map_bounds: nil}} = socket, _batch_offset), do: socket
 
   defp do_load_historical_batch(%{assigns: %{map_bounds: bounds}} = socket, batch_offset) do
-    require Logger
-
     bounds_list = [
       bounds.west,
       bounds.south,
@@ -186,8 +184,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
             DataBuilder.build_packet_data_list(valid_packets)
           rescue
             e ->
-              require Logger
-
               Logger.error("Error building packet data list: #{inspect(e)}")
               []
           end
@@ -206,8 +202,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset, has_more)
       else
         # No packets found - handle this as a completed batch to prevent infinite loading
-        require Logger
-
         Logger.debug(
           "No historical packets found for batch #{batch_offset}, hours_back: #{Map.get(socket.assigns, :historical_hours, "1")}, callsign: #{Map.get(socket.assigns, :tracked_callsign, "")}"
         )
@@ -247,8 +241,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   end
 
   defp query_historical_packets(query_params, batch_offset) do
-    require Logger
-
     packets_module = Application.get_env(:aprsme, :packets_module, Packets)
 
     try do
@@ -371,8 +363,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   # Handle high zoom (markers)
   defp handle_zoom_based_display(socket, _historical_packets, packet_data_list, is_final_batch, batch_offset) do
-    require Logger
-
     Logger.debug(
       "HistoricalLoader: Pushing #{length(packet_data_list)} packets to client, batch #{batch_offset}, is_final: #{is_final_batch}"
     )

@@ -15,7 +15,7 @@ defmodule AprsmeWeb.Api.V1.ErrorJSONTest do
     test "renders 404 with not_found code" do
       result = ErrorJSON.render("404.json", %{})
       assert result.error.code == "not_found"
-      assert is_binary(result.error.message)
+      assert String.length(result.error.message) > 0
     end
 
     test "renders 500 with internal_server_error code" do
@@ -47,7 +47,7 @@ defmodule AprsmeWeb.Api.V1.ErrorJSONTest do
     test "renders unknown templates with generic unknown_error code" do
       result = ErrorJSON.render("418.json", %{})
       assert result.error.code == "unknown_error"
-      assert is_binary(result.error.message)
+      assert String.length(result.error.message) > 0
     end
   end
 end

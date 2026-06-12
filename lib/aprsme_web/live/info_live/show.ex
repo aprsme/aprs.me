@@ -4,15 +4,19 @@ defmodule AprsmeWeb.InfoLive.Show do
   use Gettext, backend: AprsmeWeb.Gettext
 
   import AprsmeWeb.Components.InfoMapComponent
+  import Ecto.Query
   import Phoenix.HTML, only: [raw: 1]
 
   alias Aprsme.Callsign
   alias Aprsme.EncodingUtils
   alias Aprsme.GeoUtils
   alias Aprsme.Packets
+  alias Aprsme.Repo
   alias AprsmeWeb.AprsSymbol
   alias AprsmeWeb.Live.SharedPacketHandler
   alias AprsmeWeb.MapLive.PacketUtils
+
+  require Logger
 
   @neighbor_limit 10
 
@@ -104,9 +108,6 @@ defmodule AprsmeWeb.InfoLive.Show do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp process_packet_update(incoming_packet, socket) do
-    # Log for debugging
-    require Logger
-
     Logger.debug(
       "InfoLive received packet update for #{socket.assigns.callsign}: #{inspect(Map.get(incoming_packet, "raw_packet"))}"
     )
@@ -188,10 +189,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   end
 
   defp get_latest_position_packet(callsign) do
-    import Ecto.Query
     # Get the most recent packet with valid position data
-    alias Aprsme.Repo
-
     Repo.one(
       from(p in Aprsme.Packet,
         where: fragment("upper(?)", p.sender) == ^String.upcase(String.trim(callsign)),
@@ -322,8 +320,6 @@ defmodule AprsmeWeb.InfoLive.Show do
   defp normalize_bearing(b), do: b
 
   defp get_heard_by_stations(callsign, locale) do
-    alias Aprsme.Repo
-
     # Get packets from the last month where this callsign was heard on RF
     one_month_ago = DateTime.add(DateTime.utc_now(), -30, :day)
 
@@ -413,16 +409,12 @@ defmodule AprsmeWeb.InfoLive.Show do
         |> Enum.reject(&is_nil/1)
 
       {:error, error} ->
-        require Logger
-
         Logger.error("Error in get_heard_by_stations: #{inspect(error)}")
         []
     end
   end
 
   defp get_stations_heard_by(callsign, locale) do
-    alias Aprsme.Repo
-
     # Get packets from the last month where this callsign heard other stations on RF
     one_month_ago = DateTime.add(DateTime.utc_now(), -30, :day)
 
@@ -511,8 +503,6 @@ defmodule AprsmeWeb.InfoLive.Show do
         |> Enum.reject(&is_nil/1)
 
       {:error, error} ->
-        require Logger
-
         Logger.error("Error in get_stations_heard_by: #{inspect(error)}")
         []
     end

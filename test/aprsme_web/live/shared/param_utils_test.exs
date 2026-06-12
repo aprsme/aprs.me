@@ -238,7 +238,9 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
             ) do
         default = min
         result = ParamUtils.parse_float_in_range(to_string(value), default, min, max)
+        # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
         assert result == default or (result >= min and result <= max)
+        # parse_float_in_range returns default on parse failure or clamped value
       end
     end
   end

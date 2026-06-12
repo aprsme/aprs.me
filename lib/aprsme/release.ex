@@ -5,10 +5,11 @@ defmodule Aprsme.Release do
   """
   alias Ecto.Adapters.SQL
 
+  require Logger
+
   @app :aprsme
 
   def migrate do
-    require Logger
     # Initialize deployment timestamp first
     deployed_at = init()
     Logger.info("Deployment timestamp: #{deployed_at}")
@@ -48,8 +49,6 @@ defmodule Aprsme.Release do
   end
 
   defp create_database do
-    require Logger
-
     case Aprsme.Repo.__adapter__().storage_up(Aprsme.Repo.config()) do
       :ok ->
         Logger.info("Database created successfully")
@@ -92,8 +91,6 @@ defmodule Aprsme.Release do
               datetime
 
             {:error, _} ->
-              require Logger
-
               Logger.warning("Invalid DEPLOYED_AT timestamp: #{timestamp_str}, using current time")
               DateTime.utc_now()
           end
@@ -111,14 +108,10 @@ defmodule Aprsme.Release do
           Process.sleep(10_000)
 
           try do
-            require Logger
-
             _ = Aprsme.DeploymentNotifier.notify_deployment(deployed_at)
             Logger.info("Deployment notification sent for timestamp: #{deployed_at}")
           rescue
             error ->
-              require Logger
-
               Logger.warning("Failed to send deployment notification: #{inspect(error)}")
           end
         end)
@@ -144,8 +137,6 @@ defmodule Aprsme.Release do
   end
 
   defp run_migrations_with_timeout(timeout) do
-    require Logger
-
     Logger.info("Running migrations with timeout: #{timeout}ms")
 
     # Run with extended timeout configuration

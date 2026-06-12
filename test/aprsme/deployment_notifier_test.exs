@@ -10,7 +10,7 @@ defmodule Aprsme.DeploymentNotifierTest do
 
       assert :ok == DeploymentNotifier.notify_deployment(now)
 
-      assert_receive {:new_deployment, %{deployed_at: ^now}}, 500
+      assert_receive {:new_deployment, %{deployed_at: ^now}}, 1000
     end
   end
 
@@ -37,7 +37,7 @@ defmodule Aprsme.DeploymentNotifierTest do
       assert {:noreply, %{deployed_at: ^new_deploy}} =
                DeploymentNotifier.handle_info(:check_deployment, state)
 
-      assert_receive {:new_deployment, %{deployed_at: ^new_deploy}}, 500
+      assert_receive {:new_deployment, %{deployed_at: ^new_deploy}}, 1000
     end
   end
 

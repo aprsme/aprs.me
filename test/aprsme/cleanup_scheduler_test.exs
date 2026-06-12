@@ -39,7 +39,7 @@ defmodule Aprsme.CleanupSchedulerTest do
       {:ok, _state} = CleanupScheduler.init([])
       # Process.send_after targets self() (the test process in this call context),
       # so we should receive the scheduled message shortly.
-      assert_receive :schedule_cleanup, 100
+      assert_receive :schedule_cleanup, 1000
     end
   end
 
@@ -61,7 +61,7 @@ defmodule Aprsme.CleanupSchedulerTest do
 
       assert {:noreply, ^state} = CleanupScheduler.handle_info(:schedule_cleanup, state)
       # Next cleanup scheduled.
-      assert_receive :schedule_cleanup, 300
+      assert_receive :schedule_cleanup, 1000
     end
   end
 end

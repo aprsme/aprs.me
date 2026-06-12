@@ -12,7 +12,7 @@ defmodule Aprsme.PostgresNotifierTest do
       assert {:noreply, state} = PostgresNotifier.handle_info(msg, %{conn: :stub})
       assert state.conn == :stub
 
-      assert_receive {:postgres_notify, "payload-content"}, 500
+      assert_receive {:postgres_notify, "payload-content"}, 1000
     end
 
     test "ignores unrelated messages" do

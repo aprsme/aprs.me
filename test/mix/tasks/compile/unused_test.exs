@@ -47,10 +47,14 @@ defmodule Mix.Tasks.Compile.UnusedTest do
         ["--severity", "garbage"]
       ]
 
+      assert Unused.manifests() == []
+
       ExUnit.CaptureIO.capture_io(fn ->
         for args <- arg_lists do
           result = Unused.run(args)
+          # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
           assert match?({:ok, _}, result) or match?({:error, _}, result)
+          # compile result legitimately returns ok or error
         end
       end)
     end

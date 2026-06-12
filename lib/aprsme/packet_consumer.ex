@@ -192,8 +192,6 @@ defmodule Aprsme.PacketConsumer do
 
   @spec process_batch(list(map())) :: :ok
   defp process_batch(packets) do
-    require Logger
-
     # Monitor memory usage before processing (only this process)
     {:memory, memory_before} = Process.info(self(), :memory)
     start_time = System.monotonic_time(:millisecond)

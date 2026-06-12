@@ -155,7 +155,52 @@
           {Credo.Check.Warning.UnusedRegexOperation, []},
           {Credo.Check.Warning.UnusedStringOperation, []},
           {Credo.Check.Warning.UnusedTupleOperation, []},
-          {Credo.Check.Warning.UnsafeExec, []}
+          {Credo.Check.Warning.UnsafeExec, []},
+
+          #
+          ## Jump.CredoChecks
+          #
+          {Jump.CredoChecks.AssertElementSelectorCanNeverFail, []},
+          {Jump.CredoChecks.AssertReceiveTimeout, [min_assert_receive_timeout: 1_000, max_refute_receive_timeout: 100]},
+          {Jump.CredoChecks.AvoidFunctionLevelElse, []},
+          {Jump.CredoChecks.AvoidLoggerConfigureInTest, []},
+          {Jump.CredoChecks.AvoidSocketAssignsInTest, false},
+          {Jump.CredoChecks.ConditionalAssertion, []},
+          {Jump.CredoChecks.DoctestIExExamples,
+           [
+             derive_test_path: fn filename ->
+               filename
+               |> String.replace_leading("lib/", "test/")
+               |> String.replace_trailing(".ex", "_test.exs")
+             end
+           ]},
+          {Jump.CredoChecks.ForbiddenFunction,
+           functions: [
+             {:erlang, :binary_to_term, "Use Plug.Crypto.non_executable_binary_to_term/2 instead."}
+           ]},
+          {Jump.CredoChecks.LiveViewFormCanBeRehydrated, []},
+          {Jump.CredoChecks.PreferChangeOverUpDownMigrations, start_after: "20240101000000"},
+          {Jump.CredoChecks.PreferTextColumns, start_after: "20240101000000"},
+          {Jump.CredoChecks.SafeBinaryToTerm, []},
+          {Jump.CredoChecks.TestHasNoAssertions, []},
+          {Jump.CredoChecks.TooManyAssertions, [max_assertions: 20]},
+          {Jump.CredoChecks.TopLevelAliasImportRequire, []},
+          {Jump.CredoChecks.UndeclaredExternalResource, []},
+          {Jump.CredoChecks.UnusedLiveViewAssign,
+           ignored_assigns: [
+             :packets,
+             :historical_packets,
+             :loading,
+             :connection_status,
+             :show_all_packets
+           ]},
+          {Jump.CredoChecks.UseObanProWorker, []},
+          {Jump.CredoChecks.VacuousTest,
+           [
+             ignore_setup_only_tests?: false,
+             library_modules: [Ecto, Jason, Oban, Phoenix, Plug]
+           ]},
+          {Jump.CredoChecks.WeakAssertion, []}
         ],
         disabled: [
           #

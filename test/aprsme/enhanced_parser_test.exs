@@ -152,7 +152,6 @@ defmodule Aprsme.EnhancedParserTest do
       result = Packet.extract_additional_data(attrs)
 
       # These fields should be in the data map, not at top level
-      assert is_map(result[:data])
       assert result[:data]["phg_power"] == 25
       assert result[:data]["format"] == "uncompressed"
       assert result[:data]["posresolution"] == 18.52

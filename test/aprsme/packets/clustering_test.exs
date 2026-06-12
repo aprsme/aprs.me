@@ -23,7 +23,6 @@ defmodule Aprsme.Packets.ClusteringTest do
 
       result = Clustering.cluster_packets(packets, 7, %{})
       assert {:heat_map, clusters} = result
-      assert is_list(clusters)
       assert clusters != []
     end
 
@@ -36,7 +35,6 @@ defmodule Aprsme.Packets.ClusteringTest do
 
       result = Clustering.cluster_packets(packets, 7, %{})
       assert {:heat_map, clusters} = result
-      assert is_list(clusters)
       assert clusters != []
 
       # Check cluster structure

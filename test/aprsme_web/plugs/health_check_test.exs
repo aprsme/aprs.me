@@ -97,7 +97,9 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
       # We can't easily replace the real ShutdownHandler without disrupting
       # the app. Instead, exercise the :draining short-circuit via health_status.
       original = Application.get_env(:aprsme, :health_status, :healthy)
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert is_pid(original_shutdown_pid) or is_nil(original_shutdown_pid)
+      # ShutdownHandler may or may not be running — legitimately conditional
 
       try do
         Application.put_env(:aprsme, :health_status, :draining)

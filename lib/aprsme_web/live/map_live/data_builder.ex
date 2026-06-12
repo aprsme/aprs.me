@@ -25,6 +25,8 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   alias Phoenix.HTML.Safe
   alias Phoenix.LiveView.Socket
 
+  require Logger
+
   @doc """
   Build packet data list from a map of packets.
   Replaces the duplicated function in both index.ex and display_manager.ex.
@@ -65,8 +67,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     else
       # Log invalid data for debugging
       if not valid_coordinates?(lat, lon) do
-        require Logger
-
         Logger.debug("Invalid coordinates in packet #{get_packet_id(packet)}: lat=#{inspect(lat)}, lon=#{inspect(lon)}")
       end
 
@@ -144,8 +144,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       }
     else
       # Log invalid coordinates for debugging
-      require Logger
-
       Logger.debug("Invalid coordinates in packet #{get_packet_id(packet)}: lat=#{inspect(lat)}, lon=#{inspect(lon)}")
       nil
     end

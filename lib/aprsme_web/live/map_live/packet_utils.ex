@@ -10,6 +10,8 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
   For building marker/popup data, use `AprsmeWeb.MapLive.DataBuilder` directly.
   """
 
+  import Ecto.Query
+
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
 
@@ -67,8 +69,6 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
   defdelegate build_packet_data(packet), to: DataBuilder
 
   defp build_weather_check_query(callsign) do
-    import Ecto.Query
-
     from p in Aprsme.Packet,
       where: p.sender == ^callsign,
       where:

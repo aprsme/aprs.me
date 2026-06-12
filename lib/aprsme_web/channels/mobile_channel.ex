@@ -53,6 +53,8 @@ defmodule AprsmeWeb.MobileChannel do
   """
   use AprsmeWeb, :channel
 
+  import Ecto.Query
+
   alias Aprsme.ApiMetrics
   alias Aprsme.PlausibleAnalytics
   alias AprsmeWeb.Live.Shared.CoordinateUtils
@@ -483,8 +485,6 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp search_callsign(query, limit) do
-    import Ecto.Query
-
     # Normalize query to uppercase
     query = String.upcase(query)
 
@@ -526,8 +526,6 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp load_callsign_history(socket, callsign, hours_back) do
-    import Ecto.Query
-
     # Build pattern for callsign matching (supports wildcards)
     pattern =
       if String.contains?(callsign, "*") do

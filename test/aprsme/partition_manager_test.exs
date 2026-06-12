@@ -44,7 +44,7 @@ defmodule Aprsme.PartitionManagerTest do
 
       {:ok, created} = PartitionManager.ensure_partitions_exist()
 
-      assert is_list(created)
+      assert match?([_ | _], created)
 
       # Verify partitions exist in the database
       for offset <- 0..2 do
@@ -135,7 +135,7 @@ defmodule Aprsme.PartitionManagerTest do
 
       partitions = PartitionManager.list_partitions()
 
-      assert is_list(partitions)
+      # credo:disable-for-next-line Credo.Check.Performance.Length
       assert length(partitions) >= 3
 
       today_name = PartitionManager.partition_name(Date.utc_today())
@@ -164,7 +164,7 @@ defmodule Aprsme.PartitionManagerTest do
       try do
         assert {:ok, %{}} = PartitionManager.init([])
         # send/2 is synchronous to self() — should be in the mailbox already.
-        assert_receive :manage_partitions, 100
+        assert_receive :manage_partitions, 1000
       after
         Application.put_env(:aprsme, :env, original)
       end

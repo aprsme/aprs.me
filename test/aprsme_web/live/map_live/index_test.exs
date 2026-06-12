@@ -1,6 +1,7 @@
 defmodule AprsmeWeb.MapLive.IndexTest do
   use AprsmeWeb.ConnCase
 
+  import Aprsme.PacketsFixtures
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
 
@@ -508,7 +509,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
   describe "MapLive.Index callsign-based routes" do
     test "mounts with /:callsign path", %{conn: conn} do
       {:ok, _view, html} = live(conn, "/K5ABC", on_error: :warn)
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert html =~ "K5ABC" or html =~ "aprs-map"
+      # page may show callsign or map depending on render state
     end
   end
 
@@ -748,8 +751,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     end
 
     test "tracked callsign with a latest packet renders other_ssids list", %{conn: conn} do
-      import Aprsme.PacketsFixtures
-
       now = DateTime.utc_now()
 
       _p =

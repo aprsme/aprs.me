@@ -114,7 +114,7 @@ defmodule Aprsme.ConnectionMonitorTest do
       Application.put_env(:aprsme, :cluster_enabled, false)
 
       # Should not crash even though the GenServer is running
-      ConnectionMonitor.register_connection()
+      assert ConnectionMonitor.register_connection() == nil
 
       Application.put_env(:aprsme, :cluster_enabled, true)
     end
@@ -122,7 +122,7 @@ defmodule Aprsme.ConnectionMonitorTest do
     test "unregister_connection/0 is a no-op when cluster disabled" do
       Application.put_env(:aprsme, :cluster_enabled, false)
 
-      ConnectionMonitor.unregister_connection()
+      assert ConnectionMonitor.unregister_connection() == nil
 
       Application.put_env(:aprsme, :cluster_enabled, true)
     end
@@ -140,6 +140,7 @@ defmodule Aprsme.ConnectionMonitorTest do
       Process.sleep(200)
 
       assert Process.alive?(pid)
+      assert %{connections: 50} = ConnectionMonitor.get_stats()
     end
 
     test "get_stats returns draining field", %{pid: pid} do
@@ -159,7 +160,6 @@ defmodule Aprsme.ConnectionMonitorTest do
       Process.sleep(100)
 
       state = :sys.get_state(pid)
-      assert is_map(state.node_stats)
       # Local node stats must always be present
       assert Map.has_key?(state.node_stats, Node.self())
       assert state.node_stats[Node.self()].connections == 2

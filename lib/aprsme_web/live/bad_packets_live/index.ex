@@ -20,11 +20,10 @@ defmodule AprsmeWeb.BadPacketsLive.Index do
        assign(socket,
          bad_packets: limited_packets,
          loading: false,
-         last_updated: DateTime.utc_now(),
          refresh_timer: nil
        )}
     else
-      {:ok, assign(socket, bad_packets: [], loading: false, last_updated: nil, refresh_timer: nil)}
+      {:ok, assign(socket, bad_packets: [], loading: false, refresh_timer: nil)}
     end
   end
 
@@ -58,7 +57,6 @@ defmodule AprsmeWeb.BadPacketsLive.Index do
      assign(socket,
        bad_packets: limited_packets,
        loading: false,
-       last_updated: DateTime.utc_now(),
        refresh_timer: nil
      )}
   end

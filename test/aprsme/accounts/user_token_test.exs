@@ -11,7 +11,6 @@ defmodule Aprsme.Accounts.UserTokenTest do
       user = user_fixture()
       {token, user_token} = UserToken.build_session_token(user)
 
-      assert is_binary(token)
       assert byte_size(token) == 32
       assert user_token.token == token
       assert user_token.context == "session"
@@ -48,7 +47,6 @@ defmodule Aprsme.Accounts.UserTokenTest do
       user = user_fixture()
       {encoded, user_token} = UserToken.build_email_token(user, "confirm")
 
-      assert is_binary(encoded)
       assert {:ok, _} = Base.url_decode64(encoded, padding: false)
       assert user_token.context == "confirm"
       assert user_token.sent_to == user.email
@@ -102,8 +100,7 @@ defmodule Aprsme.Accounts.UserTokenTest do
       {:ok, query} = UserToken.verify_change_email_token_query(encoded, "change:new@example.com")
       # verify_change_email_token_query doesn't select :user, it selects tokens.
       token_row = Repo.one(query)
-      assert token_row
-      assert token_row.context == "change:new@example.com"
+      assert %_{context: "change:new@example.com"} = token_row
     end
   end
 

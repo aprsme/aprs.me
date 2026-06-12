@@ -129,6 +129,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle without crashing
       assert Process.alive?(pid)
+      # Verify handle_info handles unknown messages
+      assert {:noreply, _} = ConnectionManager.handle_info(:unknown_msg, %{connection_started: false})
     end
 
     test "handles initial state check when not leader", %{pid: pid} do
@@ -137,6 +139,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle without crashing
       assert Process.alive?(pid)
+      # Verify handle_info handles unknown messages
+      assert {:noreply, _} = ConnectionManager.handle_info(:unknown_msg, %{connection_started: false})
     end
   end
 
@@ -158,6 +162,9 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle the message without crashing
       assert Process.alive?(pid)
+      # Verify handle_info handles leadership changes directly
+      assert {:noreply, _} =
+               ConnectionManager.handle_info({:leadership_change, :other@node, true}, %{connection_started: false})
     end
 
     test "stops connection when losing leadership", %{pid: pid} do
@@ -171,6 +178,9 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle the message without crashing
       assert Process.alive?(pid)
+      # Verify handle_info handles losing leadership directly
+      assert {:noreply, %{connection_started: false}} =
+               ConnectionManager.handle_info({:leadership_change, node(), false}, %{connection_started: true})
     end
 
     test "ignores leadership changes for other nodes", %{pid: pid} do
@@ -181,6 +191,9 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should not affect this node
       assert Process.alive?(pid)
+      # Verify handle_info ignores other nodes directly
+      state = %{connection_started: false}
+      assert {:noreply, ^state} = ConnectionManager.handle_info({:leadership_change, other_node, true}, state)
     end
 
     test "does not start connection twice", %{pid: pid} do
@@ -193,6 +206,9 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle duplicate leadership without issues
       assert Process.alive?(pid)
+      # Verify handle_info handles duplicate leadership
+      assert {:noreply, _} =
+               ConnectionManager.handle_info({:leadership_change, node(), true}, %{connection_started: true})
     end
   end
 
@@ -214,6 +230,8 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Should handle gracefully even if IsSupervisor fails to start
       assert Process.alive?(pid)
+      # Verify handle_info handles unknown messages
+      assert {:noreply, _} = ConnectionManager.handle_info(:unknown_msg, %{connection_started: false})
     end
 
     test "handles IsSupervisor start failure", %{pid: pid} do
@@ -291,6 +309,9 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
 
       # Verify still alive after stopping connection
       assert Process.alive?(pid)
+      # Verify handle_info handles losing leadership directly
+      assert {:noreply, %{connection_started: false}} =
+               ConnectionManager.handle_info({:leadership_change, node(), false}, %{connection_started: true})
     end
   end
 

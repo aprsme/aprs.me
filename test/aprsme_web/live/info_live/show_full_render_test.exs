@@ -274,7 +274,7 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
 
       {:ok, _lv, html} = live(conn, ~p"/info/WXLINK", on_error: :warn)
       # The Weather charts link should be rendered since has_weather_packets? = true.
-      assert html =~ "Weather" or html =~ "weather"
+      assert html =~ ~r/weather/i
     end
 
     test "renders 'no packets' branch when no packet exists", %{conn: conn} do
@@ -306,7 +306,9 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       {:ok, _lv, html} = live(conn, ~p"/info/PHG1", on_error: :warn)
       assert html =~ "PHG1"
       # Power-Height-Gain section renders when phg_ fields are present.
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert html =~ "PHG" or html =~ "Power"
+      # PHG section renders either "PHG" label or "Power" expansion
     end
 
     test "renders PHG with non-omni directivity", %{conn: conn} do

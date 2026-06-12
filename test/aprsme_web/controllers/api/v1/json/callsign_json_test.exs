@@ -53,7 +53,6 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
   describe "render show.json" do
     test "wraps the packet in a :data key" do
       result = CallsignJSON.render("show.json", %{packet: base_packet()})
-      assert is_map(result.data)
       assert result.data.id == 1
     end
 

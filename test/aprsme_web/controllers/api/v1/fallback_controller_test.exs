@@ -22,7 +22,7 @@ defmodule AprsmeWeb.Api.V1.FallbackControllerTest do
       assert conn.status == 422
       body = json(conn)
       assert body["error"]["code"] == "validation_error"
-      assert is_map(body["error"]["details"])
+      assert Map.has_key?(body["error"]["details"], :identifier)
     end
 
     test "handles {:error, :not_found}", %{conn: conn} do

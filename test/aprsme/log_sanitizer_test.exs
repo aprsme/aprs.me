@@ -112,7 +112,6 @@ defmodule Aprsme.LogSanitizerTest do
     test "sanitizes exception structs via Exception.message/1" do
       exception = %RuntimeError{message: "failed with password=abc"}
       result = LogSanitizer.sanitize(exception)
-      assert is_binary(result)
       assert result =~ "[REDACTED]"
       refute result =~ "abc"
     end
@@ -216,7 +215,7 @@ defmodule Aprsme.LogSanitizerTest do
       # by sanitize_string regex; we just exercise the helper through
       # the public sanitize/1 with a value that triggers the secret pattern.
       result = LogSanitizer.sanitize("password test")
-      assert is_binary(result)
+      assert String.contains?(result, "password")
     end
   end
 

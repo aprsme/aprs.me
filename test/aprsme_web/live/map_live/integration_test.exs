@@ -60,7 +60,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render_hook(view, "map_ready", %{})
       Process.sleep(100)
       html = render(view)
-      assert html =~ "TRACKME" or html =~ "aprs-map"
+      assert html =~ "aprs-map"
     end
 
     test "callsign path route loads the tracked callsign", %{conn: conn} do
@@ -366,14 +366,8 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # Force loading_generation to a known value so the matching-branch
       # (line 957) is exercised.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
-
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :loading_generation, 7)
-        }
-
-        %{channel_state | socket: new_socket}
+        %{assigns: assigns} = channel_state.socket
+        %{channel_state | socket: %{channel_state.socket | assigns: Map.put(assigns, :loading_generation, 7)}}
       end)
 
       send(view.pid, {:load_historical_batch, 0, 7})
@@ -460,15 +454,14 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
     test "{:DOWN, ref, _, batcher_pid, _} restarts the PacketBatcher", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      original_pid =
-        :sys.get_state(view.pid).socket.assigns.batcher_pid
+      %{socket: %{assigns: %{batcher_pid: original_pid}}} = :sys.get_state(view.pid)
 
       # Send a fake DOWN message to simulate the batcher dying.
       send(view.pid, {:DOWN, make_ref(), :process, original_pid, :test_kill})
       Process.sleep(30)
 
       # The handle_info DOWN handler should have spawned a new batcher.
-      new_pid = :sys.get_state(view.pid).socket.assigns.batcher_pid
+      %{socket: %{assigns: %{batcher_pid: new_pid}}} = :sys.get_state(view.pid)
       assert is_pid(new_pid)
     end
 
@@ -477,17 +470,18 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:pending_bounds, %{north: 35.0, south: 31.0, east: -94.0, west: -98.0})
-              |> Map.put(:historical_loading, false)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:pending_bounds, %{north: 35.0, south: 31.0, east: -94.0, west: -98.0})
+                  |> Map.put(:historical_loading, false)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, {:process_pending_bounds})
@@ -505,14 +499,15 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
         # The LV channel state nests the socket under :socket. Set pending_bounds
         # via :sys.replace_state with that wrapper structure.
         :sys.replace_state(view.pid, fn channel_state ->
-          inner_socket = channel_state.socket
+          %{assigns: assigns} = channel_state.socket
 
-          new_socket = %{
-            inner_socket
-            | assigns: Map.put(inner_socket.assigns, :pending_bounds, %{north: 99.0, south: 0.0, east: 1.0, west: 0.0})
+          %{
+            channel_state
+            | socket: %{
+                channel_state.socket
+                | assigns: Map.put(assigns, :pending_bounds, %{north: 99.0, south: 0.0, east: 1.0, west: 0.0})
+              }
           }
-
-          %{channel_state | socket: new_socket}
         end)
 
         # Send a different bounds — should hit the "stale" Logger.debug branch
@@ -533,9 +528,8 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
-        new_socket = %{inner_socket | assigns: Map.put(inner_socket.assigns, :batcher_pid, nil)}
-        %{channel_state | socket: new_socket}
+        %{assigns: assigns} = channel_state.socket
+        %{channel_state | socket: %{channel_state.socket | assigns: Map.put(assigns, :batcher_pid, nil)}}
       end)
 
       # Send a packet with sender matching tracked callsign — exercises the
@@ -571,9 +565,8 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
-        new_socket = %{inner_socket | assigns: Map.put(inner_socket.assigns, :batcher_pid, nil)}
-        %{channel_state | socket: new_socket}
+        %{assigns: assigns} = channel_state.socket
+        %{channel_state | socket: %{channel_state.socket | assigns: Map.put(assigns, :batcher_pid, nil)}}
       end)
 
       packet = %{
@@ -601,9 +594,8 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
-        new_socket = %{inner_socket | assigns: Map.put(inner_socket.assigns, :batcher_pid, nil)}
-        %{channel_state | socket: new_socket}
+        %{assigns: assigns} = channel_state.socket
+        %{channel_state | socket: %{channel_state.socket | assigns: Map.put(assigns, :batcher_pid, nil)}}
       end)
 
       packet = %{
@@ -637,7 +629,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Pre-load tracked latest packet without position with a NaiveDateTime.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
         current = %{
           sender: "NAIV",
@@ -649,12 +641,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           received_at: ~N[2026-01-01 00:00:00]
         }
 
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :tracked_callsign_latest_packet, current)
+        %{
+          channel_state
+          | socket: %{channel_state.socket | assigns: Map.put(assigns, :tracked_callsign_latest_packet, current)}
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       naive_packet = %{
@@ -674,7 +664,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Now exercise the unrelated-types fallback (DateTime vs nil).
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
         current = %{
           sender: "NAIV",
@@ -686,12 +676,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           received_at: nil
         }
 
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :tracked_callsign_latest_packet, current)
+        %{
+          channel_state
+          | socket: %{channel_state.socket | assigns: Map.put(assigns, :tracked_callsign_latest_packet, current)}
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, {:packet_batch, [Map.put(naive_packet, :received_at, nil)]})
@@ -740,27 +728,27 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:visible_packets, visible)
-              |> Map.put(:tracked_callsign, "CRMV")
-              |> Map.put(:tracked_callsign_latest_packet, tracked)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:visible_packets, visible)
+                  |> Map.put(:tracked_callsign, "CRMV")
+                  |> Map.put(:tracked_callsign_latest_packet, tracked)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       assert render_hook(view, "clear_and_reload_markers", %{})
 
       # Also at low zoom — exercises the heat map branch.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
-        new_socket = %{inner_socket | assigns: Map.put(inner_socket.assigns, :map_zoom, 6)}
-        %{channel_state | socket: new_socket}
+        %{assigns: assigns} = channel_state.socket
+        %{channel_state | socket: %{channel_state.socket | assigns: Map.put(assigns, :map_zoom, 6)}}
       end)
 
       assert render_hook(view, "clear_and_reload_markers", %{})
@@ -776,7 +764,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Pre-populate visible_packets with a marker we'll later send out-of-bounds.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
         existing_packet = %{
           sender: "MOVE",
@@ -788,12 +776,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           received_at: DateTime.utc_now()
         }
 
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :visible_packets, %{"MOVE" => existing_packet})
+        %{
+          channel_state
+          | socket: %{channel_state.socket | assigns: Map.put(assigns, :visible_packets, %{"MOVE" => existing_packet})}
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       # Now send a batch with the same callsign but moved out-of-bounds — this
@@ -858,17 +844,15 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # Force map_bounds to nil so handle_info_initialize_replay hits the
       # else-branch (line 1042) that schedules :initialize_replay later.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:map_bounds, nil)
-              |> Map.put(:historical_loaded, false)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns: assigns |> Map.put(:map_bounds, nil) |> Map.put(:historical_loaded, false)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, :initialize_replay)
@@ -903,17 +887,15 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:visible_packets, visible)
-              |> Map.put(:initial_bounds_loaded, true)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns: assigns |> Map.put(:visible_packets, visible) |> Map.put(:initial_bounds_loaded, true)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       # Send bounds that exclude the seeded packets — process_bounds_update
@@ -960,18 +942,19 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # reaches update_display_for_batch with a non-empty marker_data_list at
       # low zoom (lines 1122-1123 heat map branch).
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:map_bounds, %{north: 40.0, south: 30.0, east: -90.0, west: -100.0})
-              |> Map.put(:map_zoom, 6)
-              |> Map.put(:initial_bounds_loaded, true)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:map_bounds, %{north: 40.0, south: 30.0, east: -90.0, west: -100.0})
+                  |> Map.put(:map_zoom, 6)
+                  |> Map.put(:initial_bounds_loaded, true)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       packets = [
@@ -1011,19 +994,20 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:map_bounds, %{north: 40.0, south: 30.0, east: -90.0, west: -100.0})
-              |> Map.put(:map_zoom, 6)
-              |> Map.put(:initial_bounds_loaded, true)
-              |> Map.put(:tracked_callsign, "LZTR")
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:map_bounds, %{north: 40.0, south: 30.0, east: -90.0, west: -100.0})
+                  |> Map.put(:map_zoom, 6)
+                  |> Map.put(:initial_bounds_loaded, true)
+                  |> Map.put(:tracked_callsign, "LZTR")
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       packets = [
@@ -1054,18 +1038,19 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:historical_loading, true)
-              |> Map.put(:loading_generation, 42)
-              |> Map.put(:total_batches, 5)
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:historical_loading, true)
+                  |> Map.put(:loading_generation, 42)
+                  |> Map.put(:total_batches, 5)
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, {:historical_loading_timeout, 42})
@@ -1103,17 +1088,18 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
-        new_socket = %{
-          inner_socket
-          | assigns:
-              inner_socket.assigns
-              |> Map.put(:visible_packets, visible)
-              |> Map.put(:packet_age_threshold, DateTime.add(now, -1800, :second))
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns:
+                  assigns
+                  |> Map.put(:visible_packets, visible)
+                  |> Map.put(:packet_age_threshold, DateTime.add(now, -1800, :second))
+            }
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, :cleanup_old_packets)
@@ -1129,7 +1115,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       render_hook(view, "map_ready", %{})
 
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
         # Pre-load tracked_callsign_latest_packet so preferred_tracked_packet/2
         # has a non-nil current_packet to compare against.
@@ -1143,12 +1129,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           received_at: DateTime.add(DateTime.utc_now(), -120, :second)
         }
 
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :tracked_callsign_latest_packet, current)
+        %{
+          channel_state
+          | socket: %{channel_state.socket | assigns: Map.put(assigns, :tracked_callsign_latest_packet, current)}
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       # Incoming packet without position — exercises lines 1842, 1843
@@ -1170,7 +1154,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Both nil-position; newer DateTime returned.
       :sys.replace_state(view.pid, fn channel_state ->
-        inner_socket = channel_state.socket
+        %{assigns: assigns} = channel_state.socket
 
         current_no_pos = %{
           sender: "PREF",
@@ -1182,12 +1166,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           received_at: DateTime.add(DateTime.utc_now(), -1000, :second)
         }
 
-        new_socket = %{
-          inner_socket
-          | assigns: Map.put(inner_socket.assigns, :tracked_callsign_latest_packet, current_no_pos)
+        %{
+          channel_state
+          | socket: %{channel_state.socket | assigns: Map.put(assigns, :tracked_callsign_latest_packet, current_no_pos)}
         }
-
-        %{channel_state | socket: new_socket}
       end)
 
       send(view.pid, {:packet_batch, [no_pos_packet]})

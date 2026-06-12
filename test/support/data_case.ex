@@ -48,7 +48,7 @@ defmodule Aprsme.DataCase do
   @doc """
   A helper that transforms changeset errors into a map of messages.
 
-      iex> errors_on(MySchema.changeset(%MySchema{}, %{field: bad_value}))
+      errors_on(MySchema.changeset(%MySchema{}, %{field: bad_value}))
       %{field: ["has invalid value"]}
 
   """

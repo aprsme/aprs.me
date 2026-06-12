@@ -123,7 +123,7 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
 
       # Supervisor should still be running
       stats = BroadcastTaskSupervisor.get_stats()
-      assert is_map(stats)
+      assert Map.has_key?(stats, :active_tasks)
     end
   end
 
@@ -131,7 +131,6 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
     test "returns statistics about the broadcast pool" do
       stats = BroadcastTaskSupervisor.get_stats()
 
-      assert is_map(stats)
       assert Map.has_key?(stats, :active_tasks)
       assert Map.has_key?(stats, :pool_size)
       assert Map.has_key?(stats, :scheduler_usage)

@@ -80,7 +80,6 @@ defmodule Aprsme.DbOptimizerTest do
     test "returns map with expected keys and integer values" do
       stats = DbOptimizer.get_connection_stats()
 
-      assert is_map(stats)
       assert Map.has_key?(stats, :total)
       assert Map.has_key?(stats, :active)
       assert Map.has_key?(stats, :idle)
@@ -176,7 +175,9 @@ defmodule Aprsme.DbOptimizerTest do
       # Exercises validate_identifier!(atom) → string version and
       # quote_identifier(atom) → string version (both defp helpers).
       result = DbOptimizer.analyze_table(:packets)
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert result == :ok or result == :error
+      # analyze_table accepts atoms but may fail on real DB — either outcome is valid
     end
 
     test "analyze_table returns :error for invalid identifier characters" do
@@ -187,7 +188,9 @@ defmodule Aprsme.DbOptimizerTest do
 
     test "vacuum_table accepts atom names" do
       result = DbOptimizer.vacuum_table(:packets, full: false, analyze: false)
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert result == :ok or result == :error
+      # vacuum_table may succeed or fail depending on DB state — legitimately conditional
     end
   end
 end

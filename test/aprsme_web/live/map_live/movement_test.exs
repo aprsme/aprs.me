@@ -2,16 +2,11 @@ defmodule AprsmeWeb.MapLive.MovementTest do
   use AprsmeWeb.ConnCase, async: false
 
   import Mox
-  import Phoenix.LiveViewTest, except: [render_hook: 3, render: 1, refute_push_event: 4]
+  import Phoenix.LiveViewTest
 
   alias Aprsme.GeoUtils
 
   setup :verify_on_exit!
-
-  # Use apply/3 with credo:disable-for-next-line for Phoenix.LiveViewTest
-  # functions that trigger the Elixir compiler's type checker on `view.ref`.
-  # The Element | View union type from live/3 causes "unknown key .ref" that
-  # gets promoted to an error under warnings-as-errors.
 
   describe "GPS drift filtering" do
     setup do
@@ -22,13 +17,12 @@ defmodule AprsmeWeb.MapLive.MovementTest do
     test "does not update marker for GPS drift", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
       assert {:ok, _v} =
-               apply(Phoenix.LiveViewTest, :render_hook, [
+               Phoenix.LiveViewTest.render_hook(
                  view,
                  "update_map_state",
                  %{"center" => %{"lat" => 33.16961, "lng" => -96.4921}, "zoom" => 9}
-               ])
+               )
 
       bounds_params = %{
         "bounds" => %{
@@ -39,13 +33,12 @@ defmodule AprsmeWeb.MapLive.MovementTest do
         }
       }
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
       assert {:ok, _v} =
-               apply(Phoenix.LiveViewTest, :render_hook, [
+               Phoenix.LiveViewTest.render_hook(
                  view,
                  "bounds_changed",
                  bounds_params
-               ])
+               )
 
       initial_packet = %{
         id: "TEST-1",
@@ -71,31 +64,20 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       send(view.pid, {:postgres_packet, drift_packet})
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      apply(Phoenix.LiveViewTest, :render, [view])
+      Phoenix.LiveViewTest.render(view)
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      refute apply(Phoenix.LiveViewTest, :refute_push_event, [
+      refute Phoenix.LiveViewTest.refute_push_event(
                view,
                "new_packet",
                %{id: "TEST-1"},
                50
-             ])
+             )
     end
 
     test "updates marker for significant movement", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?z=15", on_error: :warn)
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      assert {:ok, _v} = apply(Phoenix.LiveViewTest, :render_hook, [view, "map_ready", %{}])
-
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      assert {:ok, _v} =
-               apply(Phoenix.LiveViewTest, :render_hook, [
-                 view,
-                 "update_map_state",
-                 %{"center" => %{"lat" => 33.16961, "lng" => -96.4921}, "zoom" => 15}
-               ])
+      assert {:ok, _v} = Phoenix.LiveViewTest.render_hook(view, "map_ready", %{})
 
       bounds_params = %{
         "bounds" => %{
@@ -106,16 +88,14 @@ defmodule AprsmeWeb.MapLive.MovementTest do
         }
       }
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
       assert {:ok, _v} =
-               apply(Phoenix.LiveViewTest, :render_hook, [
+               Phoenix.LiveViewTest.render_hook(
                  view,
                  "bounds_changed",
                  bounds_params
-               ])
+               )
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      apply(Phoenix.LiveViewTest, :render, [view])
+      Phoenix.LiveViewTest.render(view)
       flush_push_events(view)
 
       initial_packet = %{
@@ -130,8 +110,7 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       send(view.pid, {:postgres_packet, initial_packet})
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      apply(Phoenix.LiveViewTest, :render, [view])
+      Phoenix.LiveViewTest.render(view)
       flush_push_events(view)
 
       moved_packet = %{
@@ -146,8 +125,7 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       send(view.pid, {:postgres_packet, moved_packet})
 
-      # credo:disable-for-next-line Credo.Check.Refactor.Apply
-      apply(Phoenix.LiveViewTest, :render, [view])
+      Phoenix.LiveViewTest.render(view)
 
       view_ref = Map.get(view, :ref)
 

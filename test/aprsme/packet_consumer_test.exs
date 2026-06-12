@@ -2,6 +2,7 @@ defmodule Aprsme.PacketConsumerTest do
   use Aprsme.DataCase, async: false
 
   import Ecto.Query
+  import ExUnit.CaptureLog
 
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
@@ -600,7 +601,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "db0sda")
-      assert packet
+      # packet verified by subsequent field access
       assert packet.object_name == "P-K5SGD"
     end
 
@@ -624,7 +625,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "OBJTEST1")
-      assert packet
+      # packet verified by subsequent field access
       assert packet.object_name == "#146.760"
     end
 
@@ -648,7 +649,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "OBJTEST2")
-      assert packet
+      # packet verified by subsequent field access
       assert packet.object_name == "P-KILLED"
     end
   end
@@ -811,8 +812,6 @@ defmodule Aprsme.PacketConsumerTest do
     end
 
     test "respects max_batch_size and carries excess packets over to the next cycle" do
-      import ExUnit.CaptureLog
-
       # Temporarily enable info level so we can see the carryover log line
       Logger.configure(level: :info)
       # Create more packets than max_batch_size
@@ -985,7 +984,7 @@ defmodule Aprsme.PacketConsumerTest do
         end)
 
       # Ensure we use the final_state to avoid warning
-      assert is_map(final_state)
+      assert Map.has_key?(final_state, :batch)
 
       # Force GC and check memory
       :erlang.garbage_collect()

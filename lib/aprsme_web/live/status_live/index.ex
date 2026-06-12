@@ -21,8 +21,7 @@ defmodule AprsmeWeb.StatusLive.Index do
         page_title: "System Status",
         aprs_status: aprs_status,
         current_time: DateTime.utc_now(),
-        health_score: calculate_health_score(aprs_status),
-        loading: false
+        health_score: calculate_health_score(aprs_status)
       )
 
     _ =
@@ -71,7 +70,7 @@ defmodule AprsmeWeb.StatusLive.Index do
 
     # Schedule next refresh
     schedule_refresh()
-    {:noreply, assign(socket, loading: true)}
+    {:noreply, socket}
   end
 
   @impl true
@@ -80,8 +79,7 @@ defmodule AprsmeWeb.StatusLive.Index do
       assign(socket,
         aprs_status: status,
         current_time: DateTime.utc_now(),
-        health_score: calculate_health_score(status),
-        loading: false
+        health_score: calculate_health_score(status)
       )
 
     {:noreply, socket}

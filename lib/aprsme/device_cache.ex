@@ -9,6 +9,8 @@ defmodule Aprsme.DeviceCache do
   alias Aprsme.Devices
   alias Aprsme.Repo
 
+  require Logger
+
   @cache_name :device_cache
   @refresh_interval Cache.to_timeout(day: 1)
 
@@ -95,8 +97,6 @@ defmodule Aprsme.DeviceCache do
   # Private functions
 
   defp load_devices_into_cache do
-    require Logger
-
     if Application.get_env(:aprsme, :env) == :test do
       Cache.put(@cache_name, :all_devices, [])
       :ok

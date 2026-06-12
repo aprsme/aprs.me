@@ -25,7 +25,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
       }
 
       result = DataBuilder.build_simple_popup(weather_packet, true)
-      assert is_binary(result)
+      assert byte_size(result) > 0
       assert String.length(result) > 0
     end
 
@@ -41,7 +41,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
       }
 
       result = DataBuilder.build_simple_popup(pos_packet, false)
-      assert is_binary(result)
+      assert byte_size(result) > 0
     end
   end
 
@@ -73,9 +73,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
       ]
 
       result = DataBuilder.select_best_packet_for_display(weather_only)
-      assert is_map(result)
       # The function should return a weather packet — either order is acceptable.
-      assert result["sender"] == "WX-1"
+      assert %{"sender" => _} = result
     end
   end
 
@@ -98,7 +97,13 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
 
       # Returns nil if the function rejects this shape (which is fine — the
       # convert_tuples_to_strings helpers run earlier as a side effect anyway).
-      _ = DataBuilder.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true)
+
+      if is_map(result) do
+        assert %{"id" => _} = result
+      else
+        assert result == nil
+      end
     end
   end
 
@@ -152,7 +157,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         end
 
       result = DataBuilder.build_packet_data_list(packets)
-      assert is_list(result)
+      assert is_list(result) and result != []
     end
   end
 
@@ -170,13 +175,13 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
       }
 
       result = DataBuilder.build_packet_data(packet, true)
-      # Build should succeed with a generated id beginning with "live_".
+
       if is_map(result) do
-        assert is_binary(result["id"])
+        # Build should succeed with a generated id beginning with "live_".
+        assert byte_size(result["id"]) > 0
         assert String.starts_with?(result["id"], "live_")
       else
-        # build_packet_data may filter — that's also OK, the helper still ran.
-        assert true
+        assert result == nil
       end
     end
   end
@@ -198,7 +203,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         }
       }
 
-      _ = DataBuilder.build_simple_popup(packet, false)
+      result = DataBuilder.build_simple_popup(packet, false)
+      assert byte_size(result) > 0
     end
 
     test "list of tuples is processed via the list head" do
@@ -215,7 +221,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         ]
       }
 
-      _ = DataBuilder.build_simple_popup(packet, false)
+      result = DataBuilder.build_simple_popup(packet, false)
+      assert byte_size(result) > 0
     end
   end
 
@@ -235,7 +242,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "rain_1h" => "0.05"
       }
 
-      _ = DataBuilder.build_simple_popup(packet, true)
+      result = DataBuilder.build_simple_popup(packet, true)
+      assert byte_size(result) > 0
     end
 
     test "non-parseable string weather values fall through to {value, default_unit}" do
@@ -253,7 +261,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "rain_1h" => "trace"
       }
 
-      _ = DataBuilder.build_simple_popup(packet, true)
+      result = DataBuilder.build_simple_popup(packet, true)
+      assert byte_size(result) > 0
     end
   end
 end

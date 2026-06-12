@@ -3,6 +3,8 @@ defmodule Aprsme.CallsignTest do
 
   alias Aprsme.Callsign
 
+  doctest Callsign
+
   describe "valid?/1" do
     test "validates standard callsigns" do
       assert Callsign.valid?("K5ABC")

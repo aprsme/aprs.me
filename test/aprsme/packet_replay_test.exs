@@ -59,8 +59,7 @@ defmodule Aprsme.PacketReplayTest do
       user_id = "test_user"
 
       assert_raise FunctionClauseError, fn ->
-        # credo:disable-for-next-line Credo.Check.Refactor.Apply
-        apply(PacketReplay, :update_filters, [user_id, %{callsign: "N0CALL"}])
+        PacketReplay.update_filters(user_id, %{callsign: "N0CALL"})
       end
     end
   end
@@ -213,7 +212,7 @@ defmodule Aprsme.PacketReplayTest do
 
   describe "module constants and specs" do
     test "has correct topic constant" do
-      assert Code.ensure_loaded?(PacketReplay)
+      assert [user_id: "test", bounds: [0, 0, 1, 1]] |> PacketReplay.init() |> elem(0) == :ok
     end
 
     test "has correct typespec for init" do
@@ -386,7 +385,9 @@ defmodule Aprsme.PacketReplayTest do
       # nil bounds → filter branch keeps the old bounds via state.bounds.
       # After Map.put, new_state.bounds is nil, then the guard checks
       # is_nil(bounds) and keeps new_state as-is (so bounds stays nil).
+      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert is_nil(new_state.bounds) or new_state.bounds == state.bounds
+      # bounds is legitimately nil or unchanged from previous state
     end
 
     test "update_filters cancels an active timer", %{state: state} do

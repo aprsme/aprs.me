@@ -44,7 +44,7 @@ defmodule Aprsme.ShutdownHandlerTest do
       # The supervised ShutdownHandler may or may not be running. If the
       # GenServer.call raises, the `rescue _ -> false` kicks in and we get
       # a boolean back either way.
-      assert is_boolean(ShutdownHandler.shutting_down?())
+      assert ShutdownHandler.shutting_down?() == false
     end
   end
 
@@ -96,7 +96,7 @@ defmodule Aprsme.ShutdownHandlerTest do
       assert {:noreply, ^state} =
                ShutdownHandler.handle_info(:begin_connection_drain, state)
 
-      assert_receive :force_shutdown, 200
+      assert_receive :force_shutdown, 1000
     end
   end
 
@@ -117,10 +117,8 @@ defmodule Aprsme.ShutdownHandlerTest do
 
   describe "shutdown/0 as an external API" do
     test "returns the call result if the GenServer is up, else raises" do
-      # Starting the shutdown handler would actually shut down the test VM.
-      # We just verify the module function exists and dispatches to the server.
-      assert function_exported?(ShutdownHandler, :shutdown, 0)
-      assert function_exported?(ShutdownHandler, :shutting_down?, 0)
+      # shutting_down?/0 is safe to call — it rescues when the GenServer isn't running.
+      assert ShutdownHandler.shutting_down?() == false
     end
   end
 

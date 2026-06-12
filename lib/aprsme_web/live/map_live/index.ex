@@ -32,6 +32,8 @@ defmodule AprsmeWeb.MapLive.Index do
   alias Phoenix.LiveView.Socket
   alias Phoenix.Socket.Broadcast
 
+  require Logger
+
   @impl true
   def mount(params, session, socket) do
     socket = setup_subscriptions(socket)
@@ -144,7 +146,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
       socket
       |> assign(:spatial_client_id, client_id)
-      |> assign(:spatial_topic, spatial_topic)
       |> assign(:connection_draining, false)
     end
   end
@@ -217,8 +218,6 @@ defmodule AprsmeWeb.MapLive.Index do
       packet_age_threshold: packet_age_threshold,
       slideover_open: slideover_open,
       deployed_at: deployed_at,
-      map_page: true,
-      packet_buffer: [],
       buffer_timer: nil,
       batcher_pid: batcher_pid,
       station_popup_open: false,
@@ -293,8 +292,6 @@ defmodule AprsmeWeb.MapLive.Index do
   # Handle both bounds_changed and update_bounds events
   @impl true
   def handle_event(event, %{"bounds" => bounds}, socket) when event in ["bounds_changed", "update_bounds"] do
-    require Logger
-
     Logger.debug("Received #{event} event with bounds: #{inspect(bounds)}")
     handle_bounds_update(bounds, socket)
   end
@@ -348,8 +345,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def handle_event("map_ready", _params, socket) do
-    require Logger
-
     # Mark map as ready - preserve existing needs_initial_historical_load state
     # (it's already set correctly in mount based on whether we're tracking a callsign)
     socket = assign(socket, map_ready: true)
@@ -406,8 +401,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def handle_event("marker_hover_start", %{"id" => _id, "path" => path, "lat" => lat, "lng" => lng}, socket) do
-    require Logger
-
     # Cancel any pending hover end timer
     socket =
       if socket.assigns[:hover_end_timer] do
@@ -606,8 +599,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def handle_event("update_map_state", %{"center" => center, "zoom" => zoom} = params, socket) do
-    require Logger
-
     Logger.debug("update_map_state event received: center=#{inspect(center)}, zoom=#{zoom}")
 
     # Parse and validate coordinates
@@ -634,8 +625,6 @@ defmodule AprsmeWeb.MapLive.Index do
         socket
       ) do
     # Log the error for monitoring
-    require Logger
-
     Logger.error("Error boundary triggered in component #{component_id}: #{message}\n#{stack}")
 
     # You could also send this to an error tracking service here
@@ -686,13 +675,9 @@ defmodule AprsmeWeb.MapLive.Index do
 
   defp handle_url_update(socket, lat, lng, zoom) do
     if socket.assigns[:should_skip_initial_url_update] && !socket.assigns[:initial_bounds_loaded] do
-      require Logger
-
       Logger.debug("Skipping URL update on initial load")
       assign(socket, should_skip_initial_url_update: false)
     else
-      require Logger
-
       # Include trail duration and historical hours in URL
       trail_param =
         if socket.assigns[:trail_duration] && socket.assigns[:trail_duration] != "1",
@@ -724,8 +709,6 @@ defmodule AprsmeWeb.MapLive.Index do
         map_bounds = %{north: north, south: south, east: east, west: west}
 
         if should_process_bounds?(socket, map_bounds) do
-          require Logger
-
           Logger.debug(
             "Sending bounds update (initial_load: #{!socket.assigns[:initial_bounds_loaded]}, " <>
               "needs_historical: #{socket.assigns[:needs_initial_historical_load]}): #{inspect(map_bounds)}"
@@ -963,8 +946,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info({:historical_loading_timeout, generation}, socket) do
     # Only process if generation matches current loading generation and we're still loading
     if generation == socket.assigns.loading_generation && socket.assigns.historical_loading do
-      require Logger
-
       Logger.warning("Historical loading timeout reached, forcing completion")
 
       socket =
@@ -994,8 +975,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp handle_info_process_bounds_update(map_bounds, socket) do
-    require Logger
-
     # Check if this is a stale update (newer bounds have been scheduled)
     if socket.assigns[:pending_bounds] && socket.assigns.pending_bounds != map_bounds do
       Logger.debug("Skipping stale bounds update, newer bounds pending")
@@ -1495,7 +1474,7 @@ defmodule AprsmeWeb.MapLive.Index do
               </svg>
               {gettext("Search Callsign")}
             </label>
-            <form phx-submit="track_callsign" class="space-y-2">
+            <form phx-submit="track_callsign" phx-change="track_callsign_form" id="track-callsign-form" class="space-y-2">
               <div class="flex gap-2">
                 <input
                   type="text"
@@ -1740,8 +1719,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp handle_reload_historical_packets(socket) do
-    require Logger
-
     Logger.debug(
       "handle_reload_historical_packets called - map_ready: #{socket.assigns.map_ready}, map_bounds: #{inspect(socket.assigns.map_bounds)}"
     )
@@ -1916,8 +1893,6 @@ defmodule AprsmeWeb.MapLive.Index do
     # Force processing if we need initial historical load, regardless of bounds comparison
     cond do
       socket.assigns[:needs_initial_historical_load] ->
-        require Logger
-
         Logger.debug("Processing initial bounds update immediately (forced): #{inspect(map_bounds)}")
         socket = process_bounds_update(map_bounds, socket)
         {:noreply, socket}
@@ -1981,8 +1956,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @spec process_bounds_update(map(), Socket.t()) :: Socket.t()
   defp process_bounds_update(map_bounds, socket) do
-    require Logger
-
     Logger.debug("process_bounds_update called with bounds: #{inspect(map_bounds)}")
 
     sync_pubsub_bounds(socket, map_bounds)
@@ -2039,8 +2012,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp log_bounds_update_state(bounds_state) do
-    require Logger
-
     Logger.debug(
       "is_initial_load: #{bounds_state.is_initial_load}, bounds_changed: #{bounds_state.bounds_changed}, " <>
         "initial_historical_completed: #{bounds_state.initial_historical_completed}"
@@ -2059,22 +2030,16 @@ defmodule AprsmeWeb.MapLive.Index do
          is_initial_load: false,
          initial_historical_completed: true
        }) do
-    require Logger
-
     Logger.debug("Bounds changed after initial load - clearing historical packets")
     push_event(socket, "clear_historical_packets", %{})
   end
 
   defp maybe_clear_historical_packets(socket, _bounds_state) do
-    require Logger
-
     Logger.debug("Initial load or no significant change - keeping existing markers")
     socket
   end
 
   defp log_historical_reload(socket) do
-    require Logger
-
     Logger.debug("Starting progressive historical loading for new bounds")
 
     Logger.debug(

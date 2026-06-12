@@ -129,11 +129,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       socket = %Socket{assigns: %{__changed__: %{}}}
 
       assert {:noreply, new_socket} = Index.handle_info({:status_updated, status}, socket)
-      assert new_socket.assigns.aprs_status == status
-      assert new_socket.assigns.loading == false
-      assert %DateTime{} = new_socket.assigns.current_time
+      assigns = Map.get(new_socket, :assigns)
+      assert assigns.aprs_status == status
+      assert assigns.loading == false
+      assert %DateTime{} = assigns.current_time
       # Connected+uptime 60s → health score 2.
-      assert new_socket.assigns.health_score == 2
+      assert assigns.health_score == 2
     end
   end
 
@@ -157,11 +158,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert {:noreply, new_socket} =
                Index.handle_info({:aprs_status_update, status}, socket)
 
-      assert new_socket.assigns.aprs_status == status
+      assigns = Map.get(new_socket, :assigns)
+      assert assigns.aprs_status == status
       # Uptime > 86_400? 100_000 > 86_400 → yes → score 5.
-      assert new_socket.assigns.health_score == 5
+      assert assigns.health_score == 5
       # Loading flag is untouched (this code path doesn't toggle it).
-      assert new_socket.assigns.loading == false
+      assert assigns.loading == false
     end
   end
 
@@ -196,14 +198,13 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
 
     test "score 5 connected returns excellent/healthy text" do
       result = Index.get_health_description(5, true)
-      assert is_binary(result)
+      assert byte_size(result) > 0
     end
 
     test "all defined score combinations return non-empty text" do
       for score <- 1..5 do
         for connected <- [true, false] do
           result = Index.get_health_description(score, connected)
-          assert is_binary(result)
           assert byte_size(result) > 0
         end
       end
@@ -275,8 +276,9 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       }
 
       assert {:noreply, new_socket} = Index.handle_info({:status_updated, status}, socket)
-      assert new_socket.assigns.loading == false
-      assert new_socket.assigns.aprs_status == status
+      assigns = Map.get(new_socket, :assigns)
+      assert assigns.loading == false
+      assert assigns.aprs_status == status
     end
   end
 end

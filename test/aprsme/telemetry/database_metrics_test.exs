@@ -79,7 +79,7 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
 
       assert_receive {:telemetry, [:aprsme, :repo, :pool], measurements, _}, 1_000
       # The "unavailable" helper reports mostly zeros.
-      assert measurements.size == Application.get_env(:aprsme, Aprsme.Repo)[:pool_size] || 10
+      assert measurements.size == (Application.get_env(:aprsme, Aprsme.Repo)[:pool_size] || 10)
       assert measurements.idle == 0
       assert measurements.busy == 0
     end

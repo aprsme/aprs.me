@@ -7,6 +7,8 @@ defmodule Aprsme.AccountsTest do
   alias Aprsme.Accounts.User
   alias Aprsme.Accounts.UserToken
 
+  doctest Accounts
+
   describe "get_user_by_email/1" do
     test "returns the user when email matches" do
       user = user_fixture()
@@ -100,7 +102,7 @@ defmodule Aprsme.AccountsTest do
     test "generate + get + delete round-trip" do
       user = user_fixture()
       token = Accounts.generate_user_session_token(user)
-      assert is_binary(token)
+      assert byte_size(token) > 0
 
       fetched = Accounts.get_user_by_session_token(token)
       assert fetched.id == user.id
@@ -149,7 +151,7 @@ defmodule Aprsme.AccountsTest do
           Accounts.deliver_user_update_email_instructions(user, user.email, url)
         end)
 
-      assert is_binary(token)
+      assert byte_size(token) > 0
 
       # The inserted token should exist in the repo.
       assert Aprsme.Repo.get_by(

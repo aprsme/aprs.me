@@ -542,26 +542,61 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       result = PreparedQueries.get_nearby_weather_stations(lat, lon, 15.0)
 
       station = hd(result)
-      assert is_binary(station.callsign)
-      assert is_binary(station.base_callsign)
+      assert byte_size(station.callsign) > 0
+      assert byte_size(station.base_callsign) > 0
       assert is_float(station.lat)
       assert is_float(station.lon)
       assert is_float(station.distance_miles)
-      assert is_binary(station.symbol_table_id)
-      assert is_binary(station.symbol_code)
-      assert is_binary(station.comment)
+      assert byte_size(station.symbol_table_id) > 0
+      assert byte_size(station.symbol_code) > 0
+      assert byte_size(station.comment) > 0
       assert %DateTime{} = station.received_at
 
       # Weather fields (may be nil)
-      assert is_nil(station.temperature) or is_float(station.temperature)
-      assert is_nil(station.humidity) or is_float(station.humidity)
-      assert is_nil(station.pressure) or is_float(station.pressure)
-      assert is_nil(station.wind_speed) or is_float(station.wind_speed)
-      assert is_nil(station.wind_direction) or is_integer(station.wind_direction)
-      assert is_nil(station.wind_gust) or is_float(station.wind_gust)
-      assert is_nil(station.rain_1h) or is_float(station.rain_1h)
-      assert is_nil(station.rain_24h) or is_float(station.rain_24h)
-      assert is_nil(station.rain_since_midnight) or is_float(station.rain_since_midnight)
+      case station.temperature do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.humidity do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.pressure do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.wind_speed do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.wind_direction do
+        nil -> :ok
+        value when is_integer(value) -> :ok
+      end
+
+      case station.wind_gust do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.rain_1h do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.rain_24h do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
+
+      case station.rain_since_midnight do
+        nil -> :ok
+        value when is_float(value) -> :ok
+      end
     end
 
     test "returns empty list when no stations in radius", %{center_lat: _lat, center_lon: _lon} do

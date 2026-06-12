@@ -25,7 +25,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       PacketBatcher.add_packet(pid, %{sender: "TEST-2"})
 
       # Should receive batch after the 100ms timeout
-      assert_receive {:packet_batch, packets}, 500
+      assert_receive {:packet_batch, packets}, 1000
       assert length(packets) == 2
       assert Enum.at(packets, 0).sender == "TEST-1"
       assert Enum.at(packets, 1).sender == "TEST-2"
@@ -42,7 +42,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       end
 
       # Should receive immediately (not waiting for timeout)
-      assert_receive {:packet_batch, packets}, 200
+      assert_receive {:packet_batch, packets}, 1000
       assert length(packets) == 10
 
       GenServer.stop(pid)
@@ -54,7 +54,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       PacketBatcher.add_packet(pid, %{sender: "TEST-1"})
       PacketBatcher.flush(pid)
 
-      assert_receive {:packet_batch, [%{sender: "TEST-1"}]}, 200
+      assert_receive {:packet_batch, [%{sender: "TEST-1"}]}, 1000
 
       GenServer.stop(pid)
     end

@@ -26,7 +26,7 @@ defmodule AprsmeWeb.PageControllerTest do
       body = Jason.decode!(result.resp_body)
       assert body["status"] == "ok"
       assert body["database"] == "connected"
-      assert is_binary(body["version"])
+      assert String.length(body["version"]) > 0
     end
 
     test "returns 503 draining when app is draining" do
@@ -46,7 +46,7 @@ defmodule AprsmeWeb.PageControllerTest do
       assert conn.status == 200
       body = json_response(conn, 200)
       assert body["status"] == "ready"
-      assert is_binary(body["version"])
+      assert String.length(body["version"]) > 0
     end
   end
 
@@ -67,7 +67,6 @@ defmodule AprsmeWeb.PageControllerTest do
       conn = get(conn, "/.well-known/api-catalog")
       assert conn.status == 200
       body = Jason.decode!(conn.resp_body)
-      assert is_list(body["linkset"])
 
       anchors = Enum.map(body["linkset"], & &1["anchor"])
       assert Enum.any?(anchors, &String.contains?(&1, "/api/v1"))
@@ -82,7 +81,7 @@ defmodule AprsmeWeb.PageControllerTest do
       body = json_response(conn, 200)
       assert Map.has_key?(body, "aprs_is")
       assert Map.has_key?(body, "application")
-      assert is_binary(body["application"]["version"])
+      assert String.length(body["application"]["version"]) > 0
     end
   end
 
@@ -119,7 +118,7 @@ defmodule AprsmeWeb.PageControllerTest do
       conn = Phoenix.ConnTest.build_conn()
       result = AprsmeWeb.PageController.status_json(conn, %{})
       body = Jason.decode!(result.resp_body)
-      assert is_binary(body["aprs_is"]["uptime_display"])
+      assert String.length(body["aprs_is"]["uptime_display"]) > 0
     end
   end
 
@@ -134,7 +133,7 @@ defmodule AprsmeWeb.PageControllerTest do
       # app isn't actually running an APRS connection in the test environment.
       result = AprsmeWeb.PageController.status_json(conn, %{})
       body = Jason.decode!(result.resp_body)
-      assert is_binary(body["aprs_is"]["uptime_display"])
+      assert String.length(body["aprs_is"]["uptime_display"]) > 0
     end
   end
 

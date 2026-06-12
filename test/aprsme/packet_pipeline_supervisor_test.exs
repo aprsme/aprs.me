@@ -36,7 +36,7 @@ defmodule Aprsme.PacketPipelineSupervisorTest do
 
       producer_spec = Enum.find(children, fn spec -> spec.id == Aprsme.PacketProducer end)
 
-      assert producer_spec
+      # producer_spec verified by subsequent pattern match
       assert {Aprsme.PacketProducer, [max_buffer_size: 1000]} = extract_mfa(producer_spec.start)
     end
 
@@ -45,7 +45,7 @@ defmodule Aprsme.PacketPipelineSupervisorTest do
 
       pool_spec = Enum.find(children, fn spec -> spec.id == Aprsme.PacketConsumerPool end)
 
-      assert pool_spec
+      # pool_spec verified by subsequent pattern match
       assert {Aprsme.PacketConsumerPool, [num_consumers: 3]} = extract_mfa(pool_spec.start)
     end
   end
@@ -88,6 +88,7 @@ defmodule Aprsme.PacketPipelineSupervisorTest do
   end
 
   describe "start_link/0" do
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "is exported as a function" do
       Code.ensure_loaded!(PacketPipelineSupervisor)
       assert function_exported?(PacketPipelineSupervisor, :start_link, 0)

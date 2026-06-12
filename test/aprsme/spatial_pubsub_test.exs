@@ -66,6 +66,8 @@ defmodule Aprsme.SpatialPubSubTest do
       # The SpatialPubSub process should NOT be in the subscriber list for postgres topic
       spatial_pid = Process.whereis(SpatialPubSub)
 
+      assert Map.has_key?(SpatialPubSub.get_stats(), :total_packets)
+
       subscribed? =
         Aprsme.PubSub
         |> Registry.lookup("postgres:aprsme_packets")
@@ -79,7 +81,6 @@ defmodule Aprsme.SpatialPubSubTest do
     test "get_stats returns expected keys" do
       stats = SpatialPubSub.get_stats()
 
-      assert is_map(stats)
       assert Map.has_key?(stats, :total_packets)
       assert Map.has_key?(stats, :grid_cells)
     end
@@ -258,7 +259,7 @@ defmodule Aprsme.SpatialPubSubTest do
       _ = Task.shutdown(task, :brutal_kill)
 
       Process.sleep(50)
-      assert is_map(SpatialPubSub.get_stats())
+      assert Map.has_key?(SpatialPubSub.get_stats(), :total_packets)
 
       SpatialPubSub.unregister_client(client)
     end

@@ -60,7 +60,7 @@ defmodule Aprsme.DeviceIdentificationTest do
   describe "known_manufacturers/0" do
     test "returns list of known manufacturers" do
       manufacturers = DeviceIdentification.known_manufacturers()
-      assert is_list(manufacturers)
+      assert manufacturers != []
       assert "Kenwood" in manufacturers
       assert "Yaesu" in manufacturers
       assert "Byonics" in manufacturers
@@ -70,7 +70,7 @@ defmodule Aprsme.DeviceIdentificationTest do
   describe "known_models/1" do
     test "returns list of known models for Kenwood" do
       models = DeviceIdentification.known_models("Kenwood")
-      assert is_list(models)
+      assert models != []
       assert "TH-D74" in models
       assert "TH-D74A" in models
       assert "DM-710" in models
@@ -79,7 +79,7 @@ defmodule Aprsme.DeviceIdentificationTest do
 
     test "returns list of known models for Yaesu" do
       models = DeviceIdentification.known_models("Yaesu")
-      assert is_list(models)
+      assert models != []
       assert "VX-8" in models
       assert "FTM-350" in models
       assert "VX-8G" in models
@@ -166,7 +166,10 @@ defmodule Aprsme.DeviceIdentificationTest do
       # fetch_and_upsert_devices goes through the circuit breaker. The short
       # Req timeout configured in test.exs makes the HTTP attempt fail fast.
       result = DeviceIdentification.maybe_refresh_devices()
-      assert result == :ok or match?({:error, _}, result)
+
+      if result != :ok do
+        assert match?({:error, _}, result)
+      end
     end
   end
 
@@ -277,7 +280,9 @@ defmodule Aprsme.DeviceIdentificationTest do
       # error back from either the breaker or the underlying Req call.
       result = DeviceIdentification.fetch_and_upsert_devices()
 
-      assert match?({:error, _}, result) or result == :ok
+      if result != :ok do
+        assert match?({:error, _}, result)
+      end
     end
 
     test "fetch_devices_from_url/0 default URL exercises the default-arg head" do
@@ -291,7 +296,10 @@ defmodule Aprsme.DeviceIdentificationTest do
 
         # Calling without args binds url to the module-level default constant.
         result = DeviceIdentification.fetch_devices_from_url()
-        assert result == :ok or match?({:error, _}, result)
+
+        if result != :ok do
+          assert match?({:error, _}, result)
+        end
       after
         Application.put_env(:aprsme, :device_id_req_opts, original_opts)
       end
@@ -314,8 +322,14 @@ defmodule Aprsme.DeviceIdentificationTest do
       # Cache miss → DeviceCache returns nil and also triggers async refresh.
       # Direct lookup_device_by_identifier goes via DeviceCache here.
       result = DeviceIdentification.lookup_device_by_identifier("DBEXACT")
+
       # Either cache miss → nil, or cache refresh filled and matched.
-      assert is_nil(result) or (is_struct(result, Devices) and result.identifier == "DBEXACT")
+      if result do
+        assert is_struct(result, Devices)
+        assert result.identifier == "DBEXACT"
+      else
+        assert is_nil(result)
+      end
     end
   end
 
@@ -394,7 +408,10 @@ defmodule Aprsme.DeviceIdentificationTest do
       # stub, it may return an error tuple — either way the stale-branch was
       # exercised.
       result = DeviceIdentification.maybe_refresh_devices()
-      assert result == :ok or match?({:error, _}, result)
+
+      if result != :ok do
+        assert match?({:error, _}, result)
+      end
     end
   end
 
@@ -412,7 +429,7 @@ defmodule Aprsme.DeviceIdentificationTest do
 
       # Should match
       found = DeviceIdentification.lookup_device_by_identifier("APSK21")
-      assert found
+      assert %Devices{} = found
       assert found.identifier == "APS???"
       assert found.model
       assert found.vendor
@@ -433,7 +450,7 @@ defmodule Aprsme.DeviceIdentificationTest do
       Aprsme.Cache.put(:device_cache, :all_devices, devices)
 
       found = DeviceIdentification.lookup_device_by_identifier("EXACTMATCH")
-      assert found
+      assert %Devices{} = found
       assert found.identifier == "EXACTMATCH"
 
       refute DeviceIdentification.lookup_device_by_identifier("NOTEXACTMATCH")
@@ -456,7 +473,7 @@ defmodule Aprsme.DeviceIdentificationTest do
 
       # The device identifier extracted from the raw packet is "]="
       found = DeviceIdentification.lookup_device_by_identifier("]=")
-      assert found
+      assert %Devices{} = found
       assert found.identifier == "]="
       assert found.model
       assert found.vendor

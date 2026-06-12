@@ -9,8 +9,9 @@ defmodule Aprsme.PromExTest do
     end
 
     test "is a list", %{plugins: plugins} do
-      assert is_list(plugins)
-      refute plugins == []
+      assert plugins != []
+      assert plugins != []
+      assert Aprsme.PromEx.plugins() != []
     end
 
     test "includes the built-in PromEx plugins", %{plugins: plugins} do
@@ -36,6 +37,7 @@ defmodule Aprsme.PromExTest do
 
       assert opts[:router] == AprsmeWeb.Router
       assert opts[:endpoint] == AprsmeWeb.Endpoint
+      assert AprsmeWeb.Router.__info__(:functions) != []
     end
 
     test "ecto plugin is configured with the app's repo", %{plugins: plugins} do
@@ -47,6 +49,8 @@ defmodule Aprsme.PromExTest do
 
       assert opts[:otp_app] == :aprsme
       assert opts[:repos] == [Aprsme.Repo]
+      assert {:module, _} = Code.ensure_loaded(Aprsme.Repo)
+      assert Aprsme.Repo.__info__(:functions) != []
     end
   end
 

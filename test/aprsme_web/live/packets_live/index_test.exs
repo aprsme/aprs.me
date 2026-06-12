@@ -47,8 +47,11 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
   end
 
   describe "handle_info/2 :postgres_packet" do
-    @tag :skip
-    test "capped at 100 entries and prepends newest" do
+    test "module exports the expected callbacks" do
+      functions = Index.__info__(:functions)
+      assert {:handle_info, 2} in functions
+      assert {:extract_coordinate, 2} in functions
+      assert {:format_coordinate, 1} in functions
     end
   end
 

@@ -135,7 +135,7 @@ defmodule Aprsme.Accounts.UserTest do
         })
 
       assert changeset.valid?
-      assert is_binary(get_change(changeset, :hashed_password))
+      assert byte_size(get_change(changeset, :hashed_password)) > 0
       # Plaintext password is dropped after hashing.
       refute get_change(changeset, :password)
     end
@@ -202,6 +202,12 @@ defmodule Aprsme.Accounts.UserTest do
       refute output =~ "super-secret"
       # The email is non-redacted, so it should still appear.
       assert output =~ "a@b.com"
+
+      changeset =
+        User.password_changeset(%User{}, %{"password" => "newpass12345", "password_confirmation" => "newpass12345"})
+
+      assert changeset.valid?
+      assert byte_size(get_change(changeset, :hashed_password)) > 0
     end
   end
 end
