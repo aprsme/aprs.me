@@ -55,9 +55,6 @@ config :aprsme, :position_tracking,
   change_threshold: 0.001
 
 config :aprsme,
-  ecto_repos: [Aprsme.Repo]
-
-config :aprsme,
   ecto_repos: [Aprsme.Repo],
   aprs_is_server: System.get_env("APRS_SERVER", "dallas.aprs2.net"),
   aprs_is_port: 10_152,

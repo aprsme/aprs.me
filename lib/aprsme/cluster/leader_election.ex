@@ -316,7 +316,7 @@ defmodule Aprsme.Cluster.LeaderElection do
   end
 
   defp pid_alive?(pid, pid_node) do
-    case :rpc.call(pid_node, Process, :alive?, [pid]) do
+    case :rpc.call(pid_node, Process, :alive?, [pid], 5000) do
       {:badrpc, _} -> false
       result -> result == true
     end

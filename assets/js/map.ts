@@ -80,7 +80,6 @@ const DISABLE_CLUSTERING_AT_ZOOM = 11;
 let MapAPRSMap = {
   mounted() {
     const self = this as unknown as LiveViewHookContext;
-    console.log("APRSMap hook mounted() called on element:", this.el);
     // Initialize error tracking
     self.errors = [];
     self.initializationAttempts = 0;
@@ -346,15 +345,12 @@ let MapAPRSMap = {
         maxClusterRadius: 80,
         iconCreateFunction: function (cluster: MarkerCluster) {
           const count = cluster.getChildCount();
-          let size = "small";
           let className = "marker-cluster-small";
 
           if (count > 10) {
-            size = "medium";
             className = "marker-cluster-medium";
           }
           if (count > 50) {
-            size = "large";
             className = "marker-cluster-large";
           }
 
@@ -462,7 +458,11 @@ let MapAPRSMap = {
         typeof self.pushEvent === "function" &&
         !self.isDestroyed
       ) {
-        self.pushEvent("map_ready", {});
+        try {
+          self.pushEvent("map_ready", {});
+        } catch (e) {
+          console.debug("Failed to push map_ready event:", e);
+        }
         if (self.map) {
           saveMapState(self.map, self.pushEvent.bind(self));
           self.sendBoundsToServer();
@@ -492,7 +492,7 @@ let MapAPRSMap = {
 
         // Process any pending markers that were queued before map was ready
         if (self.pendingMarkers && self.pendingMarkers.length > 0) {
-          console.log(
+          console.debug(
             `Processing ${self.pendingMarkers.length} pending markers`,
           );
           self.pendingMarkers.forEach((markerData: MarkerData) => {
@@ -598,7 +598,11 @@ let MapAPRSMap = {
         // If zoom changed significantly (more than 2 levels), request reload of normal markers
         // but preserve historical ones and current position
         if (zoomDifference > 2) {
-          self.pushEvent("refresh_markers", {});
+          try {
+            self.pushEvent("refresh_markers", {});
+          } catch (e) {
+            console.debug("Failed to push refresh_markers event:", e);
+          }
         }
 
         self.lastZoom = currentZoom;
@@ -629,7 +633,7 @@ let MapAPRSMap = {
     window.addEventListener("resize", self.resizeHandler);
 
     // Add a delayed size check
-    setTimeout(() => {
+    self.sizeCheckTimeout = setTimeout(() => {
       if (self.el && self.el.parentNode) {
         const rect = self.el.getBoundingClientRect();
         if (self.map && rect.width > 0 && rect.height > 0) {
@@ -651,7 +655,7 @@ let MapAPRSMap = {
     // Process any pending markers once the map is ready
     self.map.whenReady(() => {
       if (self.pendingMarkers && self.pendingMarkers.length > 0) {
-        console.log(`Processing ${self.pendingMarkers.length} pending markers`);
+        console.debug(`Processing ${self.pendingMarkers.length} pending markers`);
         self.pendingMarkers.forEach((markerData) => {
           self.addMarker(markerData);
         });
@@ -721,13 +725,15 @@ let MapAPRSMap = {
         ">
           <div>
             <h3 style="margin: 0 0 10px 0;">Map Loading Error</h3>
-            <p style="margin: 0; font-size: 14px;">${message}</p>
+            <p id="map-error-message" style="margin: 0; font-size: 14px;"></p>
             <p style="margin: 10px 0 0 0; font-size: 12px; color: #856404;">
               Please refresh the page or check the browser console for details.
             </p>
           </div>
         </div>
       `;
+      const msgEl = self.el.querySelector('#map-error-message');
+      if (msgEl) msgEl.textContent = message;
     }
   },
 
@@ -735,18 +741,15 @@ let MapAPRSMap = {
     const self = this as unknown as LiveViewHookContext;
 
     // Long press timer
-    let longPressTimer: any = null;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
     let startX = 0;
     let startY = 0;
     const longPressDuration = 750; // 750ms for long press
     const movementThreshold = 10; // pixels
 
-    const handleLongPress = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return; // Only handle single touch
-
-      const touch = e.touches[0];
+    const handleLongPress = (clientX: number, clientY: number) => {
       const latlng = self.map!.containerPointToLatLng(
-        L.point(touch.clientX, touch.clientY),
+        L.point(clientX, clientY),
       );
 
       // Find the nearest marker
@@ -781,7 +784,7 @@ let MapAPRSMap = {
 
       longPressTimer = setTimeout(() => {
         if (!self.isDestroyed && self.map) {
-          handleLongPress(e.originalEvent);
+          handleLongPress(touch.clientX, touch.clientY);
         }
       }, longPressDuration);
     });
@@ -1333,7 +1336,7 @@ let MapAPRSMap = {
     self.handleEvent(
       "add_historical_packets_batch",
       (data: { packets: MarkerData[]; batch: number; is_final: boolean }) => {
-        console.log("Received add_historical_packets_batch event:", {
+        console.debug("Received add_historical_packets_batch event:", {
           packetCount: data.packets?.length || 0,
           batch: data.batch,
           is_final: data.is_final,
@@ -1726,7 +1729,7 @@ let MapAPRSMap = {
 
   sendBoundsToServer() {
     const self = this as unknown as LiveViewHookContext;
-    console.log(
+    console.debug(
       "sendBoundsToServer called, map:",
       !!self.map,
       "isDestroyed:",
@@ -1758,7 +1761,7 @@ let MapAPRSMap = {
           },
           zoom: zoom,
         };
-        console.log("Sending bounds_changed event:", boundsData);
+        console.debug("Sending bounds_changed event:", boundsData);
         self.pushEvent("bounds_changed", boundsData);
       }
     } catch (error) {
@@ -1772,8 +1775,8 @@ let MapAPRSMap = {
     if (
       !data ||
       !data.id ||
-      !data.lat ||
-      !data.lng ||
+      data.lat == null ||
+      data.lng == null ||
       typeof data.lat !== "number" ||
       typeof data.lng !== "number"
     ) {
@@ -2498,6 +2501,12 @@ let MapAPRSMap = {
     if (self.programmaticMoveTimeout !== undefined) {
       clearTimeout(self.programmaticMoveTimeout);
       self.programmaticMoveTimeout = undefined;
+    }
+
+    // Clear size check timeout
+    if (self.sizeCheckTimeout !== undefined) {
+      clearTimeout(self.sizeCheckTimeout);
+      self.sizeCheckTimeout = undefined;
     }
 
     // Clear initialization timeout

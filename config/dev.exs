@@ -63,7 +63,7 @@ config :aprsme, AprsmeWeb.Endpoint,
     patterns: [
       ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$",
       ~r"priv/gettext/.*(po)$",
-      ~r"lib/temp_web/(?:controllers|live|components|router)/?.*\.(ex|heex)$"
+      ~r"lib/aprsme_web/(?:controllers|live|components|router)/?.*\.(ex|heex)$"
     ]
   ]
 

@@ -277,13 +277,13 @@ function createChartHook(configKey: string): Hook {
           self.el.dataset.weatherHistory,
         );
         if (data.length === 0) {
-          console.log("No weather data available for chart");
+          console.debug("No weather data available for chart");
           return;
         }
 
         // Skip rendering if we have less than 2 data points (can't create a meaningful time series)
         if (data.length < 2) {
-          console.log(
+          console.debug(
             "Insufficient weather data for chart (need at least 2 data points)",
           );
           return;

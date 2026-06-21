@@ -144,7 +144,7 @@ defmodule Aprsme.ConnectionMonitor do
     # Get stats from remote nodes via RPC
     remote_stats =
       Enum.reduce(Node.list(), %{}, fn remote_node, acc ->
-        case :rpc.call(remote_node, __MODULE__, :get_stats, []) do
+        case :rpc.call(remote_node, __MODULE__, :get_stats, [], 5000) do
           {:badrpc, _} -> acc
           stats -> Map.put(acc, remote_node, stats)
         end

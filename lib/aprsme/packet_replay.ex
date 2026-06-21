@@ -297,7 +297,7 @@ defmodule Aprsme.PacketReplay do
   @impl true
   def handle_call(:resume, _from, %{paused: true} = state) do
     # Force the next packet to be sent soon
-    send(self(), {:continue_replay})
+    send(self(), :start_replay)
 
     _ =
       Endpoint.broadcast(state.replay_topic, "replay_resumed", %{

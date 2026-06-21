@@ -48,6 +48,8 @@ defmodule Aprsme.Application do
       # Start a worker by calling: Aprsme.Worker.start_link(arg)
       # {Aprsme.Worker, arg}
       {Registry, keys: :duplicate, name: Registry.PubSub, partitions: System.schedulers_online()},
+      # Start ReplayRegistry for unique replay sessions per user
+      {Registry, keys: :unique, name: Aprsme.ReplayRegistry, partitions: System.schedulers_online()},
       # Start cleanup scheduler for periodic packet cleanup
       Aprsme.CleanupScheduler,
       Aprsme.PostgresNotifier,
@@ -130,7 +132,7 @@ defmodule Aprsme.Application do
     # Gettext translations are automatically compiled during Mix compilation
   rescue
     error ->
-      Logger.error("Failed to run migrations: #{inspect(error)}")
+      Logger.error("Failed to run migrations: #{inspect(error)}. Application may be in an inconsistent state.")
       # Don't crash the application, just log the error
       :ok
   end

@@ -285,6 +285,7 @@ defmodule Aprsme.Is do
     end
   end
 
+  @impl true
   def handle_call(:get_status, _from, state) do
     connected = state.socket != nil
 
@@ -317,6 +318,7 @@ defmodule Aprsme.Is do
     end
   end
 
+  @impl true
   def handle_info(:send_keepalive, state) do
     case state.socket do
       nil ->
@@ -345,6 +347,7 @@ defmodule Aprsme.Is do
     handle_socket_data(data, state)
   end
 
+  @impl true
   def handle_info({:backpressure, :activate}, %{socket: nil} = state) do
     {:noreply, state}
   end
@@ -363,6 +366,7 @@ defmodule Aprsme.Is do
     {:noreply, %{state | backpressure_active: true, timer: nil, safety_valve_timer: safety_valve_timer}}
   end
 
+  @impl true
   def handle_info({:backpressure, :deactivate}, %{backpressure_active: false} = state) do
     {:noreply, state}
   end
@@ -382,6 +386,7 @@ defmodule Aprsme.Is do
     {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer}}
   end
 
+  @impl true
   def handle_info(:backpressure_safety_valve, %{backpressure_active: false} = state) do
     {:noreply, state}
   end
@@ -398,6 +403,7 @@ defmodule Aprsme.Is do
     {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer}}
   end
 
+  @impl true
   def handle_info({:tcp_closed, _socket}, state) do
     Logger.warning("Socket has been closed by remote server - will reconnect")
     # Cancel any existing timers
@@ -421,6 +427,7 @@ defmodule Aprsme.Is do
     {:noreply, state}
   end
 
+  @impl true
   def handle_info({:tcp_error, _socket, reason}, state) do
     Logger.error("Connection error: #{inspect(reason)} - will reconnect")
     # Cancel any existing timers
@@ -444,6 +451,7 @@ defmodule Aprsme.Is do
     {:noreply, state}
   end
 
+  @impl true
   def handle_info(:reconnect, state) do
     Logger.info("Attempting to reconnect to APRS-IS...")
 
