@@ -215,23 +215,22 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   """
   @spec build_simple_popup(map(), boolean()) :: String.t()
   def build_simple_popup(packet, has_weather) do
-    # Build popup HTML directly without database queries
-    callsign = map_label(packet)
-    timestamp_dt = get_packet_received_at(packet)
-    cache_buster = System.system_time(:millisecond)
+    packet
+    |> build_simple_popup_data()
+    |> Map.put(:weather_link, has_weather || weather_packet?(packet))
+    |> render_popup()
+  end
 
-    # Check if this packet itself is a weather packet
+  defp build_simple_popup_data(packet) do
     is_weather = weather_packet?(packet)
 
     if is_weather do
-      # Build weather popup
       %{
-        callsign: callsign,
+        callsign: map_label(packet),
         comment: nil,
-        timestamp_dt: timestamp_dt,
-        cache_buster: cache_buster,
+        timestamp_dt: get_packet_received_at(packet),
+        cache_buster: System.system_time(:millisecond),
         weather: true,
-        weather_link: true,
         temperature: get_weather_field(packet, :temperature),
         temp_unit: "°F",
         humidity: get_weather_field(packet, :humidity),
@@ -248,27 +247,25 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
         rain_24h_unit: "in",
         rain_since_midnight_unit: "in"
       }
-      |> PopupComponent.popup()
-      |> Safe.to_iodata()
-      |> IO.iodata_to_binary()
     else
-      # Build standard popup
       raw_comment = get_packet_field(packet, :comment, "")
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
 
       %{
-        callsign: callsign,
+        callsign: map_label(packet),
         comment: clean_comment,
-        timestamp_dt: timestamp_dt,
-        cache_buster: cache_buster,
-        weather: false,
-        # Use pre-fetched weather info
-        weather_link: has_weather
+        timestamp_dt: get_packet_received_at(packet),
+        cache_buster: System.system_time(:millisecond),
+        weather: false
       }
-      |> PopupComponent.popup()
-      |> Safe.to_iodata()
-      |> IO.iodata_to_binary()
     end
+  end
+
+  defp render_popup(data) do
+    data
+    |> PopupComponent.popup()
+    |> Safe.to_iodata()
+    |> IO.iodata_to_binary()
   end
 
   @doc """

@@ -162,23 +162,37 @@ defmodule Aprsme.Packets do
     find_coordinate_value(map, coord_type) || find_coordinate_value(map, coord_string)
   end
 
-  # Pattern matching for direct coordinate access
-  defp find_coordinate_value(%{latitude: lat}, :latitude) when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{longitude: lon}, :longitude) when not is_nil(lon), do: lon
-  defp find_coordinate_value(%{"latitude" => lat}, "latitude") when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{"longitude" => lon}, "longitude") when not is_nil(lon), do: lon
+  # Pattern matching for coordinate access — normalizes atom/string keys and
+  # nested/flat maps into a uniform lookup before extracting the value.
+  defp find_coordinate_value(map, coord_type) do
+    key = coord_key(coord_type)
+    direct_get(map, key) || deep_get(map, [:position, key])
+  end
 
-  # Pattern matching for nested position access
-  defp find_coordinate_value(%{position: %{latitude: lat}}, :latitude) when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{position: %{longitude: lon}}, :longitude) when not is_nil(lon), do: lon
-  defp find_coordinate_value(%{position: %{"latitude" => lat}}, :latitude) when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{position: %{"longitude" => lon}}, :longitude) when not is_nil(lon), do: lon
-  defp find_coordinate_value(%{"position" => %{latitude: lat}}, "latitude") when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{"position" => %{longitude: lon}}, "longitude") when not is_nil(lon), do: lon
-  defp find_coordinate_value(%{"position" => %{"latitude" => lat}}, "latitude") when not is_nil(lat), do: lat
-  defp find_coordinate_value(%{"position" => %{"longitude" => lon}}, "longitude") when not is_nil(lon), do: lon
+  defp coord_key(k) when is_atom(k), do: Atom.to_string(k)
+  defp coord_key(k), do: k
 
-  defp find_coordinate_value(_, _), do: nil
+  defp direct_get(map, key) when is_map(map) do
+    Map.get(map, key) || Map.get(map, String.to_existing_atom(key))
+  rescue
+    ArgumentError -> nil
+  end
+
+  defp direct_get(_, _), do: nil
+
+  defp deep_get(map, []) when is_map(map), do: map
+
+  defp deep_get(map, [head | tail]) when is_map(map) do
+    case Map.get(map, head) || Map.get(map, String.to_existing_atom(head)) do
+      nil -> nil
+      inner when is_map(inner) -> deep_get(inner, tail)
+      _ -> nil
+    end
+  rescue
+    ArgumentError -> nil
+  end
+
+  defp deep_get(_, _), do: nil
 
   defp set_lat_lon(attrs, lat, lon) do
     # Optimize: avoid creating anonymous function on each call
@@ -247,55 +261,29 @@ defmodule Aprsme.Packets do
   """
   @spec store_bad_packet(map() | String.t(), any()) ::
           {:ok, struct()} | {:error, Ecto.Changeset.t()}
-  def store_bad_packet(packet_data, error) when is_binary(packet_data) do
-    error_type =
-      case error do
-        %{type: type} -> type
-        %{__struct__: struct} -> struct |> to_string() |> String.replace("Elixir.", "")
-        _ -> "UnknownError"
-      end
-
-    error_message =
-      case error do
-        %{message: message} -> message
-        %{__struct__: _} -> Exception.message(error)
-        _ -> inspect(error)
-      end
-
+  def store_bad_packet(packet_data, error) do
     %BadPacket{}
     |> BadPacket.changeset(%{
-      raw_packet: Aprsme.EncodingUtils.sanitize_string(packet_data),
-      error_message: error_message,
-      error_type: error_type,
+      raw_packet: raw_packet_string(packet_data),
+      error_message: extract_error_message(error),
+      error_type: extract_error_type(error),
       attempted_at: DateTime.utc_now()
     })
     |> Repo.insert()
   end
 
-  def store_bad_packet(packet_data, error) when is_map(packet_data) do
-    error_type =
-      case error do
-        %{type: type} -> type
-        %{__struct__: struct} -> struct |> to_string() |> String.replace("Elixir.", "")
-        _ -> "UnknownError"
-      end
+  defp raw_packet_string(data) when is_binary(data), do: Aprsme.EncodingUtils.sanitize_string(data)
+  defp raw_packet_string(%{raw_packet: rp}), do: rp
+  defp raw_packet_string(%{"raw_packet" => rp}), do: rp
+  defp raw_packet_string(data), do: inspect(data)
 
-    error_message =
-      case error do
-        %{message: message} -> message
-        %{__struct__: _} -> Exception.message(error)
-        _ -> inspect(error)
-      end
+  defp extract_error_type(%{type: type}), do: type
+  defp extract_error_type(%{__struct__: struct}), do: struct |> to_string() |> String.replace("Elixir.", "")
+  defp extract_error_type(_), do: "UnknownError"
 
-    %BadPacket{}
-    |> BadPacket.changeset(%{
-      raw_packet: packet_data[:raw_packet] || packet_data["raw_packet"] || inspect(packet_data),
-      error_message: error_message,
-      error_type: error_type,
-      attempted_at: DateTime.utc_now()
-    })
-    |> Repo.insert()
-  end
+  defp extract_error_message(%{message: message}), do: message
+  defp extract_error_message(%{__struct__: _} = error), do: Exception.message(error)
+  defp extract_error_message(error), do: inspect(error)
 
   # Extracts position data from packet, checking various possible locations
   defp extract_position(packet_data) do

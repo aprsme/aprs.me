@@ -9,20 +9,7 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
   """
   @spec parse_float_in_range(binary() | any(), float(), float(), float()) :: float()
   def parse_float_in_range(str, default, min, max) when is_binary(str) do
-    # Sanitize input first
-    sanitized = sanitize_numeric_string(str)
-
-    case Float.parse(sanitized) do
-      {val, ""} when val >= min and val <= max ->
-        if finite?(val), do: val, else: default
-
-      {val, _remainder} when val >= min and val <= max ->
-        # Accept even with trailing characters, but validate the number
-        if finite?(val), do: val, else: default
-
-      _ ->
-        default
-    end
+    parse_in_range(str, default, min, max, &Float.parse/1, fn v -> finite?(v) && v end)
   end
 
   def parse_float_in_range(_, default, _, _), do: default
@@ -32,23 +19,22 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
   """
   @spec parse_int_in_range(binary() | any(), integer(), integer(), integer()) :: integer()
   def parse_int_in_range(str, default, min, max) when is_binary(str) do
-    # Sanitize input first
+    parse_in_range(str, default, min, max, &Integer.parse/1)
+  end
+
+  def parse_int_in_range(_, default, _, _), do: default
+
+  defp parse_in_range(str, default, min, max, parser, validator \\ fn v -> v end) do
     sanitized = sanitize_numeric_string(str)
 
-    case Integer.parse(sanitized) do
-      {val, ""} when val >= min and val <= max ->
-        val
-
-      {val, _remainder} when val >= min and val <= max ->
-        # Accept even with trailing characters
-        val
+    case parser.(sanitized) do
+      {val, _} when val >= min and val <= max ->
+        validator.(val) || default
 
       _ ->
         default
     end
   end
-
-  def parse_int_in_range(_, default, _, _), do: default
 
   @doc """
   Sanitize numeric strings to prevent injection attacks.
