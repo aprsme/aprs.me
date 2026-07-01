@@ -11,20 +11,22 @@ defmodule AprsmeWeb.BadPacketsLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket) do
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_events")
-      bad_packets = fetch_bad_packets()
-      limited_packets = Enum.take(bad_packets, 100)
+    # Load data unconditionally on the dead render so crawlers and link
+    # previews see content — guarding with connected?/1 breaks SEO.
+    bad_packets = fetch_bad_packets()
+    limited_packets = Enum.take(bad_packets, 100)
 
-      {:ok,
-       assign(socket,
-         bad_packets: limited_packets,
-         loading: false,
-         refresh_timer: nil
-       )}
-    else
-      {:ok, assign(socket, bad_packets: [], loading: false, refresh_timer: nil)}
-    end
+    _ =
+      if connected?(socket) do
+        :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_events")
+      end
+
+    {:ok,
+     assign(socket,
+       bad_packets: limited_packets,
+       loading: false,
+       refresh_timer: nil
+     )}
   end
 
   @impl true

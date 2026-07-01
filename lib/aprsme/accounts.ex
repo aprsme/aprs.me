@@ -80,10 +80,10 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
-      iex> register_user(%{field: value})
+      iex> register_user(%{email: "test@example.com", password: "validpassword123"})
       {:ok, %User{}}
 
-      iex> register_user(%{field: bad_value})
+      iex> register_user(%{email: "invalid"})
       {:error, %Ecto.Changeset{}}
 
   """
@@ -98,6 +98,7 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> change_user_registration(user)
       %Ecto.Changeset{data: %User{}}
 
@@ -113,6 +114,7 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> change_user_email(user)
       %Ecto.Changeset{data: %User{}}
 
@@ -127,10 +129,12 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
-      iex> apply_user_email(user, "valid password", %{email: ...})
+      iex> user = %User{}
+      iex> apply_user_email(user, "valid password", %{email: "new@example.com"})
       {:ok, %User{}}
 
-      iex> apply_user_email(user, "invalid password", %{email: ...})
+      iex> user = %User{}
+      iex> apply_user_email(user, "invalid password", %{email: "new@example.com"})
       {:error, %Ecto.Changeset{}}
 
   """
@@ -175,7 +179,8 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
-      iex> deliver_user_update_email_instructions(user, current_email, &url(~p"/users/settings/confirm_email/#{&1})")
+      iex> user = %User{email: "test@example.com"}
+      iex> deliver_user_update_email_instructions(user, "test@example.com", &url(~p"/users/settings/confirm_email/#{&1}"))
       {:ok, %{to: ..., body: ...}}
 
   """
@@ -192,6 +197,7 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> change_user_callsign(user)
       %Ecto.Changeset{data: %User{}}
 
@@ -205,9 +211,11 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> update_user_callsign(user, "valid password", %{callsign: "K1ABC"})
       {:ok, %User{}}
 
+      iex> user = %User{}
       iex> update_user_callsign(user, "invalid password", %{callsign: "K1ABC"})
       {:error, %Ecto.Changeset{}}
 
@@ -232,6 +240,7 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> change_user_password(user)
       %Ecto.Changeset{data: %User{}}
 
@@ -245,10 +254,12 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
-      iex> update_user_password(user, "valid password", %{password: ...})
+      iex> user = %User{}
+      iex> update_user_password(user, "valid password", %{password: "new_password_123", password_confirmation: "new_password_123"})
       {:ok, %User{}}
 
-      iex> update_user_password(user, "invalid password", %{password: ...})
+      iex> user = %User{}
+      iex> update_user_password(user, "invalid password", %{password: "new_password_123", password_confirmation: "new_password_123"})
       {:error, %Ecto.Changeset{}}
 
   """
@@ -302,9 +313,11 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{confirmed_at: nil}
       iex> deliver_user_confirmation_instructions(user, &url(~p"/users/confirm/#{&1}"))
       {:ok, %{to: ..., body: ...}}
 
+      iex> confirmed_user = %User{confirmed_at: DateTime.utc_now()}
       iex> deliver_user_confirmation_instructions(confirmed_user, &url(~p"/users/confirm/#{&1}"))
       {:error, :already_confirmed}
 
@@ -350,6 +363,7 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> deliver_user_reset_password_instructions(user, &url(~p"/users/reset_password/#{&1}"))
       {:ok, %{to: ..., body: ...}}
 
@@ -387,9 +401,11 @@ defmodule Aprsme.Accounts do
 
   ## Examples
 
+      iex> user = %User{}
       iex> reset_user_password(user, %{password: "new long password", password_confirmation: "new long password"})
       {:ok, %User{}}
 
+      iex> user = %User{}
       iex> reset_user_password(user, %{password: "valid", password_confirmation: "not the same"})
       {:error, %Ecto.Changeset{}}
 
