@@ -17,12 +17,11 @@ defmodule AprsmeWeb.MapLive.MovementTest do
     test "does not update marker for GPS drift", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      assert {:ok, _v} =
-               Phoenix.LiveViewTest.render_hook(
-                 view,
-                 "update_map_state",
-                 %{"center" => %{"lat" => 33.16961, "lng" => -96.4921}, "zoom" => 9}
-               )
+      assert render_hook(
+               view,
+               "update_map_state",
+               %{"center" => %{"lat" => 33.16961, "lng" => -96.4921}, "zoom" => 9}
+             )
 
       bounds_params = %{
         "bounds" => %{
@@ -33,12 +32,11 @@ defmodule AprsmeWeb.MapLive.MovementTest do
         }
       }
 
-      assert {:ok, _v} =
-               Phoenix.LiveViewTest.render_hook(
-                 view,
-                 "bounds_changed",
-                 bounds_params
-               )
+      assert render_hook(
+               view,
+               "bounds_changed",
+               bounds_params
+             )
 
       initial_packet = %{
         id: "TEST-1",
@@ -77,7 +75,7 @@ defmodule AprsmeWeb.MapLive.MovementTest do
     test "updates marker for significant movement", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?z=15", on_error: :warn)
 
-      assert {:ok, _v} = Phoenix.LiveViewTest.render_hook(view, "map_ready", %{})
+      assert render_hook(view, "map_ready", %{})
 
       bounds_params = %{
         "bounds" => %{
@@ -88,12 +86,11 @@ defmodule AprsmeWeb.MapLive.MovementTest do
         }
       }
 
-      assert {:ok, _v} =
-               Phoenix.LiveViewTest.render_hook(
-                 view,
-                 "bounds_changed",
-                 bounds_params
-               )
+      assert render_hook(
+               view,
+               "bounds_changed",
+               bounds_params
+             )
 
       Phoenix.LiveViewTest.render(view)
       flush_push_events(view)

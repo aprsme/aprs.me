@@ -12,7 +12,7 @@ defmodule Aprsme.GeoUtils do
 
   ## Examples
 
-      iex> Aprsme.GeoUtils.haversine_distance(33.16961, -96.4921, 33.16962, -96.4921)
+      iex> Aprsme.GeoUtils.haversine_distance(33.16961, -96.4921, 33.16962, -96.4921) |> Float.round(2)
       1.11
   """
   @spec haversine_distance(number(), number(), number(), number()) :: float()

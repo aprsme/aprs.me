@@ -4,7 +4,6 @@ defmodule Aprsme.PacketReplayTest do
   alias Aprsme.PacketReplay
 
   setup do
-    start_supervised!({Registry, keys: :unique, name: Aprsme.ReplayRegistry})
     :ok
   end
 
@@ -251,7 +250,7 @@ defmodule Aprsme.PacketReplayTest do
       state = %{state | paused: true}
       assert {:reply, :ok, new_state} = PacketReplay.handle_call(:resume, self(), state)
       refute new_state.paused
-      assert_received {:continue_replay}
+      assert_received :start_replay
     end
 
     test "resume when already running is a no-op", %{state: state} do

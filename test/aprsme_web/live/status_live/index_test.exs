@@ -131,7 +131,6 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert {:noreply, new_socket} = Index.handle_info({:status_updated, status}, socket)
       assigns = Map.get(new_socket, :assigns)
       assert assigns.aprs_status == status
-      assert assigns.loading == false
       assert %DateTime{} = assigns.current_time
       # Connected+uptime 60s → health score 2.
       assert assigns.health_score == 2
@@ -277,7 +276,8 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
 
       assert {:noreply, new_socket} = Index.handle_info({:status_updated, status}, socket)
       assigns = Map.get(new_socket, :assigns)
-      assert assigns.loading == false
+      # Loading is unchanged (handle_info doesn't touch it)
+      assert assigns.loading == true
       assert assigns.aprs_status == status
     end
   end

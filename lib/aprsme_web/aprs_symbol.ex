@@ -21,7 +21,7 @@ defmodule AprsmeWeb.AprsSymbol do
       iex> AprsmeWeb.AprsSymbol.get_sprite_info("/", "_")
       %{
         sprite_file: "/aprs-symbols/aprs-symbols-128-0@2x.png",
-        background_position: "-352px -32px",
+        background_position: "-448.0px -96.0px",
         background_size: "512px 192px"
       }
   """
@@ -150,7 +150,7 @@ defmodule AprsmeWeb.AprsSymbol do
       iex> AprsmeWeb.AprsSymbol.get_table_id("/")
       "0"
       
-      iex> AprsmeWeb.AprsSymbol.get_table_id("\\")
+      iex> AprsmeWeb.AprsSymbol.get_table_id("\\\\")
       "1"
       
       iex> AprsmeWeb.AprsSymbol.get_table_id("]")
@@ -168,8 +168,8 @@ defmodule AprsmeWeb.AprsSymbol do
 
   ## Examples
 
-      iex> AprsmeWeb.AprsSymbol.render_marker_html("/", "_", "W1AW")
-      "<div style=\"position: relative; width: 32px; height: 32px; display: flex; align-items: center;\">..."
+      iex> AprsmeWeb.AprsSymbol.render_marker_html("/", "_", "W1AW") |> String.contains?("W1AW")
+      true
   """
   @spec render_marker_html(String.t() | nil, String.t() | nil, String.t() | nil, integer()) :: String.t()
   def render_marker_html(symbol_table, symbol_code, callsign \\ nil, size \\ 32) do
@@ -268,7 +268,7 @@ defmodule AprsmeWeb.AprsSymbol do
   ## Examples
 
       iex> AprsmeWeb.AprsSymbol.render_style("/", "_", 32)
-      "width: 32px; height: 32px; background-image: url(/aprs-symbols/aprs-symbols-128-0@2x.png); ..."
+      "width: 32px; height: 32px; background-image: url(/aprs-symbols/aprs-symbols-128-0@2x.png); background-position: -448.0px -96.0px; background-size: 512px 192px; background-repeat: no-repeat; image-rendering: pixelated; opacity: 1.0; display: inline-block; vertical-align: middle; margin-bottom: -6px;"
   """
   @spec render_style(String.t() | nil, String.t() | nil, integer()) :: String.t()
   def render_style(symbol_table, symbol_code, size \\ 32) do

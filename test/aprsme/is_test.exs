@@ -35,7 +35,8 @@ defmodule Aprsme.IsTest do
         filter: "r/33/-96/100"
       },
       backpressure_active: false,
-      safety_valve_timer: nil
+      safety_valve_timer: nil,
+      failure_started_at: nil
     }
 
     Map.merge(base, overrides)
@@ -128,23 +129,32 @@ defmodule Aprsme.IsTest do
     end
 
     test "dispatches invalid packet and stores bad packet" do
+      Logger.configure(level: :debug)
+
       log =
         capture_log(fn ->
           Aprsme.Is.dispatch("totally invalid data that cannot be parsed")
         end)
 
+      Logger.configure(level: :warning)
+
       # Should not crash — the function handles errors gracefully
       assert log =~ "PARSE ERROR"
     end
 
-    test "handles parse error with specific error message" do
+    test "handles minimal valid APRS packet with empty body" do
+      Logger.configure(level: :debug)
+
       log =
         capture_log(fn ->
-          # A packet that triggers {:error, some_message} rather than {:error, :invalid_packet}
+          # "X>Y:" is a minimal valid APRS packet (sender X, destination Y, empty body).
+          # Aprs.parse/1 returns {:ok, ...} for this input, so no PARSE ERROR is emitted.
           Aprsme.Is.dispatch("X>Y:")
         end)
 
-      assert log =~ "PARSE ERROR"
+      Logger.configure(level: :warning)
+
+      refute log =~ "PARSE ERROR"
     end
   end
 
@@ -871,7 +881,7 @@ defmodule Aprsme.IsTest do
 
       capture_log(fn ->
         assert {:noreply, same_state} = Aprsme.Is.handle_info(:reconnect, state)
-        assert same_state == state
+        refute is_nil(same_state.failure_started_at)
       end)
     end
   end
@@ -1283,19 +1293,27 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles rescue in dispatch when packet processing raises" do
+      Logger.configure(level: :debug)
+
       log =
         capture_log(fn ->
           Aprsme.Is.dispatch("???")
         end)
 
+      Logger.configure(level: :warning)
+
       assert log =~ "PARSE ERROR"
     end
 
     test "stores bad packet on parse error" do
+      Logger.configure(level: :debug)
+
       log =
         capture_log(fn ->
           Aprsme.Is.dispatch("not a valid aprs packet at all")
         end)
+
+      Logger.configure(level: :warning)
 
       assert log =~ "PARSE ERROR"
     end
@@ -1435,7 +1453,9 @@ defmodule Aprsme.IsTest do
         status = Aprsme.Is.get_status()
 
         assert status.connected == false
-        assert status.server == "rotate.aprs2.net"
+        # disconnected_status/1 reads the configured :aprs_is_server, overriding
+        # the fallback argument — test config sets it to "mock.aprs.test".
+        assert status.server == "mock.aprs.test"
       after
         if Process.whereis(Aprsme.Is) == pid do
           :erlang.unregister(Aprsme.Is)

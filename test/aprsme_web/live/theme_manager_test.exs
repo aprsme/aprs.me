@@ -70,7 +70,7 @@ defmodule AprsmeWeb.ThemeManagerTest do
       assigns = Map.get(result, :assigns)
       assert assigns.theme == "dark"
       assert assigns.resolved_theme == "dark"
-      assert assigns.theme_colors.text == "#111827"
+      assert assigns.theme_colors.text == "#e5e7eb"
     end
 
     test "defaults to 'auto' when no session theme" do

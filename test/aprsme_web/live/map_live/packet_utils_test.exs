@@ -384,13 +384,13 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
 
     test "converts tuple values inside maps" do
       result = PacketUtils.convert_tuples_to_strings(%{a: {1, 2}, b: "keep"})
-      assert not is_nil(result).a == "{1, 2}"
-      assert not is_nil(result).b == "keep"
+      assert result.a == "{1, 2}"
+      assert result.b == "keep"
     end
 
     test "walks nested maps" do
       result = PacketUtils.convert_tuples_to_strings(%{outer: %{inner: {:ok, "v"}}})
-      assert not is_nil(result).outer.inner =~ "{:ok,"
+      assert result.outer.inner =~ "{:ok,"
     end
 
     test "walks lists" do
