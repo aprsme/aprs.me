@@ -10,7 +10,7 @@ pool_size =
   if System.get_env("MIX_TEST_COVERAGE") do
     2
   else
-    System.schedulers_online() * 4
+    System.schedulers_online() * 16
   end
 
 # In test we don't send emails.
