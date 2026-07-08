@@ -60,7 +60,7 @@ defmodule Aprsme.DeviceIdentificationTest do
   describe "known_manufacturers/0" do
     test "returns list of known manufacturers" do
       manufacturers = DeviceIdentification.known_manufacturers()
-      assert manufacturers != []
+      assert is_list(manufacturers)
       assert "Kenwood" in manufacturers
       assert "Yaesu" in manufacturers
       assert "Byonics" in manufacturers

@@ -12,7 +12,6 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "returns a list of Event structs" do
       groups = Plugin.event_metrics([])
-      assert groups != []
       assert length(groups) == 7
       assert Enum.all?(groups, &match?(%Event{}, &1))
     end

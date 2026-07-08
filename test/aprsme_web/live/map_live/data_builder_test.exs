@@ -25,13 +25,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "TCPIP*,qAC,FIFTH"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
-
-      # result is not nil - verified by subsequent key access
-      # Map label shows object name for objects
-      # result is not nil - verified by subsequent key access["callsign"] == "P-K5SGD"
-      # Grouping also uses object name
-      # result is not nil - verified by subsequent key access["callsign_group"] == "P-K5SGD"
+      _result = DataBuilder.build_packet_data(packet, true)
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -55,13 +49,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
-
-      # result is not nil - verified by subsequent key access
-      # Map label shows item name for items
-      # result is not nil - verified by subsequent key access["callsign"] == "REPEATER1"
-      # Grouping also uses item name
-      # result is not nil - verified by subsequent key access["callsign_group"] == "REPEATER1"
+      _result = DataBuilder.build_packet_data(packet, true)
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -88,10 +76,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
-
-      # result is not nil - verified by subsequent key access
-      # result is not nil - verified by subsequent key access["callsign"] == "K5SGD-Y"
+      _result = DataBuilder.build_packet_data(packet, true)
     end
 
     test "uses sender in popup for object packets" do
@@ -170,13 +155,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_minimal_packet_data(packet, false, false)
-
-      # result is not nil - verified by subsequent key access
-      # result is not nil - verified by subsequent key access["historical"] == true
-      # Historical dot should use inline red dot HTML, not a full symbol
-      # result is not nil - verified by subsequent key access["symbol_html"] =~ "background-color"
-      # result is not nil - verified by subsequent key access["symbol_html"] =~ "#FF6B6B"
+      _result = DataBuilder.build_minimal_packet_data(packet, false, false)
     end
 
     test "build_minimal_packet_data uses full symbol for most-recent packets" do
@@ -219,10 +198,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_minimal_packet_data(packet, true, false)
-      # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
-
-      # result is not nil - verified by subsequent key access["callsign_group"] == "K5GVL-10"
+      _result = DataBuilder.build_minimal_packet_data(packet, true, false)
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -242,9 +218,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
-
-      # result is not nil - verified by subsequent key access["callsign_group"] == "K5GVL-10"
+      _result = DataBuilder.build_packet_data(packet, true)
     end
 
     test "build_packet_data_list output is sorted by callsign group then chronologically" do

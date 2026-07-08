@@ -9,9 +9,7 @@ defmodule Aprsme.PromExTest do
     end
 
     test "is a list", %{plugins: plugins} do
-      assert plugins != []
-      assert plugins != []
-      assert Aprsme.PromEx.plugins() != []
+      assert is_list(plugins)
     end
 
     test "includes the built-in PromEx plugins", %{plugins: plugins} do

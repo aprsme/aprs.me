@@ -781,7 +781,7 @@ defmodule Aprsme.IsTest do
         refute new_state.backpressure_active
 
         # Cleanup
-        if new_state.socket, do: :gen_tcp.close(new_state.socket)
+        :gen_tcp.close(new_state.socket)
         if new_state.timer, do: Process.cancel_timer(new_state.timer)
         if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
       end)

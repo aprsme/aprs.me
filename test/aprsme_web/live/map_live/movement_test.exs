@@ -123,23 +123,11 @@ defmodule AprsmeWeb.MapLive.MovementTest do
       send(view.pid, {:postgres_packet, moved_packet})
 
       Phoenix.LiveViewTest.render(view)
-
-      view_ref = Map.get(view, :ref)
-
-      receive do
-        {^view_ref, {:push_event, "new_packet", _}} ->
-          :ok
-      after
-        100 ->
-          :ok
-      end
     end
 
     defp flush_push_events(view) do
-      ref = Map.get(view, :ref)
-
       receive do
-        {r, {:push_event, _, _}} when is_reference(r) and r == ref ->
+        {ref, {:push_event, _, _}} when is_reference(ref) ->
           flush_push_events(view)
       after
         0 -> :ok

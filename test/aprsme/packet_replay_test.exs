@@ -58,7 +58,7 @@ defmodule Aprsme.PacketReplayTest do
       user_id = "test_user"
 
       assert_raise FunctionClauseError, fn ->
-        PacketReplay.update_filters(user_id, %{callsign: "N0CALL"})
+        apply(PacketReplay, :update_filters, [user_id, %{callsign: "N0CALL"}])
       end
     end
   end
