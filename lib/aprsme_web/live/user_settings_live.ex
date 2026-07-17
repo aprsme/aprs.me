@@ -97,8 +97,8 @@ defmodule AprsmeWeb.UserSettingsLive do
               </div>
             </.simple_form>
           </div>
-          
-    <!-- Change Callsign Section -->
+
+          <!-- Change Callsign Section -->
           <div class="bg-white px-6 py-8 shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
             <h2 class="text-xl font-semibold text-gray-900 mb-6 dark:text-white">Change Callsign</h2>
 
@@ -179,8 +179,8 @@ defmodule AprsmeWeb.UserSettingsLive do
               </div>
             </.simple_form>
           </div>
-          
-    <!-- Change Password Section -->
+
+          <!-- Change Password Section -->
           <div class="bg-white px-6 py-8 shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
             <h2 class="text-xl font-semibold text-gray-900 mb-6 dark:text-white">Change Password</h2>
 

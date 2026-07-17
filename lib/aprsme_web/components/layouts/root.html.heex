@@ -35,15 +35,15 @@
       {assigns[:page_title] || "Aprs"}
     </.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
-    
-<!-- Minimal vendor CSS -->
+
+    <!-- Minimal vendor CSS -->
     <link phx-track-static rel="stylesheet" href={~p"/assets/vendor/css/minimal-bundle.css"} />
-    
-<!-- Core utilities - always loaded -->
+
+    <!-- Core utilities - always loaded -->
     <script phx-track-static src={~p"/assets/vendor/js/core-bundle.js"}>
     </script>
-    
-<!-- Conditional loading based on page type -->
+
+    <!-- Conditional loading based on page type -->
     <script>
       window.VendorLoader = {
         mapBundleUrl: '/assets/vendor/js/map-bundle.js',
@@ -72,12 +72,12 @@
         }
       };
     </script>
-    
-<!-- App scripts -->
+
+    <!-- App scripts -->
     <script phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
     </script>
-    
-<!-- Privacy-friendly analytics by Plausible -->
+
+    <!-- Privacy-friendly analytics by Plausible -->
     <script async src="https://a.w5isp.com/js/pa-7BkaTcdFcxr5y-7yhqhlJ.js">
     </script>
     <script>

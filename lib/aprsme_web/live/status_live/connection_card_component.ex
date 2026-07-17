@@ -70,8 +70,8 @@ defmodule AprsmeWeb.StatusLive.ConnectionCardComponent do
               </span>
             </div>
           </div>
-          
-    <!-- Packet Statistics -->
+
+          <!-- Packet Statistics -->
           <div class="border-t border-gray-200 dark:border-white/10 my-4"></div>
           <div>
             <h3 class="text-sm font-medium mb-3">Packet Statistics</h3>

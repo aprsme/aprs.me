@@ -881,7 +881,7 @@ defmodule Aprsme.IsTest do
 
       capture_log(fn ->
         assert {:noreply, same_state} = Aprsme.Is.handle_info(:reconnect, state)
-        refute is_nil(same_state.failure_started_at)
+        assert same_state.failure_started_at
       end)
     end
   end

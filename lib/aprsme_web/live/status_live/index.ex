@@ -140,8 +140,8 @@ defmodule AprsmeWeb.StatusLive.Index do
               </div>
             </div>
           <% end %>
-          
-    <!-- APRS-IS Connection Status -->
+
+          <!-- APRS-IS Connection Status -->
           <div class="mb-8">
             <h2 class="text-xl font-semibold mb-4 text-gray-900 dark:text-white">{gettext("APRS-IS Connection")}</h2>
             <div class="rounded-lg bg-gray-50 p-6 dark:bg-gray-700/50">
@@ -206,8 +206,8 @@ defmodule AprsmeWeb.StatusLive.Index do
                   </span>
                 </div>
               </div>
-              
-    <!-- Packet Statistics -->
+
+              <!-- Packet Statistics -->
               <div class="border-t border-gray-200 dark:border-white/10 my-4"></div>
               <div>
                 <h3 class="text-sm font-medium mb-3 text-gray-900 dark:text-white">{gettext("Packet Statistics")}</h3>
@@ -285,8 +285,8 @@ defmodule AprsmeWeb.StatusLive.Index do
                   </div>
                 </div>
               </div>
-              
-    <!-- Health Score -->
+
+              <!-- Health Score -->
               <div class="border-t border-gray-200 dark:border-white/10 my-4"></div>
               <div class="flex items-center justify-between">
                 <span class="text-sm font-medium text-gray-500 dark:text-gray-400">{gettext("Connection Health:")}</span>
@@ -317,8 +317,8 @@ defmodule AprsmeWeb.StatusLive.Index do
               </p>
             </div>
           </div>
-          
-    <!-- Cluster Information (if available) -->
+
+          <!-- Cluster Information (if available) -->
           <%= if Map.has_key?(@aprs_status, :cluster_info) do %>
             <div class="mb-8">
               <h2 class="text-xl font-semibold mb-4 text-gray-900 dark:text-white">{gettext("Cluster Status")}</h2>

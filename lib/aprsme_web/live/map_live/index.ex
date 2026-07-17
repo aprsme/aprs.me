@@ -1457,8 +1457,8 @@ defmodule AprsmeWeb.MapLive.Index do
           {gettext("Real-time APRS packet tracking")}
         </p>
       </div>
-      
-    <!-- Content -->
+
+      <!-- Content -->
       <div class="relative flex-1 overflow-y-auto bg-white px-5 py-5 dark:bg-gray-800 dark:after:absolute dark:after:inset-y-0 dark:after:left-0 dark:after:w-px dark:after:bg-white/10">
         <div class="space-y-5">
           <!-- Callsign Search -->
@@ -1507,8 +1507,8 @@ defmodule AprsmeWeb.MapLive.Index do
               <% end %>
             </form>
           </div>
-          
-    <!-- Other SSIDs -->
+
+          <!-- Other SSIDs -->
           <%= if @tracked_callsign != "" and @other_ssids != [] do %>
             <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
               <label class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -1558,8 +1558,8 @@ defmodule AprsmeWeb.MapLive.Index do
               </div>
             </div>
           <% end %>
-          
-    <!-- Trail Duration -->
+
+          <!-- Trail Duration -->
           <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
             <label class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
               <svg class="h-3.5 w-3.5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1572,7 +1572,7 @@ defmodule AprsmeWeb.MapLive.Index do
               </svg>
               {gettext("Trail Duration")}
             </label>
-            <form phx-change="update_trail_duration">
+            <form id="trail-duration-form" phx-change="update_trail_duration">
               <select
                 name="trail_duration"
                 class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
@@ -1598,8 +1598,8 @@ defmodule AprsmeWeb.MapLive.Index do
               </select>
             </form>
           </div>
-          
-    <!-- Historical Data -->
+
+          <!-- Historical Data -->
           <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
             <label class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
               <svg class="h-3.5 w-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1612,7 +1612,7 @@ defmodule AprsmeWeb.MapLive.Index do
               </svg>
               {gettext("Historical Data")}
             </label>
-            <form phx-change="update_historical_hours">
+            <form id="historical-hours-form" phx-change="update_historical_hours">
               <select
                 name="historical_hours"
                 class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
@@ -1635,8 +1635,8 @@ defmodule AprsmeWeb.MapLive.Index do
               </select>
             </form>
           </div>
-          
-    <!-- Navigation -->
+
+          <!-- Navigation -->
           <div class="border-t border-gray-200 pt-4 dark:border-white/10">
             <label class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
               <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1658,8 +1658,8 @@ defmodule AprsmeWeb.MapLive.Index do
               />
             </nav>
           </div>
-          
-    <!-- Status Footer -->
+
+          <!-- Status Footer -->
           <div class="border-t border-gray-200 pt-4 dark:border-white/10">
             <div class="grid grid-cols-2 gap-4">
               <div>

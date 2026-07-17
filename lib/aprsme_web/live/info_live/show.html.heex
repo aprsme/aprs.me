@@ -185,8 +185,8 @@
             </dl>
           </div>
         </div>
-        
-<!-- Map showing station location -->
+
+        <!-- Map showing station location -->
         <%= if @packet.lat && @packet.lon do %>
           <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10 h-full">
             <% {symbol_table, symbol_code} = AprsmeWeb.AprsSymbol.extract_from_packet(@packet) %>
@@ -202,8 +202,8 @@
             />
           </div>
         <% end %>
-        
-<!-- Row for Device Information and Other SSIDs -->
+
+        <!-- Row for Device Information and Other SSIDs -->
         <div class="lg:col-span-2 grid grid-cols-1 gap-4 lg:grid-cols-2">
           <!-- Device information -->
           <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
@@ -293,8 +293,8 @@
               </dl>
             </div>
           </div>
-          
-<!-- Other SSIDs -->
+
+          <!-- Other SSIDs -->
           <%= if length(@other_ssids) > 0 do %>
             <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
               <div class="px-6 py-6">
@@ -407,8 +407,8 @@
           <% end %>
         </div>
       </div>
-      
-<!-- Neighboring stations -->
+
+      <!-- Neighboring stations -->
       <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
         <div class="px-6 py-6">
           <div class="flex items-center mb-3">
@@ -502,8 +502,8 @@
           </div>
         </div>
       </div>
-      
-<!-- Stations that heard this callsign on RF -->
+
+      <!-- Stations that heard this callsign on RF -->
       <%= if length(@heard_by_stations) > 0 do %>
         <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10 mt-6">
           <div class="px-6 py-6">
@@ -607,8 +607,8 @@
           </div>
         </div>
       <% end %>
-      
-<!-- Stations heard directly by this callsign -->
+
+      <!-- Stations heard directly by this callsign -->
       <%= if length(@stations_heard_by) > 0 do %>
         <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10 mt-6">
           <div class="px-6 py-6">

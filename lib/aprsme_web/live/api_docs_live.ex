@@ -363,8 +363,8 @@ defmodule AprsmeWeb.ApiDocsLive do
           RESTful JSON API for accessing APRS packet data and station information.
         </p>
       </div>
-      
-    <!-- API Overview -->
+
+      <!-- API Overview -->
       <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10 mb-8">
         <div class="px-6 py-8">
           <h2 class="text-2xl font-semibold text-gray-900 dark:text-white">Overview</h2>
@@ -415,8 +415,8 @@ defmodule AprsmeWeb.ApiDocsLive do
           </div>
         </div>
       </div>
-      
-    <!-- API Endpoints -->
+
+      <!-- API Endpoints -->
       <div class="space-y-8">
         <!-- Callsign Endpoint -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
@@ -499,8 +499,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             </div>
           </div>
         </div>
-        
-    <!-- Weather Nearby Endpoint -->
+
+        <!-- Weather Nearby Endpoint -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <div class="flex items-center justify-between mb-4">
@@ -627,8 +627,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             </div>
           </div>
         </div>
-        
-    <!-- Response Fields Documentation -->
+
+        <!-- Response Fields Documentation -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Response Fields</h2>
@@ -726,8 +726,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             </div>
           </div>
         </div>
-        
-    <!-- HTTP Status Codes -->
+
+        <!-- HTTP Status Codes -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">HTTP Status Codes</h2>
@@ -789,8 +789,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             </div>
           </div>
         </div>
-        
-    <!-- Future Endpoints -->
+
+        <!-- Future Endpoints -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Planned Endpoints</h2>
@@ -843,8 +843,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             </div>
           </div>
         </div>
-        
-    <!-- Interactive API Testing -->
+
+        <!-- Interactive API Testing -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Test the API</h2>
@@ -897,8 +897,8 @@ defmodule AprsmeWeb.ApiDocsLive do
                 </div>
               </form>
             </div>
-            
-    <!-- Error Display -->
+
+            <!-- Error Display -->
             <%= if @error do %>
               <div class="rounded-md bg-red-50 p-4 dark:bg-red-500/10 mt-4 max-w-md">
                 <div class="flex">
@@ -920,8 +920,8 @@ defmodule AprsmeWeb.ApiDocsLive do
                 </div>
               </div>
             <% end %>
-            
-    <!-- Results Display -->
+
+            <!-- Results Display -->
             <%= if @api_result do %>
               <div class="mt-4">
                 <h4 class="text-lg font-medium mb-2">API Response</h4>
@@ -946,8 +946,8 @@ defmodule AprsmeWeb.ApiDocsLive do
             <% end %>
           </div>
         </div>
-        
-    <!-- Contact and Support -->
+
+        <!-- Contact and Support -->
         <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Support</h2>
