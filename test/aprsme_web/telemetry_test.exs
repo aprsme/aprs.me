@@ -6,7 +6,7 @@ defmodule AprsmeWeb.TelemetryTest do
   describe "metrics/0" do
     test "returns a non-empty list of metric definitions" do
       metrics = Telemetry.metrics()
-      assert is_list(metrics)
+      refute Enum.empty?(metrics)
     end
 
     test "includes Phoenix endpoint, router, and live_view metrics" do

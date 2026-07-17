@@ -5,6 +5,8 @@ defmodule Aprsme.SpatialPubSub do
   """
   use GenServer
 
+  require Logger
+
   # Grid size in degrees for spatial indexing
   @grid_size 1.0
   # Maximum number of concurrent clients
@@ -252,7 +254,6 @@ defmodule Aprsme.SpatialPubSub do
   end
 
   defp normalize_bounds(invalid) do
-    require Logger
     Logger.warning("normalize_bounds called with invalid bounds map: #{inspect(invalid)}")
     %{north: 0.0, south: 0.0, east: 0.0, west: 0.0}
   end

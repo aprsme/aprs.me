@@ -14,15 +14,16 @@ defmodule Aprsme.WeatherCache do
   The table is typically created in application.ex alongside other ETS tables.
   """
   def setup do
-    if :ets.whereis(@cache_name) == :undefined do
-      :ets.new(@cache_name, [
-        :named_table,
-        :public,
-        :set,
-        read_concurrency: true,
-        write_concurrency: true
-      ])
-    end
+    _table =
+      if :ets.whereis(@cache_name) == :undefined do
+        :ets.new(@cache_name, [
+          :named_table,
+          :public,
+          :set,
+          read_concurrency: true,
+          write_concurrency: true
+        ])
+      end
 
     :ok
   rescue

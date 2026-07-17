@@ -8,10 +8,6 @@ defmodule Aprsme.PromExTest do
       {:ok, plugins: Aprsme.PromEx.plugins()}
     end
 
-    test "is a list", %{plugins: plugins} do
-      assert is_list(plugins)
-    end
-
     test "includes the built-in PromEx plugins", %{plugins: plugins} do
       modules = plugin_modules(plugins)
 

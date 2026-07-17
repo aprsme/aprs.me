@@ -25,9 +25,10 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   end
 
   defp subscribe_if_connected(socket, callsign) do
-    if connected?(socket) do
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{callsign}")
-    end
+    _ =
+      if connected?(socket) do
+        Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{callsign}")
+      end
 
     socket
   end
