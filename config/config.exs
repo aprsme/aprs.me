@@ -31,7 +31,7 @@ config :aprsme, AprsmeWeb.Endpoint,
     layout: false
   ],
   pubsub_server: Aprsme.PubSub,
-  live_view: [signing_salt: "ees098qG"]
+  live_view: [signing_salt: "dev-signing-salt-local-only"]
 
 # Configure Gettext with supported locales from AprsmeWeb.Gettext module
 config :aprsme, AprsmeWeb.Gettext,

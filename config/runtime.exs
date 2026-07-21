@@ -43,6 +43,20 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  live_view_signing_salt =
+    System.get_env("LIVE_VIEW_SIGNING_SALT") ||
+      raise """
+      environment variable LIVE_VIEW_SIGNING_SALT is missing.
+      You can generate one by calling: mix phx.gen.secret 32
+      """
+
+  encryption_salt =
+    System.get_env("ENCRYPTION_SALT") ||
+      raise """
+      environment variable ENCRYPTION_SALT is missing.
+      You can generate one by calling: mix phx.gen.secret 32
+      """
+
   host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "4000")
 
@@ -99,6 +113,8 @@ if config_env() == :prod do
       port: port
     ],
     secret_key_base: secret_key_base,
+    live_view: [signing_salt: live_view_signing_salt],
+    session_options: [encryption_salt: encryption_salt, secure: true],
     server: true,
     check_origin: [
       "https://#{host}",

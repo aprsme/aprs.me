@@ -81,9 +81,6 @@ defmodule AprsmeWeb.InfoLive.Show do
     has_weather_packets = PacketUtils.has_weather_packets?(normalized_callsign)
     other_ssids = Packets.get_other_ssids(normalized_callsign)
 
-    heard_by_stations = get_heard_by_stations(normalized_callsign, locale)
-    stations_heard_by = get_stations_heard_by(normalized_callsign, locale)
-
     socket =
       socket
       |> assign(:callsign, normalized_callsign)
@@ -92,8 +89,8 @@ defmodule AprsmeWeb.InfoLive.Show do
       |> assign(:page_title, "APRS station #{normalized_callsign}")
       |> assign(:has_weather_packets, has_weather_packets)
       |> assign(:other_ssids, other_ssids)
-      |> assign(:heard_by_stations, heard_by_stations)
-      |> assign(:stations_heard_by, stations_heard_by)
+
+    send(self(), :load_aggregations)
 
     {:ok, socket}
   end
@@ -103,6 +100,15 @@ defmodule AprsmeWeb.InfoLive.Show do
     # Since we're subscribed to callsign-specific topic, no need to filter
     # The packet from PostgreSQL notify already contains all fields
     process_packet_update(packet, socket)
+  end
+
+  @impl true
+  def handle_info(:load_aggregations, socket) do
+    locale = Map.get(socket.assigns, :locale, "en")
+    heard_by_stations = get_heard_by_stations(socket.assigns.callsign, locale)
+    stations_heard_by = get_stations_heard_by(socket.assigns.callsign, locale)
+
+    {:noreply, assign(socket, heard_by_stations: heard_by_stations, stations_heard_by: stations_heard_by)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -326,7 +332,27 @@ defmodule AprsmeWeb.InfoLive.Show do
     # Query to find stations that heard this callsign directly
     # In APRS, the first station with an asterisk (*) in the path is the one that heard the packet directly
     query = """
-    WITH parsed_paths AS (
+    WITH digipeater_location AS (
+      SELECT DISTINCT ON (sender)
+        sender as digipeater,
+        location::geography as dig_loc
+      FROM packets
+      WHERE sender IN (
+        SELECT DISTINCT
+          substring(path from '([A-Z0-9]+-?[0-9]*)\\*')
+        FROM packets
+        WHERE sender = $1
+          AND received_at >= $2
+          AND path IS NOT NULL
+          AND path != ''
+          AND path !~ '^TCPIP'
+          AND path !~ ',TCPIP'
+          AND path ~ '[A-Z0-9]+-?[0-9]*\\*'
+      )
+        AND location IS NOT NULL
+      ORDER BY sender, received_at DESC
+    ),
+    parsed_paths AS (
       SELECT
         id,
         sender,
@@ -349,33 +375,34 @@ defmodule AprsmeWeb.InfoLive.Show do
         AND path !~ '^TCPIP'
         AND path !~ ',TCPIP'
     ),
+    longest_paths AS (
+      SELECT DISTINCT ON (pp.first_digipeater)
+        pp.first_digipeater,
+        pp.id as longest_path_packet_id
+      FROM parsed_paths pp
+      WHERE pp.first_digipeater IS NOT NULL
+        AND pp.lat IS NOT NULL
+        AND pp.lon IS NOT NULL
+      ORDER BY pp.first_digipeater,
+        ST_Distance(
+          pp.location::geography,
+          COALESCE(
+            (SELECT dl.dig_loc FROM digipeater_location dl WHERE dl.digipeater = pp.first_digipeater),
+            pp.location::geography
+          )
+        ) DESC NULLS LAST
+    ),
     digipeater_stats AS (
       SELECT
-        first_digipeater as digipeater,
-        MIN(received_at) as first_heard,
-        MAX(received_at) as last_heard,
+        pp.first_digipeater as digipeater,
+        MIN(pp.received_at) as first_heard,
+        MAX(pp.received_at) as last_heard,
         COUNT(*) as packet_count,
-        -- Find the packet with maximum distance for this digipeater
-        (SELECT pp2.id
-         FROM parsed_paths pp2
-         WHERE pp2.first_digipeater = pp.first_digipeater
-           AND pp2.lat IS NOT NULL
-           AND pp2.lon IS NOT NULL
-         ORDER BY
-           ST_Distance(
-             pp2.location::geography,
-             (SELECT location::geography
-              FROM packets
-              WHERE sender = pp2.first_digipeater
-                AND location IS NOT NULL
-              ORDER BY received_at DESC
-              LIMIT 1)
-           ) DESC NULLS LAST
-         LIMIT 1
-        ) as longest_path_packet_id
+        MAX(lp.longest_path_packet_id) as longest_path_packet_id
       FROM parsed_paths pp
-      WHERE first_digipeater IS NOT NULL
-      GROUP BY first_digipeater
+      LEFT JOIN longest_paths lp ON lp.first_digipeater = pp.first_digipeater
+      WHERE pp.first_digipeater IS NOT NULL
+      GROUP BY pp.first_digipeater
     )
     SELECT
       ds.digipeater,
@@ -384,20 +411,13 @@ defmodule AprsmeWeb.InfoLive.Show do
       ds.packet_count,
       p.received_at as longest_path_time,
       CASE
-        WHEN p.location IS NOT NULL AND dig_loc.location IS NOT NULL THEN
-          ST_Distance(p.location::geography, dig_loc.location::geography) / 1000.0
+        WHEN p.location IS NOT NULL AND dl.dig_loc IS NOT NULL THEN
+          ST_Distance(p.location::geography, dl.dig_loc) / 1000.0
         ELSE NULL
       END as longest_distance_km
     FROM digipeater_stats ds
     LEFT JOIN packets p ON p.id = ds.longest_path_packet_id
-    LEFT JOIN LATERAL (
-      SELECT location
-      FROM packets
-      WHERE sender = ds.digipeater
-        AND location IS NOT NULL
-      ORDER BY received_at DESC
-      LIMIT 1
-    ) dig_loc ON true
+    LEFT JOIN digipeater_location dl ON dl.digipeater = ds.digipeater
     ORDER BY ds.last_heard DESC
     LIMIT 50
     """

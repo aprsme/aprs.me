@@ -5,12 +5,24 @@ defmodule AprsmeWeb.Endpoint do
   # The session will be stored in the cookie and signed,
   # this means its contents can be read but not tampered with.
   # Set :encryption_salt if you would also like to encrypt it.
-  @session_options [
+  @default_session_options [
     store: :cookie,
     key: "_aprs_key",
     signing_salt: "0toQ/Ejk",
+    encryption_salt: "local-dev-only-encryption-salt",
+    secure: false,
     same_site: "Lax"
   ]
+
+  # Computed at compile-time by merging defaults with any endpoint config
+  @session_options Keyword.merge(
+                     @default_session_options,
+                     :aprsme
+                     |> Application.compile_env(AprsmeWeb.Endpoint, [])
+                     |> Keyword.get(:session_options, [])
+                   )
+
+  def session_options, do: @session_options
 
   socket "/live", Phoenix.LiveView.Socket,
     websocket: [connect_info: [session: @session_options], timeout: 60_000],
