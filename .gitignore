@@ -59,7 +59,7 @@ gleam@@compile.erl
 
 # Expert language server directory
 /.expert
-.envrc
+.envrc.local
 .worktrees/
 
 # Nix development environment state
