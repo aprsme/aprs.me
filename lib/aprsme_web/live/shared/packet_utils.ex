@@ -8,16 +8,17 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
 
   @doc """
   Get unique callsign key from packet.
+  Returns the display name, or "__unknown__" if none is available.
   """
   @spec get_callsign_key(map()) :: binary()
   def get_callsign_key(packet) when is_map(packet) do
     case display_name(packet) do
-      "" -> [:positive] |> System.unique_integer() |> to_string()
+      "" -> "__unknown__"
       callsign -> callsign
     end
   end
 
-  def get_callsign_key(_packet), do: [:positive] |> System.unique_integer() |> to_string()
+  def get_callsign_key(_packet), do: "__unknown__"
 
   @doc """
   Prune oldest packets from a map to enforce memory limits.
@@ -109,14 +110,6 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
       bool when is_boolean(bool) ->
         bool
     end
-  end
-
-  @doc """
-  Check if packet is a weather packet based on its data.
-  """
-  @spec weather_packet?(map()) :: boolean()
-  def weather_packet?(packet) do
-    has_weather_data?(packet)
   end
 
   @doc """

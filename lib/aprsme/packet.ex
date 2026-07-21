@@ -1,12 +1,15 @@
 defmodule Aprsme.Packet do
   @moduledoc false
-  use Aprsme.Schema
+  use Ecto.Schema
 
   import Ecto.Changeset
 
   alias Aprs.Types.MicE
   alias Aprsme.DataExtended
   alias AprsmeWeb.Live.Shared.CoordinateUtils
+
+  @primary_key {:id, :binary_id, autogenerate: true}
+  @foreign_key_type :binary_id
 
   schema "packets" do
     field(:base_callsign, :string)

@@ -53,7 +53,6 @@ defmodule AprsmeWeb.WeatherUnits do
   Formats pressure (keeps hPa for all locales as it's standard).
   """
   @spec format_pressure(number() | any(), any()) :: {number() | any(), String.t()}
-  def format_pressure(pressure, _locale) when is_number(pressure), do: {pressure, "hPa"}
   def format_pressure(pressure, _locale), do: {pressure, "hPa"}
 
   @doc """

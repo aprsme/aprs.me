@@ -44,17 +44,12 @@ defmodule AprsmeWeb.TestHelpersTest do
 
   describe "time helpers" do
     test "hours_ago returns a DateTime earlier than now" do
-      then_dt = TestHelpers.hours_ago(2)
-      assert DateTime.before?(then_dt, DateTime.utc_now())
-    end
-
-    test "minutes_ago returns a DateTime earlier than now" do
-      then_dt = TestHelpers.minutes_ago(10)
+      then_dt = AprsmeWeb.TimeUtils.hours_ago(2)
       assert DateTime.before?(then_dt, DateTime.utc_now())
     end
 
     test "days_ago returns a DateTime earlier than now" do
-      then_dt = TestHelpers.days_ago(3)
+      then_dt = AprsmeWeb.TimeUtils.days_ago(3)
       assert DateTime.before?(then_dt, DateTime.utc_now())
     end
   end

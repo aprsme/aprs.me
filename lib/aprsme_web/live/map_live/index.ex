@@ -40,7 +40,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
     # Basic setup
     deployed_at = Aprsme.Release.deployed_at()
-    one_hour_ago = TimeUtils.one_day_ago()
+    one_day_ago = TimeUtils.hours_ago(24)
 
     # Parse and determine map location
     {map_center, map_zoom, should_skip_initial_url_update} = Navigation.determine_map_location(params, session)
@@ -96,7 +96,7 @@ defmodule AprsmeWeb.MapLive.Index do
        should_skip_initial_url_update: should_skip_initial_url_update,
        tracked_callsign: tracked_callsign,
        deployed_at: deployed_at,
-       one_hour_ago: one_hour_ago
+       one_day_ago: one_day_ago
      })}
   end
 
@@ -170,12 +170,12 @@ defmodule AprsmeWeb.MapLive.Index do
          should_skip_initial_url_update: should_skip_initial_url_update,
          tracked_callsign: tracked_callsign,
          deployed_at: deployed_at,
-         one_hour_ago: one_hour_ago
+         one_day_ago: one_day_ago
        }) do
     # Don't override trail_duration and historical_hours if they're already set
     trail_duration = Map.get(socket.assigns, :trail_duration, "1")
     historical_hours = Map.get(socket.assigns, :historical_hours, "1")
-    packet_age_threshold = Map.get(socket.assigns, :packet_age_threshold, one_hour_ago)
+    packet_age_threshold = Map.get(socket.assigns, :packet_age_threshold, one_day_ago)
 
     # If tracking a specific callsign, fetch their latest packet and other SSIDs
     {tracked_callsign_latest_packet, other_ssids} =
@@ -251,7 +251,7 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   @spec assign_defaults(Socket.t(), DateTime.t()) :: Socket.t()
-  defp assign_defaults(socket, one_hour_ago) do
+  defp assign_defaults(socket, one_day_ago) do
     assign(socket,
       packets: [],
       visible_packets: %{},
@@ -266,7 +266,7 @@ defmodule AprsmeWeb.MapLive.Index do
       },
       map_center: UrlParams.default_center(),
       map_zoom: UrlParams.default_zoom(),
-      packet_age_threshold: one_hour_ago,
+      packet_age_threshold: one_day_ago,
       map_ready: false,
       historical_loaded: false,
       bounds_update_timer: nil,

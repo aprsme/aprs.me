@@ -5,27 +5,6 @@ defmodule AprsmeWeb.SymbolRendererTest do
 
   alias AprsmeWeb.SymbolRenderer
 
-  describe "get_sprite_info/2" do
-    test "delegates to AprsmeWeb.AprsSymbol" do
-      info = SymbolRenderer.get_sprite_info("/", "_")
-      assert Map.has_key?(info, :sprite_file)
-      assert Map.has_key?(info, :background_position)
-      assert Map.has_key?(info, :background_size)
-    end
-  end
-
-  describe "render_marker_symbol/4" do
-    test "returns HTML string for a symbol" do
-      html = SymbolRenderer.render_marker_symbol("/", ">", "K5ABC", 32)
-      assert html =~ "K5ABC"
-    end
-
-    test "works without a callsign" do
-      html = SymbolRenderer.render_marker_symbol("/", ">")
-      assert String.length(html) > 0
-    end
-  end
-
   describe "symbol/1 component" do
     test "renders a container with the given size" do
       html = render_component(&SymbolRenderer.symbol/1, symbol_table: "/", symbol_code: ">", size: 48)

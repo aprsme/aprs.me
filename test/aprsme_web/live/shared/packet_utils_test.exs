@@ -23,13 +23,13 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
       assert PacketUtils.get_callsign_key(packet) == "OBJ"
     end
 
-    test "returns a unique fallback key for non-maps" do
-      assert PacketUtils.get_callsign_key(nil) =~ ~r/^\d+$/
+    test "returns __unknown__ for non-maps" do
+      assert PacketUtils.get_callsign_key(nil) == "__unknown__"
     end
 
-    test "returns a unique fallback key when every field is empty" do
+    test "returns __unknown__ when every field is empty" do
       packet = %{sender: "", object_name: "", item_name: ""}
-      assert PacketUtils.get_callsign_key(packet) =~ ~r/^\d+$/
+      assert PacketUtils.get_callsign_key(packet) == "__unknown__"
     end
 
     test "strips whitespace from object/item names" do
@@ -181,13 +181,6 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
     test "returns false when no weather fields are present" do
       refute PacketUtils.has_weather_data?(%{sender: "K5ABC"})
       refute PacketUtils.has_weather_data?(%{})
-    end
-  end
-
-  describe "weather_packet?/1" do
-    test "mirrors has_weather_data?/1" do
-      assert PacketUtils.weather_packet?(%{temperature: 72})
-      refute PacketUtils.weather_packet?(%{sender: "K5ABC"})
     end
   end
 

@@ -15,15 +15,6 @@ config :aprsme, AprsmeWeb.Endpoint,
   adapter: Bandit.PhoenixAdapter,
   http: [ip: {0, 0, 0, 0}, port: 4000]
 
-config :esbuild,
-  version: "0.25.4",
-  default: [
-    args:
-      ~w(js/app.ts --bundle --target=es2020 --outdir=../priv/static/assets --loader:.css=css --loader:.png=file --loader:.svg=file --external:/fonts/* --external:/images/*),
-    cd: Path.expand("../assets", __DIR__),
-    env: %{"NODE_PATH" => Path.expand("../deps", __DIR__)}
-  ]
-
 # Do not print debug messages in production
 # of environment variables, is done on config/runtime.exs.
 config :logger, level: :info

@@ -24,24 +24,24 @@ defmodule AprsmeWeb.TimeUtilsTest do
     end
   end
 
-  describe "named helpers" do
-    test "one_hour_ago is about 3600 seconds before now" do
-      dt = TimeUtils.one_hour_ago()
+  describe "hours_ago/1 with common values" do
+    test "hours_ago(1) is about 3600 seconds before now" do
+      dt = TimeUtils.hours_ago(1)
       assert_in_delta DateTime.diff(DateTime.utc_now(), dt, :second), 3600, @slack_seconds
     end
 
-    test "one_day_ago is about 86400 seconds before now" do
-      dt = TimeUtils.one_day_ago()
+    test "hours_ago(24) is about 86400 seconds before now" do
+      dt = TimeUtils.hours_ago(24)
       assert_in_delta DateTime.diff(DateTime.utc_now(), dt, :second), 86_400, @slack_seconds
     end
 
-    test "two_days_ago is about 172800 seconds before now" do
-      dt = TimeUtils.two_days_ago()
+    test "hours_ago(48) is about 172800 seconds before now" do
+      dt = TimeUtils.hours_ago(48)
       assert_in_delta DateTime.diff(DateTime.utc_now(), dt, :second), 172_800, @slack_seconds
     end
 
-    test "one_week_ago is about 604800 seconds before now" do
-      dt = TimeUtils.one_week_ago()
+    test "hours_ago(168) is about 604800 seconds before now" do
+      dt = TimeUtils.hours_ago(168)
       assert_in_delta DateTime.diff(DateTime.utc_now(), dt, :second), 604_800, @slack_seconds
     end
   end

@@ -63,19 +63,4 @@ defmodule AprsmeWeb.TestHelpers do
       "west" => "-96.0"
     }
   end
-
-  @doc """
-  Common time calculations used across tests.
-  """
-  def hours_ago(hours) when is_number(hours) do
-    DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
-  end
-
-  def minutes_ago(minutes) when is_number(minutes) do
-    DateTime.add(DateTime.utc_now(), -minutes * 60, :second)
-  end
-
-  def days_ago(days) when is_number(days) do
-    DateTime.add(DateTime.utc_now(), -days * 86_400, :second)
-  end
 end

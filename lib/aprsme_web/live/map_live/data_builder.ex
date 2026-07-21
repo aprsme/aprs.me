@@ -113,7 +113,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       # would generate anyway, saving the client from icon re-creation
       symbol_html =
         if is_most_recent do
-          AprsmeWeb.SymbolRenderer.render_marker_symbol(
+          AprsmeWeb.AprsSymbol.render_marker_html(
             symbol_table_id,
             symbol_code,
             label,
@@ -217,12 +217,12 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   def build_simple_popup(packet, has_weather) do
     packet
     |> build_simple_popup_data()
-    |> Map.put(:weather_link, has_weather || weather_packet?(packet))
+    |> Map.put(:weather_link, has_weather || SharedPacketUtils.has_weather_data?(packet))
     |> render_popup()
   end
 
   defp build_simple_popup_data(packet) do
-    is_weather = weather_packet?(packet)
+    is_weather = SharedPacketUtils.has_weather_data?(packet)
 
     if is_weather do
       %{
@@ -278,7 +278,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     {position_packets, weather_packets} =
       Enum.split_with(packets, fn packet ->
         # A packet is a position packet if it's NOT a weather packet
-        not weather_packet?(packet)
+        not SharedPacketUtils.has_weather_data?(packet)
       end)
 
     # Prefer the most recent position packet, fall back to most recent weather packet
@@ -304,7 +304,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   @spec build_weather_callsign_set(list()) :: MapSet.t()
   def build_weather_callsign_set(packets) do
     packets
-    |> Enum.filter(&weather_packet?/1)
+    |> Enum.filter(&SharedPacketUtils.has_weather_data?/1)
     |> MapSet.new(fn packet -> String.upcase(display_name(packet)) end)
   end
 
@@ -332,7 +332,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       timestamp: get_timestamp(packet),
       comment: clean_comment,
       safe_data_extended: convert_tuples_to_strings(data_extended),
-      is_weather_packet: weather_packet?(packet)
+      is_weather_packet: SharedPacketUtils.has_weather_data?(packet)
     }
   end
 
@@ -457,7 +457,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
     # Generate symbol HTML using the server-side renderer
     symbol_html =
-      AprsmeWeb.SymbolRenderer.render_marker_symbol(
+      AprsmeWeb.AprsSymbol.render_marker_html(
         packet_info.symbol_table_id,
         packet_info.symbol_code,
         packet_info.callsign,
@@ -521,11 +521,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   @spec map_label(map()) :: String.t()
   defp map_label(packet) do
     SharedPacketUtils.map_label(packet)
-  end
-
-  @spec weather_packet?(map()) :: boolean()
-  defp weather_packet?(packet) do
-    SharedPacketUtils.weather_packet?(packet)
   end
 
   @spec has_weather_packets?(String.t()) :: boolean()

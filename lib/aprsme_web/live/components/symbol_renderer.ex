@@ -25,7 +25,7 @@ defmodule AprsmeWeb.SymbolRenderer do
 
   def symbol(assigns) do
     # Get the sprite file and position for this symbol
-    sprite_info = get_sprite_info(assigns.symbol_table, assigns.symbol_code)
+    sprite_info = AprsmeWeb.AprsSymbol.get_sprite_info(assigns.symbol_table, assigns.symbol_code)
 
     assigns =
       assign(assigns,
@@ -81,21 +81,5 @@ defmodule AprsmeWeb.SymbolRenderer do
       <% end %>
     </div>
     """
-  end
-
-  @doc """
-  Gets sprite information for a given symbol table and code.
-  Returns a map with sprite_file, background_position, and background_size.
-  """
-  def get_sprite_info(symbol_table, symbol_code) do
-    AprsmeWeb.AprsSymbol.get_sprite_info(symbol_table, symbol_code)
-  end
-
-  @doc """
-  Renders an APRS symbol for use in Leaflet markers.
-  Returns HTML string that can be used as marker content.
-  """
-  def render_marker_symbol(symbol_table, symbol_code, callsign \\ nil, size \\ 32) do
-    AprsmeWeb.AprsSymbol.render_marker_html(symbol_table, symbol_code, callsign, size)
   end
 end

@@ -7,8 +7,6 @@ defmodule Aprsme.Application do
 
   require Logger
 
-  # Configure Oban for background jobs
-
   @impl true
   def start(_type, _args) do
     # Initialize deployment timestamp
@@ -53,8 +51,6 @@ defmodule Aprsme.Application do
       # Start cleanup scheduler for periodic packet cleanup
       Aprsme.CleanupScheduler,
       Aprsme.PostgresNotifier,
-      # Start deployment notifier
-      Aprsme.DeploymentNotifier,
       # Start the packet processing pipeline
       Aprsme.PacketPipelineSupervisor
     ]

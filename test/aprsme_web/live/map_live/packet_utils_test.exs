@@ -283,7 +283,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         temperature: 75
       }
 
-      assert SharedPacketUtils.weather_packet?(weather_packet)
+      assert SharedPacketUtils.has_weather_data?(weather_packet)
     end
 
     test "identifies weather packets with humidity" do
@@ -294,7 +294,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         humidity: 80
       }
 
-      assert SharedPacketUtils.weather_packet?(weather_packet)
+      assert SharedPacketUtils.has_weather_data?(weather_packet)
     end
 
     test "does not identify non-weather packets" do
@@ -304,7 +304,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         symbol_code: ">"
       }
 
-      refute SharedPacketUtils.weather_packet?(regular_packet)
+      refute SharedPacketUtils.has_weather_data?(regular_packet)
     end
 
     test "has_weather_packets? returns false for non-existent callsign" do
