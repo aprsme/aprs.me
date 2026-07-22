@@ -5,35 +5,76 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   alias Aprsme.EncodingUtils
 
+  @flush_interval_ms 150
+  @max_stream_size 100
+
   @impl true
   def mount(_params, _session, socket) do
-    _ =
-      if connected?(socket) do
-        Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-      end
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+    end
 
-    {:ok, stream(socket, :packets, [], at: 0)}
+    {:ok,
+     socket
+     |> put_private(:packet_buffer, [])
+     |> put_private(:flush_timer, nil)
+     |> stream(:packets, [], at: 0)}
   end
 
   @impl true
   def handle_info({:postgres_packet, payload}, socket) do
-    sanitized_payload = EncodingUtils.sanitize_packet(payload)
+    # Buffer in socket.private to avoid triggering a rerender on every packet.
+    # A periodic flush timer drains the buffer and batch-inserts into the stream,
+    # which keeps client-side morphdom from being overwhelmed during high-traffic bursts.
+    socket = update_in(socket.private.packet_buffer, &[payload | &1])
+    socket = ensure_flush_timer(socket)
+    {:noreply, socket}
+  end
 
+  @impl true
+  def handle_info(:flush_packets, socket) do
+    packets = Enum.reverse(socket.private.packet_buffer)
+    socket = put_private(socket, :packet_buffer, [])
+    socket = put_private(socket, :flush_timer, nil)
+
+    # Batch insert all accumulated packets into the stream.
+    # Processing newest-first with at: 0 preserves descending-chronological order.
     socket =
-      socket
-      |> stream_insert(:packets, sanitized_payload, at: 0)
-      |> then(fn s ->
-        stream = s.assigns.streams.packets
-
-        if Enum.count(stream) > 100 do
-          {id, _} = stream |> Enum.reverse() |> hd()
-          stream_delete(s, :packets, id)
-        else
-          s
-        end
+      Enum.reduce(packets, socket, fn payload, s ->
+        sanitized = EncodingUtils.sanitize_packet(payload)
+        stream_insert(s, :packets, sanitized, at: 0)
       end)
 
+    # Trim stream to keep at most @max_stream_size items.
+    socket = trim_stream(socket)
+
     {:noreply, socket}
+  end
+
+  defp ensure_flush_timer(socket) do
+    if socket.private.flush_timer do
+      socket
+    else
+      timer = Process.send_after(self(), :flush_packets, @flush_interval_ms)
+      put_private(socket, :flush_timer, timer)
+    end
+  end
+
+  defp trim_stream(socket) do
+    stream = socket.assigns.streams.packets
+    count = Enum.count(stream)
+
+    if count > @max_stream_size do
+      excess = count - @max_stream_size
+      # Remove excess from the end (oldest items)
+      to_remove = stream |> Enum.reverse() |> Enum.take(excess)
+
+      Enum.reduce(to_remove, socket, fn {id, _}, s ->
+        stream_delete(s, :packets, id)
+      end)
+    else
+      socket
+    end
   end
 
   @doc """
