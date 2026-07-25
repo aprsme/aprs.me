@@ -86,6 +86,8 @@ defmodule AprsmeWeb.InfoLive.Show do
       |> assign(:callsign, normalized_callsign)
       |> assign(:packet, packet)
       |> assign(:neighbors, neighbors)
+      |> assign(:heard_by_stations, [])
+      |> assign(:stations_heard_by, [])
       |> assign(:page_title, "APRS station #{normalized_callsign}")
       |> assign(:has_weather_packets, has_weather_packets)
       |> assign(:other_ssids, other_ssids)
@@ -398,11 +400,11 @@ defmodule AprsmeWeb.InfoLive.Show do
         MIN(pp.received_at) as first_heard,
         MAX(pp.received_at) as last_heard,
         COUNT(*) as packet_count,
-        MAX(lp.longest_path_packet_id) as longest_path_packet_id
+        lp.longest_path_packet_id
       FROM parsed_paths pp
       LEFT JOIN longest_paths lp ON lp.first_digipeater = pp.first_digipeater
       WHERE pp.first_digipeater IS NOT NULL
-      GROUP BY pp.first_digipeater
+      GROUP BY pp.first_digipeater, lp.longest_path_packet_id
     )
     SELECT
       ds.digipeater,

@@ -61,9 +61,9 @@ config :aprsme, AprsmeWeb.Endpoint,
   live_reload: [
     web_console_logger: true,
     patterns: [
-      ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$",
-      ~r"priv/gettext/.*(po)$",
-      ~r"lib/aprsme_web/(?:controllers|live|components|router)/?.*\.(ex|heex)$"
+      ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$"E,
+      ~r"priv/gettext/.*(po)$"E,
+      ~r"lib/aprsme_web/(?:controllers|live|components|router)/?.*\.(ex|heex)$"E
     ]
   ]
 

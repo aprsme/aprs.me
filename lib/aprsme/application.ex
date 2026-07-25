@@ -29,8 +29,6 @@ defmodule Aprsme.Application do
       Aprsme.CircuitBreaker,
       # Start regex cache for performance
       Aprsme.RegexCache,
-      # Start cache manager
-      Aprsme.Cache,
       # Start device cache manager
       Aprsme.DeviceCache,
       # Start broadcast task supervisor for async operations
@@ -184,8 +182,7 @@ defmodule Aprsme.Application do
   defp redis_children do
     Logger.info("Starting ETS-based caching and rate limiting")
 
-    # Create ETS tables for caching — use :public so the Cache GenServer (a separate process)
-    # can write to these tables; write_concurrency improves throughput under concurrent writes.
+    # Create public ETS tables so callers can use concurrent reads and writes directly.
     _ = :ets.new(:query_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
     _ = :ets.new(:device_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
     _ = :ets.new(:symbol_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])

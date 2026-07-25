@@ -36,8 +36,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def mount(params, session, socket) do
-    socket = setup_subscriptions(socket)
-
     # Basic setup
     deployed_at = Aprsme.Release.deployed_at()
     one_day_ago = TimeUtils.hours_ago(24)
@@ -86,6 +84,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
     # Calculate initial bounds
     initial_bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(final_map_center, final_map_zoom)
+    socket = setup_subscriptions(socket, initial_bounds)
 
     # Final socket assignment
     {:ok,
@@ -100,11 +99,11 @@ defmodule AprsmeWeb.MapLive.Index do
      })}
   end
 
-  defp setup_subscriptions(socket) do
-    do_setup_subscriptions(socket, connected?(socket))
+  defp setup_subscriptions(socket, initial_bounds) do
+    do_setup_subscriptions(socket, initial_bounds, connected?(socket))
   end
 
-  defp do_setup_subscriptions(socket, true) do
+  defp do_setup_subscriptions(socket, initial_bounds, true) do
     # Check if we should accept new connections
     if Application.get_env(:aprsme, :cluster_enabled, false) and
          not Aprsme.ConnectionMonitor.accepting_connections?() do
@@ -125,10 +124,10 @@ defmodule AprsmeWeb.MapLive.Index do
           Phoenix.PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
         end
 
-      # Register with spatial PubSub (will get viewport later)
-      # Start with a default viewport that will be updated when we get actual bounds
-      default_bounds = %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
-      {:ok, spatial_topic} = Aprsme.SpatialPubSub.register_viewport(client_id, default_bounds)
+      # Register the actual initial viewport. Registering world bounds here used to
+      # allocate roughly 65,000 one-degree grid cells for every new connection,
+      # only to tear them down again after the client sent its real bounds.
+      {:ok, spatial_topic} = Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds)
 
       # Subscribe to the spatial topic for this client
       :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, spatial_topic)
@@ -140,7 +139,7 @@ defmodule AprsmeWeb.MapLive.Index do
       :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "deployment_events")
 
       # Subscribe to StreamingPacketsPubSub with initial bounds
-      _ = Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), default_bounds)
+      _ = Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), initial_bounds)
 
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
@@ -150,7 +149,7 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
-  defp do_setup_subscriptions(socket, false), do: socket
+  defp do_setup_subscriptions(socket, _initial_bounds, false), do: socket
 
   defp setup_additional_subscriptions(socket) do
     do_setup_additional_subscriptions(socket, connected?(socket))
