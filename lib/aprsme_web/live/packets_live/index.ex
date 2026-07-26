@@ -5,13 +5,21 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   alias Aprsme.EncodingUtils
 
+  require Logger
+
   @flush_interval_ms 150
   @max_stream_size 100
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+      case Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets") do
+        :ok ->
+          :ok
+
+        {:error, reason} ->
+          Logger.error("Failed to subscribe to postgres:aprsme_packets: #{inspect(reason)}")
+      end
     end
 
     {:ok,
@@ -62,19 +70,21 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   defp trim_stream(socket) do
     stream = socket.assigns.streams.packets
-    count = Enum.count(stream)
 
-    if count > @max_stream_size do
-      excess = count - @max_stream_size
-      # Remove excess from the end (oldest items)
-      to_remove = stream |> Enum.reverse() |> Enum.take(excess)
+    stream
+    |> Enum.to_list()
+    |> Enum.reverse()
+    |> do_trim(socket)
+  end
 
-      Enum.reduce(to_remove, socket, fn {id, _}, s ->
-        stream_delete(s, :packets, id)
-      end)
-    else
-      socket
-    end
+  defp do_trim(packets, socket) when length(packets) <= @max_stream_size, do: socket
+
+  defp do_trim(packets, socket) do
+    {_kept, to_remove} = Enum.split(packets, @max_stream_size)
+
+    Enum.reduce(to_remove, socket, fn {id, _}, s ->
+      stream_delete(s, :packets, id)
+    end)
   end
 
   @doc """

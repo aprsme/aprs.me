@@ -164,7 +164,6 @@ defmodule AprsmeWeb.MapLive.State do
   @doc """
   Default map zoom used by UrlParams.
   """
-  @spec default_zoom() :: integer()
   def default_zoom, do: UrlParams.default_zoom()
 
   @doc """

@@ -97,24 +97,29 @@ defmodule Aprsme.DeviceCache do
   # Private functions
 
   defp load_devices_into_cache do
-    if Application.get_env(:aprsme, :env) == :test do
-      Cache.put(@cache_name, :all_devices, [])
-      :ok
-    else
-      devices =
-        try do
-          Repo.all(Devices)
-        rescue
-          error ->
-            Logger.error("Failed to load devices from database: #{inspect(error)}")
-            []
-        end
+    devices = load_devices()
 
-      case Cache.put(@cache_name, :all_devices, devices) do
-        {:ok, true} -> :ok
-        error -> error
-      end
+    case Cache.put(@cache_name, :all_devices, devices) do
+      {:ok, true} -> :ok
+      _ -> :ok
     end
+  end
+
+  defp load_devices, do: load_devices_impl()
+
+  defp load_devices_impl do
+    case Application.get_env(:aprsme, :env) do
+      :test -> []
+      _ -> load_from_db()
+    end
+  end
+
+  defp load_from_db do
+    Repo.all(Devices)
+  rescue
+    error ->
+      Logger.error("Failed to load devices from database: #{inspect(error)}")
+      []
   end
 
   defp find_matching_device(devices, identifier) do

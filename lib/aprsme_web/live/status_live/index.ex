@@ -422,7 +422,7 @@ defmodule AprsmeWeb.StatusLive.Index do
       _ ->
         # Fallback to direct query if cache miss
         status = get_aprs_status()
-        Aprsme.Cache.put(:query_cache, "aprs_status", status)
+        Aprsme.Cache.put(:query_cache, "aprs_status", status, ttl: Aprsme.Cache.to_timeout(second: 10))
         status
     end
   end

@@ -56,12 +56,12 @@ defmodule Aprsme.Is do
   end
 
   defp do_init(:test, _) do
-    Logger.warning("APRS-IS connection disabled in test environment")
+    Logger.info("APRS-IS connection disabled in test environment")
     {:stop, :test_environment_disabled}
   end
 
   defp do_init(_, true) do
-    Logger.warning("APRS-IS connection disabled in test environment")
+    Logger.warning("APRS-IS connection explicitly disabled")
     {:stop, :test_environment_disabled}
   end
 
@@ -73,8 +73,7 @@ defmodule Aprsme.Is do
     Process.sleep(Application.get_env(:aprsme, :is_init_delay_ms, 2_000))
 
     # Get startup parameters
-    server_raw = Application.get_env(:aprsme, :aprs_is_server, ~c"dallas.aprs2.net")
-    server = if is_list(server_raw), do: List.to_string(server_raw), else: server_raw
+    server = initial_server()
 
     # If we fell back to the fallback server in a previous failure streak and
     # the GenServer restarted (e.g. due to timeout), persist the fallback choice.
@@ -132,6 +131,11 @@ defmodule Aprsme.Is do
         schedule_reconnect(5000)
         {:ok, track_failure(state)}
     end
+  end
+
+  defp initial_server do
+    server_raw = Application.get_env(:aprsme, :aprs_is_server, ~c"dallas.aprs2.net")
+    to_server_string(server_raw)
   end
 
   # Client API
@@ -228,9 +232,12 @@ defmodule Aprsme.Is do
   defp do_connect_to_aprs_is(server, port, _env, false) do
     Logger.debug("Connecting to: #{server}:#{port}")
     opts = [:binary, active: true]
-    server_string = if is_list(server), do: List.to_string(server), else: server
+    server_string = to_server_string(server)
     :gen_tcp.connect(String.to_charlist(server_string), port, opts)
   end
+
+  defp to_server_string(server) when is_list(server), do: List.to_string(server)
+  defp to_server_string(server) when is_binary(server), do: server
 
   @spec send_login_string(:ssl.sslsocket(), String.t(), String.t(), String.t()) ::
           :ok | {:error, any()}
@@ -273,8 +280,8 @@ defmodule Aprsme.Is do
 
           error ->
             Logger.error("Failed to send message to APRS-IS: #{inspect(error)}")
-            if state.timer, do: Process.cancel_timer(state.timer)
-            if state.keepalive_timer, do: Process.cancel_timer(state.keepalive_timer)
+            cancel_timer(state.timer)
+            cancel_keepalive_timer(state.keepalive_timer)
             :gen_tcp.close(socket)
             schedule_reconnect(5000)
 
@@ -358,7 +365,7 @@ defmodule Aprsme.Is do
 
   def handle_info({:backpressure, :activate}, state) do
     :inet.setopts(state.socket, active: false)
-    if state.timer, do: Process.cancel_timer(state.timer)
+    cancel_timer(state.timer)
     safety_valve_timer = Process.send_after(self(), :backpressure_safety_valve, @backpressure_safety_valve_timeout)
 
     Logger.warning("Backpressure activated — socket set to passive mode")
@@ -407,8 +414,8 @@ defmodule Aprsme.Is do
   def handle_info({:tcp_closed, _socket}, state) do
     Logger.warning("Socket has been closed by remote server - will reconnect")
     # Cancel any existing timers
-    if state.timer, do: Process.cancel_timer(state.timer)
-    if state.keepalive_timer, do: Process.cancel_timer(state.keepalive_timer)
+    cancel_timer(state.timer)
+    cancel_keepalive_timer(state.keepalive_timer)
     cancel_safety_valve(state)
 
     # Schedule reconnect
@@ -431,8 +438,8 @@ defmodule Aprsme.Is do
   def handle_info({:tcp_error, _socket, reason}, state) do
     Logger.error("Connection error: #{inspect(reason)} - will reconnect")
     # Cancel any existing timers
-    if state.timer, do: Process.cancel_timer(state.timer)
-    if state.keepalive_timer, do: Process.cancel_timer(state.keepalive_timer)
+    cancel_timer(state.timer)
+    cancel_keepalive_timer(state.keepalive_timer)
     cancel_safety_valve(state)
 
     # Schedule reconnect
@@ -493,7 +500,7 @@ defmodule Aprsme.Is do
   end
 
   defp handle_socket_data(data, state) do
-    if state.timer, do: Process.cancel_timer(state.timer)
+    cancel_timer(state.timer)
 
     current_time = System.system_time(:second)
     packet_stats = update_packet_stats(state.packet_stats, current_time)
@@ -687,6 +694,12 @@ defmodule Aprsme.Is do
     Process.cancel_timer(timer)
     :ok
   end
+
+  defp cancel_timer(nil), do: :ok
+  defp cancel_timer(ref), do: Process.cancel_timer(ref)
+
+  defp cancel_keepalive_timer(nil), do: :ok
+  defp cancel_keepalive_timer(ref), do: Process.cancel_timer(ref)
 
   @spec schedule_reconnect(non_neg_integer()) :: reference()
   defp schedule_reconnect(delay) do
