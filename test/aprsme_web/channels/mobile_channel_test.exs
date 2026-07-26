@@ -58,7 +58,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       # no extra per-subscription state has been set yet.
       assigns = Map.get(socket, :assigns)
       assert assigns.peer_ip == "unknown"
-      assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown"}
+      assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown", packet_queue: []}
       assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
       assert AprsmeWeb.MobileChannel.__info__(:functions) != []
     end
@@ -680,10 +680,10 @@ defmodule AprsmeWeb.MobileChannelTest do
     setup %{socket: socket} do
       ref =
         push(socket, "subscribe_bounds", %{
-          "north" => 90.0,
-          "south" => -90.0,
-          "east" => 180.0,
-          "west" => -180.0
+          "north" => 34.0,
+          "south" => 32.0,
+          "east" => -96.0,
+          "west" => -98.0
         })
 
       assert_reply ref, :ok, _

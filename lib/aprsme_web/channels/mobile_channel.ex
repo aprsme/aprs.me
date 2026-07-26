@@ -66,10 +66,26 @@ defmodule AprsmeWeb.MobileChannel do
   @expensive_op_limit 30
   @expensive_op_scale 60_000
 
+  # Maximum number of spatial_packet messages buffered per socket before
+  # oldest packets are dropped. Prevents a single slow client from consuming
+  # unbounded memory.
+  @max_packet_queue 500
+
+  # Payload size limits
+  @max_query_length 20
+  @max_callsign_length 20
+
+  # Maximum search results returned to mobile clients
+  @max_search_results 200
+
+  # Reject bounds viewports larger than this (square degrees); prevents
+  # clients from subscribing to "global" feeds.
+  @max_bounds_area_deg 1000
+
   @impl true
   def join("mobile:packets", _payload, socket) do
     Logger.info("Mobile client joined packets channel")
-    {:ok, %{message: "Connected to APRS mobile channel"}, socket}
+    {:ok, %{message: "Connected to APRS mobile channel"}, assign(socket, :packet_queue, [])}
   end
 
   @impl true
@@ -175,17 +191,22 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "search_callsign") do
-      track_event(socket, "ws_search_callsign")
-
       # Trim whitespace and control characters from query
       query = String.trim(query)
 
-      limit = payload |> Map.get("limit", 50) |> ensure_integer(50)
-      limit = min(limit, 500)
+      if byte_size(query) > @max_query_length do
+        emit_payload_rejected("search_callsign_query_too_long", %{length: byte_size(query)})
+        {:reply, {:error, %{message: "Query too long (max #{@max_query_length} characters)"}}, socket}
+      else
+        track_event(socket, "ws_search_callsign")
 
-      results = search_callsign(query, limit)
+        limit = payload |> Map.get("limit", 50) |> ensure_integer(50)
+        limit = min(limit, @max_search_results)
 
-      {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+        results = search_callsign(query, limit)
+
+        {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+      end
     end
   end
 
@@ -194,24 +215,29 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received subscribe_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "subscribe_callsign") do
-      track_event(socket, "ws_subscribe_callsign")
-
-      hours_back = payload |> Map.get("hours_back", 24) |> ensure_integer(24)
-      # Max 1 week
-      hours_back = min(hours_back, 168)
-
       # Normalize callsign - trim whitespace and convert to uppercase
       callsign = callsign |> String.trim() |> String.upcase()
 
-      # Load historical packets for this callsign
-      socket = load_callsign_history(socket, callsign, hours_back)
+      if byte_size(callsign) > @max_callsign_length do
+        emit_payload_rejected("subscribe_callsign_too_long", %{length: byte_size(callsign)})
+        {:reply, {:error, %{message: "Callsign too long (max #{@max_callsign_length} characters)"}}, socket}
+      else
+        track_event(socket, "ws_subscribe_callsign")
 
-      socket = ensure_callsign_subscription(socket)
+        hours_back = payload |> Map.get("hours_back", 24) |> ensure_integer(24)
+        # Max 1 week
+        hours_back = min(hours_back, 168)
 
-      # Store tracked callsign in socket
-      socket = assign(socket, :tracked_callsign, callsign)
+        # Load historical packets for this callsign
+        socket = load_callsign_history(socket, callsign, hours_back)
 
-      {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+        socket = ensure_callsign_subscription(socket)
+
+        # Store tracked callsign in socket
+        socket = assign(socket, :tracked_callsign, callsign)
+
+        {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+      end
     end
   end
 
@@ -237,33 +263,58 @@ defmodule AprsmeWeb.MobileChannel do
 
   @impl true
   def handle_info({:spatial_packet, packet}, socket) do
-    maybe_push_tracked_packet(socket, packet)
+    if should_queue_packet?(socket, packet) do
+      queue = Map.get(socket.assigns, :packet_queue, [])
+      queue = [packet | queue]
+
+      {queue, dropped} =
+        if length(queue) > @max_packet_queue do
+          [_dropped | kept] = Enum.reverse(queue)
+          {Enum.reverse(kept), 1}
+        else
+          {queue, 0}
+        end
+
+      if dropped > 0 do
+        :telemetry.execute(
+          [:aprsme, :mobile, :buffer_overflow],
+          %{dropped: dropped, queue_size: @max_packet_queue},
+          %{}
+        )
+      end
+
+      # Push immediately as single "packet" event (preserves existing protocol)
+      packet_data = build_mobile_packet(packet)
+      push(socket, "packet", packet_data)
+
+      {:noreply, assign(socket, :packet_queue, queue)}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
 
-  defp maybe_push_tracked_packet(socket, packet) do
-    # Check if packet matches tracked callsign (if any)
-    should_send =
-      if tracked_callsign = socket.assigns[:tracked_callsign] do
-        packet_callsign = get_field(packet, :sender) || get_field(packet, :base_callsign) || ""
-        callsign_matches?(packet_callsign, tracked_callsign)
-      else
-        # If not tracking a callsign, send all packets (geographic filtering already applied)
-        true
-      end
-
-    if should_send do
-      # Convert packet to mobile-friendly format
-      packet_data = build_mobile_packet(packet)
-
-      # Push packet to mobile client
-      push(socket, "packet", packet_data)
+  defp should_queue_packet?(socket, packet) do
+    if tracked_callsign = socket.assigns[:tracked_callsign] do
+      packet_callsign = get_field(packet, :sender) || get_field(packet, :base_callsign) || ""
+      callsign_matches?(packet_callsign, tracked_callsign)
+    else
+      # If not tracking a callsign, queue all packets (geographic filtering already applied)
+      true
     end
+  end
 
-    {:noreply, socket}
+  defp emit_payload_rejected(reason, meta) do
+    Logger.warning("Mobile channel payload rejected: #{reason}", meta)
+
+    :telemetry.execute(
+      [:aprsme, :payload, :rejected],
+      %{count: 1},
+      %{reason: reason}
+    )
   end
 
   # Per-socket limiter for the expensive client-initiated handlers
@@ -330,9 +381,23 @@ defmodule AprsmeWeb.MobileChannel do
       north <= south ->
         {:error, "North must be greater than south"}
 
+      bounds_area_too_large?(north, south, east, west) ->
+        emit_payload_rejected("bounds_area_too_large", %{area: bounds_area(north, south, east, west)})
+        {:error, "Viewport area too large (max #{@max_bounds_area_deg} sq degrees)"}
+
       true ->
         :ok
     end
+  end
+
+  defp bounds_area(north, south, east, west) do
+    width = abs(east - west)
+    height = abs(north - south)
+    width * height
+  end
+
+  defp bounds_area_too_large?(north, south, east, west) do
+    bounds_area(north, south, east, west) > @max_bounds_area_deg
   end
 
   defp all_numeric?(north, south, east, west) do

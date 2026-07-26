@@ -20,8 +20,11 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
   def event_metrics(_opts) do
     [
       packet_pipeline_metrics(),
+      buffer_metrics(),
       producer_backpressure_metrics(),
       spatial_pubsub_metrics(),
+      mobile_metrics(),
+      payload_metrics(),
       repo_pool_metrics(),
       postgres_metrics(),
       api_metrics()
@@ -62,6 +65,32 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
     )
   end
 
+  defp buffer_metrics do
+    Event.build(
+      :aprsme_buffer_event_metrics,
+      [
+        counter(
+          [:aprsme, :buffer, :overflow, :total],
+          event_name: [:aprsme, :buffer, :overflow],
+          measurement: :dropped,
+          description: "Packets dropped from the producer buffer due to overflow"
+        ),
+        last_value(
+          [:aprsme, :buffer, :depth, :current],
+          event_name: [:aprsme, :buffer, :depth],
+          measurement: :current,
+          description: "Current packet producer buffer depth"
+        ),
+        last_value(
+          [:aprsme, :buffer, :depth, :max],
+          event_name: [:aprsme, :buffer, :depth],
+          measurement: :max,
+          description: "Configured maximum packet producer buffer size"
+        )
+      ]
+    )
+  end
+
   defp producer_backpressure_metrics do
     Event.build(
       :aprsme_packet_producer_event_metrics,
@@ -71,6 +100,12 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           event_name: [:aprsme, :packet_producer, :backpressure],
           measurement: :count,
           description: "Backpressure state changes in the packet producer"
+        ),
+        counter(
+          [:aprsme, :packet_producer, :buffer_overflow, :total],
+          event_name: [:aprsme, :packet_producer, :buffer_overflow],
+          measurement: :dropped,
+          description: "Packets dropped from the producer buffer due to overflow"
         )
       ]
     )
@@ -141,6 +176,35 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           event_name: [:aprsme, :repo, :pool],
           measurement: :size,
           description: "Configured DB connection pool size"
+        )
+      ]
+    )
+  end
+
+  defp mobile_metrics do
+    Event.build(
+      :aprsme_mobile_event_metrics,
+      [
+        counter(
+          [:aprsme, :mobile, :buffer_overflow, :total],
+          event_name: [:aprsme, :mobile, :buffer_overflow],
+          measurement: :dropped,
+          description: "Packets dropped from mobile channel per-socket queue"
+        )
+      ]
+    )
+  end
+
+  defp payload_metrics do
+    Event.build(
+      :aprsme_payload_event_metrics,
+      [
+        counter(
+          [:aprsme, :payload, :rejected, :total],
+          event_name: [:aprsme, :payload, :rejected],
+          measurement: :count,
+          description: "Client payloads rejected due to size/validation limits",
+          tags: [:reason]
         )
       ]
     )

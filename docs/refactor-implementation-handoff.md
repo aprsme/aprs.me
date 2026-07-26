@@ -109,14 +109,14 @@ MIX_ENV=prod mix assets.deploy
 
 ## Remaining reliability and performance work
 
-1. Bound all ingress and client-facing buffers:
-   - APRS connection receive/reconnect buffers.
-   - Mobile channel pending packet lists.
-   - LiveView queues and task result accumulation.
-   Define overflow behavior and expose drop/backpressure telemetry.
-2. Put explicit limits on mobile `connect_info`, viewport/bounds payloads, callsign
-   lists, search terms, and requested result counts. Reject malformed or oversized
-   payloads before database work.
+1. ~~Bound all ingress and client-facing buffers:~~
+   ~~- APRS connection receive/reconnect buffers.~~
+   ~~- Mobile channel pending packet lists.~~
+   ~~- LiveView queues and task result accumulation.~~
+   ~~Define overflow behavior and expose drop/backpressure telemetry.~~ **DONE** — packet producer 15s periodic buffer depth telemetry + overflow events. Mobile channel 500-packet ring buffer with overflow drops. LiveView already bounded (1000 visible, 5000 historical). PromEx metrics: buffer overflow/depth, mobile buffer overflow, payload rejected.
+2. ~~Put explicit limits on mobile `connect_info`, viewport/bounds payloads, callsign~~
+   ~~lists, search terms, and requested result counts. Reject malformed or oversized~~
+   ~~payloads before database work.~~ **DONE** — mobile channel: query max 20 chars, callsign max 20 chars, search results capped at 200, bounds area max 1000 sq deg. All rejections emit `[:aprsme, :payload, :rejected]` telemetry.
 3. Profile the highest-volume packet queries with realistic partition sizes using
    `EXPLAIN (ANALYZE, BUFFERS)`. Verify partition pruning and the new spatial index.
 4. Remove remaining N+1 query patterns in map overlays, device/account pages, and
@@ -131,7 +131,7 @@ MIX_ENV=prod mix assets.deploy
 ## Remaining maintainability work
 
 1. Split `AprsmeWeb.MapLive.Index` into focused state, event, subscription, and
-   rendering modules. Preserve LiveView behavior with integration tests first.
+   rendering modules. Preserve LiveView behavior with integration tests first. **IN PROGRESS** — architecture plan complete: 5-phase split into `State`, `Events`, `Subscriptions`, `BoundsUpdater` modules, target reduction from 2,062 → ~200 lines. Phase 0 integration tests identified (terminate cleanup, draining connections, rate-limit preservation). Ready to implement.
 2. ~~Review the now-smaller supervision tree for naming and ownership consistency;
    document which process owns ingestion, retention, broadcast, and cleanup.~~ **DONE** — supervision tree mapped (18 top-level children + 2 nested supervisors). Ownership documented: `Is` → `PacketPipelineSupervisor` (ingestion), `PartitionManager` (retention), `SpatialPubSub` (broadcast), `CleanupScheduler` + `PacketCleanupWorker` (bad-packet cleanup). Known naming issues documented but not changed: `PacketCleanupWorker` only handles bad_packets (not packets), `PostgresNotifier` is narrower than name implies, `PacketConsumer` is 776 lines of multi-concern logic, `Workers` sub-namespace has one module.
 3. ~~Continue deleting obsolete configuration keys, telemetry names, docs, mocks,

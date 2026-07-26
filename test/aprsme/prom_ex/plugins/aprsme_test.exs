@@ -12,7 +12,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "returns a list of Event structs" do
       groups = Plugin.event_metrics([])
-      assert length(groups) == 6
+      assert length(groups) == 9
       assert Enum.all?(groups, &match?(%Event{}, &1))
     end
 
@@ -40,7 +40,9 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
     test "exposes a producer backpressure group", %{groups: groups} do
       group = find_group(groups, :aprsme_packet_producer_event_metrics)
       assert %Event{group_name: _, metrics: _} = group
-      assert [:aprsme, :packet_producer, :backpressure, :count] in metric_names(group)
+      names = metric_names(group)
+      assert [:aprsme, :packet_producer, :backpressure, :count] in names
+      assert [:aprsme, :packet_producer, :buffer_overflow, :total] in names
     end
 
     test "exposes a spatial pubsub group with all expected metrics", %{groups: groups} do

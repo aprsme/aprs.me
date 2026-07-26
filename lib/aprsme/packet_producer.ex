@@ -22,12 +22,16 @@ defmodule Aprsme.PacketProducer do
     GenStage.cast(__MODULE__, {:packet, packet_data})
   end
 
+  @buffer_depth_interval_ms 15_000
+
   @impl true
   def init(opts) do
     max_buffer_size = opts[:max_buffer_size] || 1000
     pipeline_config = Application.get_env(:aprsme, :packet_pipeline, [])
     high_ratio = Keyword.get(pipeline_config, :high_water_ratio, 0.8)
     low_ratio = Keyword.get(pipeline_config, :low_water_ratio, 0.3)
+
+    buffer_depth_timer = Process.send_after(self(), :report_buffer_depth, @buffer_depth_interval_ms)
 
     {:producer,
      %{
@@ -38,7 +42,8 @@ defmodule Aprsme.PacketProducer do
        high_water_mark: trunc(max_buffer_size * high_ratio),
        low_water_mark: trunc(max_buffer_size * low_ratio),
        backpressure_active: false,
-       is_monitor_ref: nil
+       is_monitor_ref: nil,
+       buffer_depth_timer: buffer_depth_timer
      }}
   end
 
@@ -80,6 +85,12 @@ defmodule Aprsme.PacketProducer do
       %{}
     )
 
+    :telemetry.execute(
+      [:aprsme, :buffer, :overflow],
+      %{dropped: dropped, buffer_size: max_size},
+      %{}
+    )
+
     {_, trimmed} = :queue.out(buffer)
 
     %{state | buffer: :queue.in(packet_data, trimmed), buffer_size: max_size}
@@ -102,6 +113,17 @@ defmodule Aprsme.PacketProducer do
 
   def handle_info({:DOWN, _ref, :process, _pid, _reason}, state) do
     {:noreply, [], state}
+  end
+
+  def handle_info(:report_buffer_depth, %{buffer_size: size, max_buffer_size: max} = state) do
+    :telemetry.execute(
+      [:aprsme, :buffer, :depth],
+      %{current: size, max: max},
+      %{}
+    )
+
+    timer = Process.send_after(self(), :report_buffer_depth, @buffer_depth_interval_ms)
+    {:noreply, [], %{state | buffer_depth_timer: timer}}
   end
 
   def handle_info(_msg, state) do
