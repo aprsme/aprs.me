@@ -192,7 +192,9 @@
              :historical_packets,
              :loading,
              :connection_status,
-             :show_all_packets
+             :show_all_packets,
+             :initial_historical_completed,
+             :bounds_update_timer
            ]},
           {Jump.CredoChecks.UseObanProWorker, []},
           {Jump.CredoChecks.VacuousTest,
