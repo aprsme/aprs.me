@@ -23,14 +23,14 @@ jobs:
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
 
       - name: Build and Push via Kaniko
-        uses: graham/infra/.forgejo/actions/kaniko-build@main
+        uses: https://git.mcintire.me/graham/infra/.forgejo/actions/kaniko-build@main
         with:
           token: ${{ secrets.FORGEJO_TOKEN }}
           image: git.mcintire.me/graham/aprs.me
           tag: ${{ steps.tag.outputs.tag }}
 
       - name: Tag as latest
-        uses: graham/infra/.forgejo/actions/kaniko-build@main
+        uses: https://git.mcintire.me/graham/infra/.forgejo/actions/kaniko-build@main
         with:
           token: ${{ secrets.FORGEJO_TOKEN }}
           image: git.mcintire.me/graham/aprs.me
