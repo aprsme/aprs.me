@@ -13,7 +13,7 @@
     <meta name="theme-color" content="#6366f1" />
     <meta name="format-detection" content="telephone=no" />
     <meta name="referrer" content="origin" />
-    <script>
+    <script nonce={@conn.private[:csp_nonce]}>
       (function() {
         try {
           var theme = (typeof localStorage !== 'undefined' && localStorage.getItem('theme')) || 'auto';
@@ -50,7 +50,7 @@
     <!-- Privacy-friendly analytics by Plausible -->
     <script async src="https://a.w5isp.com/js/pa-7BkaTcdFcxr5y-7yhqhlJ.js">
     </script>
-    <script>
+    <script nonce={@conn.private[:csp_nonce]}>
       window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
       plausible.init()
     </script>

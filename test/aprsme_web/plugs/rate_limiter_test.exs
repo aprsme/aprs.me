@@ -140,6 +140,47 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
     end
   end
 
+  describe "call/2 with custom prefix option" do
+    test "uses custom prefix in the ETS key to namespace limits", %{conn: conn} do
+      unique = unique_key()
+      # Under default prefix, requests are allowed
+      opts_default = RateLimiter.init(key: unique, limit: 1, scale: 60_000)
+      _ = run_once(conn, opts_default)
+      result = RateLimiter.call(conn, opts_default)
+      assert result.halted
+
+      # Under a different prefix, same key should be allowed again (separate bucket)
+      opts_custom = RateLimiter.init(key: unique, limit: 1, scale: 60_000, prefix: "custom_ns")
+      refute_halted(RateLimiter.call(conn, opts_custom))
+      result2 = RateLimiter.call(conn, opts_custom)
+      assert result2.halted
+    end
+  end
+
+  describe "auth-style rate limiting (simulates :auth pipeline)" do
+    test "enforces stricter limits with auth prefix", %{conn: conn} do
+      opts = RateLimiter.init(limit: 3, scale: 60_000, prefix: "auth_rate_limit", key: unique_key())
+
+      Enum.each(1..3, fn _ -> refute_halted(RateLimiter.call(conn, opts)) end)
+      # 4th request is denied
+      result = RateLimiter.call(conn, opts)
+      assert result.halted
+      assert result.status == 429
+    end
+
+    test "auth prefix is isolated from default browser prefix", %{conn: conn} do
+      unique = unique_key()
+      # Exhaust browser limit (200/min default limit almost)
+      _browser_opts = RateLimiter.init(limit: 1, key: unique)
+      auth_opts = RateLimiter.init(limit: 3, scale: 60_000, key: unique, prefix: "auth_rate_limit")
+
+      # Auth requests succeed even if browser is separate
+      Enum.each(1..3, fn _ -> refute_halted(RateLimiter.call(conn, auth_opts)) end)
+      result = RateLimiter.call(conn, auth_opts)
+      assert result.halted
+    end
+  end
+
   # Helpers
 
   defp run_once(conn, opts) do

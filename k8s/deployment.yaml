@@ -63,8 +63,11 @@ spec:
               value: "204.110.191.232"
             - name: APRS_CALLSIGN
               value: "w5isp-1"
-            - name: APRS_PASSWORD
-              value: "15748"
+            - name: APRS_PASSCODE
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-secrets
+                  key: APRS_PASSCODE
             - name: RELEASE_COOKIE
               valueFrom:
                 secretKeyRef:
@@ -139,8 +142,11 @@ spec:
               value: "10152"
             - name: APRS_HOST
               value: "204.110.191.232"
-            - name: APRS_PASSWORD
-              value: "15748"
+            - name: APRS_PASSCODE
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-secrets
+                  key: APRS_PASSCODE
             - name: RELEASE_COOKIE
               valueFrom:
                 secretKeyRef:

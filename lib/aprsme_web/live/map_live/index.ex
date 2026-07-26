@@ -25,6 +25,7 @@ defmodule AprsmeWeb.MapLive.Index do
   alias AprsmeWeb.MapLive.PacketProcessor
   alias AprsmeWeb.MapLive.RfPath
   alias AprsmeWeb.MapLive.UrlParams
+  alias AprsmeWeb.Plugs.RateLimiter, as: RateLimiterPlug
   alias AprsmeWeb.TimeUtils
   alias Phoenix.LiveView.JS
 
@@ -82,6 +83,9 @@ defmodule AprsmeWeb.MapLive.Index do
     # Calculate initial bounds
     initial_bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(final_map_center, final_map_zoom)
     socket = setup_subscriptions(socket, initial_bounds)
+
+    # Store client IP for rate-limiting in event handlers
+    socket = store_client_ip(socket)
 
     # Final socket assignment
     {:ok,
@@ -271,6 +275,30 @@ defmodule AprsmeWeb.MapLive.Index do
     )
   end
 
+  # --- Rate limiting helpers for LiveView event handlers ---
+
+  @event_rate_scale 60_000
+
+  defp store_client_ip(socket) do
+    ip = RateLimiterPlug.extract_socket_ip(socket)
+    assign(socket, :client_ip, ip)
+  end
+
+  # Checks whether an event handler should be rate-limited.
+  defp check_event_rate(socket, event_name, limit) do
+    ip = Map.get(socket.assigns, :client_ip, "unknown")
+    key = "lv_event:#{event_name}:#{ip}"
+
+    case RateLimiterPlug.check_rate_limit(key, @event_rate_scale, limit) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, retry_after} ->
+        Logger.warning("LiveView event rate-limited: event=#{event_name} ip=#{ip}")
+        {:deny, retry_after}
+    end
+  end
+
   # Handle both bounds_changed and update_bounds events
   @impl true
   def handle_event(event, %{"bounds" => bounds}, socket) when event in ["bounds_changed", "update_bounds"] do
@@ -434,49 +462,39 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def handle_event("track_callsign", %{"callsign" => callsign}, socket) do
-    normalized_callsign = String.upcase(String.trim(callsign))
-
-    socket =
-      if normalized_callsign == "" do
-        # Clear tracking
-        socket
-        |> assign(tracked_callsign: "", other_ssids: [])
-        |> update_url_with_current_state()
-      else
-        # Set tracking, fetch latest packet, zoom to location, and show marker
-        other_ssids = Packets.get_other_ssids(normalized_callsign)
-        latest_packet = Packets.get_latest_packet_for_callsign(normalized_callsign)
+    case check_event_rate(socket, "track_callsign", 20) do
+      :ok ->
+        normalized_callsign = String.upcase(String.trim(callsign))
 
         socket =
-          assign(socket,
-            tracked_callsign: normalized_callsign,
-            other_ssids: other_ssids,
-            tracked_callsign_latest_packet: latest_packet
-          )
-
-        # Zoom to the callsign's location and display its marker
-        socket =
-          if latest_packet && latest_packet.lat && latest_packet.lon do
-            lat = Aprsme.EncodingUtils.to_float(latest_packet.lat) || 0.0
-            lon = Aprsme.EncodingUtils.to_float(latest_packet.lon) || 0.0
-
-            packet_data = DataBuilder.build_packet_data(latest_packet)
-
+          if normalized_callsign == "" do
+            # Clear tracking
             socket
-            |> push_event("zoom_to_location", %{lat: lat, lng: lon, zoom: 12})
-            |> push_event("add_historical_packets_batch", %{
-              packets: [packet_data],
-              batch: 0,
-              is_final: false
-            })
+            |> assign(tracked_callsign: "", other_ssids: [])
+            |> update_url_with_current_state()
           else
-            socket
+            # Set tracking, fetch latest packet, zoom to location, and show marker
+            other_ssids = Packets.get_other_ssids(normalized_callsign)
+            latest_packet = Packets.get_latest_packet_for_callsign(normalized_callsign)
+
+            socket =
+              assign(socket,
+                tracked_callsign: normalized_callsign,
+                other_ssids: other_ssids,
+                tracked_callsign_latest_packet: latest_packet
+              )
+
+            # Zoom to the callsign's location and display its marker
+            socket = zoom_to_latest_packet(socket, latest_packet)
+
+            push_patch(socket, to: "/#{normalized_callsign}")
           end
 
-        push_patch(socket, to: "/#{normalized_callsign}")
-      end
+        {:noreply, socket}
 
-    {:noreply, socket}
+      {:deny, _retry_after} ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -492,57 +510,75 @@ defmodule AprsmeWeb.MapLive.Index do
 
   @impl true
   def handle_event("update_trail_duration", %{"trail_duration" => duration}, socket) do
-    # Validate and convert duration string to hours
-    hours = parse_trail_duration(duration)
+    case check_event_rate(socket, "update_trail_duration", 20) do
+      :ok ->
+        # Validate and convert duration string to hours
+        hours = parse_trail_duration(duration)
 
-    # Calculate new threshold safely
-    new_threshold = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+        # Calculate new threshold safely
+        new_threshold = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
 
-    socket = assign(socket, trail_duration: duration, packet_age_threshold: new_threshold)
+        socket = assign(socket, trail_duration: duration, packet_age_threshold: new_threshold)
 
-    # Update client-side TrailManager with new duration
-    socket = push_event(socket, "update_trail_duration", %{duration_hours: hours})
+        # Update client-side TrailManager with new duration
+        socket = push_event(socket, "update_trail_duration", %{duration_hours: hours})
 
-    # Update URL with new trail duration
-    socket = update_url_with_current_state(socket)
+        # Update URL with new trail duration
+        socket = update_url_with_current_state(socket)
 
-    # Trigger cleanup to remove packets that are now outside the new duration
-    send(self(), :cleanup_old_packets)
+        # Trigger cleanup to remove packets that are now outside the new duration
+        send(self(), :cleanup_old_packets)
 
-    # If tracking a callsign at low zoom, refresh the trail line with new duration
-    socket =
-      if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom <= 8 do
-        DisplayManager.send_trail_line_for_tracked_callsign(socket)
-      else
-        socket
-      end
+        # If tracking a callsign at low zoom, refresh the trail line with new duration
+        socket =
+          if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom <= 8 do
+            DisplayManager.send_trail_line_for_tracked_callsign(socket)
+          else
+            socket
+          end
 
-    {:noreply, socket}
+        {:noreply, socket}
+
+      {:deny, _retry_after} ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
   def handle_event("update_historical_hours", %{"historical_hours" => hours}, socket) do
-    # Validate hours value
-    validated_hours = parse_historical_hours(hours)
-    socket = assign(socket, historical_hours: to_string(validated_hours))
+    case check_event_rate(socket, "update_historical_hours", 20) do
+      :ok ->
+        # Validate hours value
+        validated_hours = parse_historical_hours(hours)
+        socket = assign(socket, historical_hours: to_string(validated_hours))
 
-    # Update URL with new historical hours
-    socket = update_url_with_current_state(socket)
+        # Update URL with new historical hours
+        socket = update_url_with_current_state(socket)
 
-    # Trigger a reload of historical packets with the new time range
-    if socket.assigns.map_ready do
-      send(self(), :reload_historical_packets)
+        # Trigger a reload of historical packets with the new time range
+        if socket.assigns.map_ready do
+          send(self(), :reload_historical_packets)
+        end
+
+        {:noreply, socket}
+
+      {:deny, _retry_after} ->
+        {:noreply, socket}
     end
-
-    {:noreply, socket}
   end
 
   @impl true
   def handle_event("search_callsign", %{"callsign" => callsign}, socket) do
-    callsign
-    |> String.trim()
-    |> String.upcase()
-    |> handle_callsign_search(socket)
+    case check_event_rate(socket, "search_callsign", 30) do
+      :ok ->
+        callsign
+        |> String.trim()
+        |> String.upcase()
+        |> handle_callsign_search(socket)
+
+      {:deny, _retry_after} ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -2001,5 +2037,26 @@ defmodule AprsmeWeb.MapLive.Index do
     Logger.debug(
       "Current assigns: historical_loading=#{socket.assigns.historical_loading}, map_bounds=#{inspect(socket.assigns.map_bounds)}"
     )
+  end
+
+  defp zoom_to_latest_packet(socket, nil), do: socket
+
+  defp zoom_to_latest_packet(socket, latest_packet) do
+    if latest_packet.lat && latest_packet.lon do
+      lat = Aprsme.EncodingUtils.to_float(latest_packet.lat) || 0.0
+      lon = Aprsme.EncodingUtils.to_float(latest_packet.lon) || 0.0
+
+      packet_data = DataBuilder.build_packet_data(latest_packet)
+
+      socket
+      |> push_event("zoom_to_location", %{lat: lat, lng: lon, zoom: 12})
+      |> push_event("add_historical_packets_batch", %{
+        packets: [packet_data],
+        batch: 0,
+        is_final: false
+      })
+    else
+      socket
+    end
   end
 end

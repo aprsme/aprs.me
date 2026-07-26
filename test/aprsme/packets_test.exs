@@ -1,5 +1,7 @@
 defmodule Aprsme.PacketsTest do
-  use Aprsme.DataCase, async: true
+  # async: false — concurrent packet inserts can deadlock against the trigger-based
+  # counter under partition drop operations. Serialized test execution avoids this.
+  use Aprsme.DataCase, async: false
 
   alias Aprs.Types.MicE
   alias Aprsme.BadPacket

@@ -5,6 +5,7 @@ defmodule AprsmeWeb.Router do
   import AprsmeWeb.UserAuth
   import Phoenix.LiveDashboard.Router
 
+  alias AprsmeWeb.Plugs.ContentSecurityPolicy
   alias AprsmeWeb.Plugs.IPGeolocation
   alias AprsmeWeb.Plugs.RateLimiter
 
@@ -20,10 +21,8 @@ defmodule AprsmeWeb.Router do
     plug :put_root_layout, {AprsmeWeb.Layouts, :root}
     plug :protect_from_forgery
 
-    plug :put_secure_browser_headers, %{
-      "content-security-policy" =>
-        "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.sentry-cdn.com https://unpkg.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://a.w5isp.com; style-src 'self' 'unsafe-inline' https://unpkg.com; img-src 'self' data: https: http: blob:; font-src 'self' data:; connect-src 'self' wss: https://*.ingest.sentry.io https://*.sentry.io https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://*.tile.openstreetmap.de https://*.basemaps.cartocdn.com https://a.w5isp.com; media-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; frame-src 'self'; manifest-src 'self'; worker-src 'self' blob:"
-    }
+    plug :put_secure_browser_headers
+    plug ContentSecurityPolicy
 
     plug :fetch_current_user
     plug AprsmeWeb.Plugs.SetLocale
@@ -45,6 +44,11 @@ defmodule AprsmeWeb.Router do
     plug :accepts, ["json"]
     plug RateLimiter, scale: 60_000, limit: 100
     plug AprsmeWeb.Plugs.ApiCSRF
+  end
+
+  # Stricter rate limiting for authentication-sensitive routes
+  pipeline :auth do
+    plug RateLimiter, scale: 60_000, limit: 20, prefix: "auth_rate_limit"
   end
 
   scope "/", AprsmeWeb do
@@ -97,7 +101,7 @@ defmodule AprsmeWeb.Router do
   ## Authentication routes
 
   scope "/", AprsmeWeb do
-    pipe_through [:browser, :redirect_if_user_is_authenticated]
+    pipe_through [:browser, :auth, :redirect_if_user_is_authenticated]
 
     live_session :redirect_if_user_is_authenticated,
       on_mount: [{AprsmeWeb.UserAuth, :redirect_if_user_is_authenticated}, {AprsmeWeb.LocaleHook, :set_locale}] do

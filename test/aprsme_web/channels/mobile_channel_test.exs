@@ -772,4 +772,70 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :ok, _
     end
   end
+
+  describe "rate limiting" do
+    setup %{socket: socket} do
+      # Subscribe and wait for historical batch pushes, then drain the mailbox
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      # Drain any historical packet pushes
+      drain_mailbox()
+
+      :ok
+    end
+
+    test "subscribe_bounds is rate-limited after repeated calls", %{socket: socket} do
+      # Call subscribe_bounds many times with different bounds — each call re-subscribes
+      bounds = %{"north" => 33.2, "south" => 33.0, "east" => -96.0, "west" => -96.2}
+
+      results =
+        Enum.map(1..35, fn i ->
+          bounds = Map.put(bounds, "north", 33.0 + i * 0.01)
+          ref = push(socket, "subscribe_bounds", bounds)
+          assert_reply ref, status, _, 500
+          status
+        end)
+
+      # At least some requests should be denied
+      assert :error in results
+    end
+
+    test "search_callsign is rate-limited after repeated calls", %{socket: socket} do
+      results =
+        Enum.map(1..35, fn _i ->
+          ref = push(socket, "search_callsign", %{"query" => "W5ISP"})
+          assert_reply ref, status, _, 500
+          status
+        end)
+
+      assert :error in results
+    end
+
+    test "subscribe_callsign is rate-limited after repeated calls", %{socket: socket} do
+      results =
+        Enum.map(1..35, fn i ->
+          ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-#{i}"})
+          assert_reply ref, status, _, 500
+          status
+        end)
+
+      assert :error in results
+    end
+
+    defp drain_mailbox do
+      receive do
+        _ -> drain_mailbox()
+      after
+        50 -> :ok
+      end
+    end
+  end
 end

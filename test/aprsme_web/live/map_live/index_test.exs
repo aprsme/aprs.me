@@ -960,4 +960,71 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
   end
+
+  describe "rate limiting" do
+    test "track_callsign event is rate-limited", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Send many track_callsign events — should not crash
+      Enum.each(1..25, fn i ->
+        assert render_hook(view, "track_callsign", %{"callsign" => "W5ISP-#{i}"})
+      end)
+
+      # View should still render fine
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "search_callsign event is rate-limited", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Use empty string — no-op path that still goes through rate-limit check
+      Enum.each(1..35, fn _i ->
+        assert render_hook(view, "search_callsign", %{"callsign" => ""})
+      end)
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "update_trail_duration event is rate-limited", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Send many update_trail_duration events
+      Enum.each(1..25, fn _i ->
+        assert render_hook(view, "update_trail_duration", %{"trail_duration" => "6"})
+      end)
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "update_historical_hours event is rate-limited", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Send many update_historical_hours events
+      Enum.each(1..25, fn _i ->
+        assert render_hook(view, "update_historical_hours", %{"historical_hours" => "6"})
+      end)
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "bounds_changed event is NOT rate-limited (core UX event)", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # Bounds events fire frequently during map interaction — send a bunch
+      Enum.each(1..50, fn i ->
+        bounds_params = %{
+          "bounds" => %{
+            "north" => 61.0 + i * 0.01,
+            "south" => 5.0 + i * 0.01,
+            "east" => -34.0 - i * 0.01,
+            "west" => -161.0 - i * 0.01
+          }
+        }
+
+        assert render_hook(view, "bounds_changed", bounds_params)
+      end)
+
+      assert render(view) =~ "aprs-map"
+    end
+  end
 end

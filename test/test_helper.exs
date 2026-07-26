@@ -1,9 +1,13 @@
 # Reduce parallelism when coverage is enabled to prevent file descriptor exhaustion
+# Reduced from System.schedulers_online() * 4 to avoid trigger-based
+# packet counter deadlocks under concurrent insert/delete workloads.
+# The packet counter trigger serializes on a single row; high parallelism
+# creates contention with no throughput benefit for insert-heavy tests.
 max_cases =
   if System.get_env("MIX_TEST_COVERAGE") do
     2
   else
-    System.schedulers_online() * 4
+    4
   end
 
 ExUnit.start(

@@ -4,6 +4,12 @@ defmodule AprsmeWeb.UserSessionControllerTest do
   import Aprsme.AccountsFixtures
 
   setup do
+    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
     %{user: user_fixture()}
   end
 
@@ -101,6 +107,19 @@ defmodule AprsmeWeb.UserSessionControllerTest do
       assert redirected_to(conn) == ~p"/"
       refute get_session(conn, :user_token)
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Logged out successfully"
+    end
+  end
+
+  describe "end-to-end rate limit on auth route" do
+    test "POST /users/log_in returns 429 after exceeding auth rate limit", %{conn: conn, user: user} do
+      # The :auth pipeline limits to 20 requests per minute with prefix "auth_rate_limit"
+      results =
+        Enum.map(1..25, fn _i ->
+          post(conn, ~p"/users/log_in", %{"user" => %{"email" => user.email, "password" => "wrong_password"}})
+        end)
+
+      # At least one of the later requests should return 429
+      assert Enum.any?(results, &(&1.status == 429))
     end
   end
 end

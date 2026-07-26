@@ -114,7 +114,8 @@ defmodule Aprsme.MixProject do
       {:mox, "~> 1.2", only: :test},
       {:styler, "~> 1.10", only: :dev, runtime: false},
       {:hammer, "~> 7.0"},
-      {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false}
+      {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false},
+      {:inet_cidr, "~> 1.0"}
     ]
   end
 

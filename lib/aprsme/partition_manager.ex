@@ -202,7 +202,7 @@ defmodule Aprsme.PartitionManager do
     quoted_name = quote_identifier(name)
     lock_key = :erlang.phash2("drop:#{name}")
 
-    _ =
+    retry_with_backoff(fn ->
       Repo.transaction(fn ->
         _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
         %{rows: [[partition_count]]} = Repo.query!("SELECT COUNT(*) FROM #{quoted_name}")
@@ -220,9 +220,45 @@ defmodule Aprsme.PartitionManager do
 
         _ = Repo.query!("DROP TABLE IF EXISTS #{quoted_name}")
       end)
+    end)
 
     Logger.debug("Dropped partition #{name}")
     name
+  end
+
+  @max_retries 3
+  @retry_base_ms 100
+
+  defp retry_with_backoff(fun, attempt \\ 1) do
+    fun.()
+  rescue
+    e in Postgrex.Error ->
+      if e.postgres.code == :deadlock_detected and attempt < @max_retries do
+        backoff = round(@retry_base_ms * :math.pow(2, attempt - 1))
+
+        Logger.warning(
+          "Deadlock detected in drop_partition, retrying in #{backoff}ms (attempt #{attempt}/#{@max_retries})"
+        )
+
+        Process.sleep(backoff)
+        retry_with_backoff(fun, attempt + 1)
+      else
+        reraise e, __STACKTRACE__
+      end
+
+    e in DBConnection.ConnectionError ->
+      if attempt < @max_retries do
+        backoff = round(@retry_base_ms * :math.pow(2, attempt - 1))
+
+        Logger.warning(
+          "Connection error in drop_partition, retrying in #{backoff}ms (attempt #{attempt}/#{@max_retries})"
+        )
+
+        Process.sleep(backoff)
+        retry_with_backoff(fun, attempt + 1)
+      else
+        reraise e, __STACKTRACE__
+      end
   end
 
   # Validates that partition name matches expected format: packets_YYYYMMDD
