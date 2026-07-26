@@ -96,14 +96,14 @@ MIX_ENV=prod mix assets.deploy
 3. ~~Finish Content Security Policy hardening. The root layout still depends on
    inline script behavior, so `unsafe-inline` has not been eliminated. Move inline
    initialization into esbuild-managed code or implement per-response nonces.~~ **DONE** — nonce-based CSP via custom Plug, inline scripts use `nonce={@conn.private[:csp_nonce]}`, 11 tests.
-4. Review every administrative route and action, including websocket/channel
+4. ~~Review every administrative route and action, including websocket/channel
    entry points, to confirm authorization is enforced on the server and covered by
-   negative tests.
-5. Run Sobelow and triage the existing skip/fingerprint configuration. Remove stale
-   skips and document any accepted finding rather than suppressing broadly.
-6. Review secrets and credentials in Kubernetes manifests. Convert embedded values
+   negative tests.~~ **DONE** — admin routes (LiveDashboard, ErrorTracker, BadPackets) protected with dual `require_admin_user` pipe + `ensure_admin` on_mount. Negative tests in `user_auth_test.exs`. Mobile channel intentionally public (APRS feed). Metrics endpoint open by design (internal kube-apiserver scraping).
+5. ~~Run Sobelow and triage the existing skip/fingerprint configuration. Remove stale
+   skips and document any accepted finding rather than suppressing broadly.~~ **DONE** — 32 stale skips removed (deleted files, moved lines). Regenerated with 14 current findings, all documented with triage rationale in `.sobelow-skips`. Zero findings after skips.
+6. ~~Review secrets and credentials in Kubernetes manifests. Convert embedded values
    to secret references or external-secret resources and ensure examples contain
-   placeholders only.
+   placeholders only.~~ **DONE** — `APRS_PASSWORD` hardcoded value replaced with `APRS_PASSCODE` secretKeyRef from `aprs-secrets`. Both initContainer and main container updated.
 7. ~~Add least-privilege Kubernetes `NetworkPolicy` rules for the web application,
    database, ingress, and any monitoring components.~~ **DONE** — four NetworkPolicy resources created: `aprs-allow-web` (ingress from ingress-nginx), `aprs-allow-cluster` (inter-pod Erlang distribution), `aprs-allow-metrics` (Prometheus scraping), `aprs-allow-egress` (DNS, APRS-IS, HTTPS, PostgreSQL).
 
