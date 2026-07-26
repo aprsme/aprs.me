@@ -1,11 +1,30 @@
 defmodule Aprsme.Callsign do
   @moduledoc """
-  Validation and normalization for APRS source identifiers.
+  Validation and normalization for APRS transport-safe identifiers.
 
-  RF callsigns follow AX.25's shorter shape, while APRS-IS also carries
-  application and gateway identifiers. Validation therefore enforces a
-  conservative transport-safe character set and length without rejecting
-  established APRS-IS identifiers.
+  ## Terminology
+
+  This module validates **transport-safe APRS identifiers**, not strict amateur
+  radio AX.25 callsigns. The distinction is intentional:
+
+  - **AX.25 callsigns** are short (3-6 chars), format-restricted (e.g. `K5ABC`),
+    and used on the RF side by amateur radio operators. The `User` schema uses
+    this stricter format for registered user callsigns.
+
+  - **Transport-safe identifiers** accept a broader character set
+    (`[A-Z0-9]+` segments separated by hyphens, up to 20 bytes). This includes
+    tactical callsigns, object names, gateway identifiers, and other
+    APRS-IS originated labels that appear in the `sender`/`destination` fields
+    of packets on the APRS internet stream.
+
+  This module purposefully does **not** enforce AX.25 format constraints —
+  tightening it would reject valid APRS-IS traffic. Future changes to
+  validation rules should remain additive (rejecting more at the edges) rather
+  than narrowing the accepted format.
+
+  See also: `AprsmeWeb.Live.Shared.ParamUtils.valid_callsign?/1` for
+  user-facing search validation, and `AprsmeWeb.Api.V1.CallsignController`
+  for API endpoint validation.
   """
 
   @safe_identifier_regex ~r/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/
