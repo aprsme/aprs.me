@@ -108,21 +108,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       callsign = display_name(packet)
       label = map_label(packet)
 
-      # For historical (non-most-recent) packets, use a simple red dot HTML
-      # instead of the full APRS symbol — matches what the JS createMarkerIcon
-      # would generate anyway, saving the client from icon re-creation
-      symbol_html =
-        if is_most_recent do
-          AprsmeWeb.AprsSymbol.render_marker_html(
-            symbol_table_id,
-            symbol_code,
-            label,
-            32
-          )
-        else
-          historical_dot_html(label)
-        end
-
       raw_comment = get_packet_field(packet, :comment, "")
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
 
@@ -134,7 +119,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
         "callsign_group" => callsign,
         "symbol_table_id" => symbol_table_id,
         "symbol_code" => symbol_code,
-        "symbol_html" => symbol_html,
         "comment" => clean_comment,
         "timestamp" => get_packet_timestamp_unix(packet),
         "historical" => !is_most_recent,
@@ -455,15 +439,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
         "live_#{packet_info.callsign}_#{System.unique_integer([:positive])}"
       end
 
-    # Generate symbol HTML using the server-side renderer
-    symbol_html =
-      AprsmeWeb.AprsSymbol.render_marker_html(
-        packet_info.symbol_table_id,
-        packet_info.symbol_code,
-        packet_info.callsign,
-        32
-      )
-
     path_value = get_packet_field(packet, :path, "")
 
     %{
@@ -482,8 +457,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       "symbol_code" => packet_info.symbol_code,
       "symbol_description" => "Symbol: #{packet_info.symbol_table_id}#{packet_info.symbol_code}",
       "timestamp" => packet_info.timestamp,
-      "popup" => popup,
-      "symbol_html" => symbol_html
+      "popup" => popup
     }
   end
 
@@ -684,12 +658,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       # Skip packets without coordinates
       false
     end
-  end
-
-  defp historical_dot_html(callsign) do
-    escaped = callsign |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-
-    "<div style=\"width: 8px; height: 8px; background-color: #FF6B6B; border: 2px solid #FFFFFF; border-radius: 50%; opacity: 0.8; box-shadow: 0 0 2px rgba(0,0,0,0.3);\" title=\"Historical position for #{escaped}\"></div>"
   end
 
   defp build_historical_packet_data(filtered_historical, has_weather) do

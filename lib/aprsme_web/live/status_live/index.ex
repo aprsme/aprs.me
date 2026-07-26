@@ -42,7 +42,7 @@ defmodule AprsmeWeb.StatusLive.Index do
     self_pid = self()
 
     _ =
-      Task.Supervisor.start_child(Aprsme.BroadcastTaskSupervisor, fn ->
+      Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
         try do
           status = get_aprs_status()
           send(self_pid, {:status_updated, status})

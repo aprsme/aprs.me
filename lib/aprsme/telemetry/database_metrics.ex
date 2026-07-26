@@ -6,88 +6,7 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
 
   def collect_db_pool_metrics do
     pool_size = Application.get_env(:aprsme, Aprsme.Repo)[:pool_size] || 10
-
-    case Process.whereis(Aprsme.Repo) do
-      nil -> report_pool_metrics_unavailable(pool_size)
-      repo_pid when is_pid(repo_pid) -> collect_from_repo(repo_pid, pool_size)
-    end
-  rescue
-    e ->
-      Logger.debug("Error collecting pool metrics: #{inspect(e)}")
-      report_pool_metrics_error()
-  end
-
-  defp collect_from_repo(repo_pid, pool_size) do
-    children = Supervisor.which_children(repo_pid)
-    pool_info = find_pool_child(children)
-    collect_from_pool(pool_info, pool_size)
-  end
-
-  defp find_pool_child(children) do
-    Enum.find(children, fn
-      {DBConnection.ConnectionPool, _, _, _} -> true
-      {DBConnection.Ownership, _, _, _} -> true
-      _ -> false
-    end)
-  end
-
-  defp collect_from_pool({_, pool_pid, _, _}, pool_size) when is_pid(pool_pid) do
-    # Try to get pool telemetry
-    case try_get_pool_telemetry(pool_size) do
-      {:ok, _metrics} -> report_pool_metrics_estimated(pool_size)
-      _ -> report_pool_metrics_idle(pool_size)
-    end
-  end
-
-  defp collect_from_pool(_, pool_size), do: report_pool_metrics_idle(pool_size)
-
-  defp try_get_pool_telemetry(pool_size) do
-    {:ok, %{pool_size: pool_size, idle_time: 0, queue_time: 0}}
-  catch
-    _, _ -> {:error, :not_available}
-  end
-
-  defp report_pool_metrics_unavailable(pool_size) do
-    emit_pool_metrics(%{
-      size: pool_size,
-      idle: 0,
-      busy: 0,
-      available: 0,
-      queue_length: 0,
-      total: 0
-    })
-  end
-
-  defp report_pool_metrics_idle(pool_size) do
-    emit_pool_metrics(%{
-      size: pool_size,
-      idle: pool_size,
-      busy: 0,
-      available: pool_size,
-      queue_length: 0,
-      total: pool_size
-    })
-  end
-
-  defp report_pool_metrics_estimated(pool_size) do
-    # Cannot reliably introspect DBConnection pool state, so report
-    # pool_size as total without guessing busy/idle breakdown.
-    report_pool_metrics_idle(pool_size)
-  end
-
-  defp report_pool_metrics_error do
-    emit_pool_metrics(%{
-      size: 0,
-      idle: 0,
-      busy: 0,
-      available: 0,
-      queue_length: 0,
-      total: 0
-    })
-  end
-
-  defp emit_pool_metrics(metrics) do
-    :telemetry.execute([:aprsme, :repo, :pool], metrics, %{})
+    :telemetry.execute([:aprsme, :repo, :pool], %{size: pool_size}, %{})
   end
 
   def collect_postgres_metrics do
@@ -152,8 +71,21 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
              n_tup_ins as inserts,
              n_tup_upd as updates,
              n_tup_del as deletes
-           FROM pg_stat_user_tables
-           WHERE relname = 'packets'
+           FROM (
+             SELECT
+               SUM(n_live_tup) AS n_live_tup,
+               SUM(n_dead_tup) AS n_dead_tup,
+               SUM(n_tup_ins) AS n_tup_ins,
+               SUM(n_tup_upd) AS n_tup_upd,
+               SUM(n_tup_del) AS n_tup_del
+             FROM pg_stat_user_tables
+             WHERE relid = 'packets'::regclass
+                OR relid IN (
+                  SELECT inhrelid
+                  FROM pg_inherits
+                  WHERE inhparent = 'packets'::regclass
+                )
+           ) packet_stats
          """) do
       {:ok, %{rows: [[live, dead, ins, upd, del]]}} ->
         emit_packets_table_telemetry(live, dead, ins, upd, del)

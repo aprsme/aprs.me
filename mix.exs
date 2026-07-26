@@ -106,6 +106,7 @@ defmodule Aprsme.MixProject do
       {:bandit, "~> 1.5"},
       {:req, "~> 0.5"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.0", only: :dev, runtime: false},
       {:lazy_html, ">= 0.1.0", only: :test},
       {:mix_test_watch, "~> 1.1", only: [:dev, :test]},
@@ -126,21 +127,19 @@ defmodule Aprsme.MixProject do
   defp aliases do
     [
       setup: ["deps.get", "ecto.setup"],
-      compile: ["compile"],
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "test.cover": ["cmd MIX_TEST_COVERAGE=1 mix test --cover"],
       "assets.deploy": [
         "tailwind default --minify",
-        "esbuild vendor",
         "esbuild vendor_css",
         "esbuild core_js",
         "esbuild map_js",
         "esbuild chart_js",
-        "esbuild date_adapter",
         "esbuild default --minify",
-        "phx.digest"
+        "phx.digest",
+        "phx.digest.clean --all"
       ]
     ]
   end

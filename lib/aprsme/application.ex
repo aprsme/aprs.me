@@ -24,6 +24,7 @@ defmodule Aprsme.Application do
       Aprsme.Repo,
       # Start the PubSub system
       pubsub_config(),
+      Aprsme.DeploymentNotifier,
       # Start Redis-based rate limiter and caches (only if Redis is available)
       # Start circuit breaker
       Aprsme.CircuitBreaker,
@@ -35,17 +36,10 @@ defmodule Aprsme.Application do
       Aprsme.BroadcastTaskSupervisor,
       # Start spatial PubSub for viewport-based filtering
       Aprsme.SpatialPubSub,
-      # Start global streaming packets PubSub
-      Aprsme.StreamingPacketsPubSub,
       # Manage daily partitions for the packets table
       Aprsme.PartitionManager,
       # Start the Endpoint (http/https)
       AprsmeWeb.Endpoint,
-      # Start a worker by calling: Aprsme.Worker.start_link(arg)
-      # {Aprsme.Worker, arg}
-      {Registry, keys: :duplicate, name: Registry.PubSub, partitions: System.schedulers_online()},
-      # Start ReplayRegistry for unique replay sessions per user
-      {Registry, keys: :unique, name: Aprsme.ReplayRegistry, partitions: System.schedulers_online()},
       # Start cleanup scheduler for periodic packet cleanup
       Aprsme.CleanupScheduler,
       Aprsme.PostgresNotifier,
@@ -63,7 +57,7 @@ defmodule Aprsme.Application do
         children
       end
 
-    children = children ++ redis_children()
+    children = children ++ ets_children()
 
     # Add shutdown handlers at the end, after everything else is started
     children =
@@ -124,11 +118,6 @@ defmodule Aprsme.Application do
     end
 
     # Gettext translations are automatically compiled during Mix compilation
-  rescue
-    error ->
-      Logger.error("Failed to run migrations: #{inspect(error)}. Application may be in an inconsistent state.")
-      # Don't crash the application, just log the error
-      :ok
   end
 
   defp maybe_add_cluster_components(children) do
@@ -145,7 +134,6 @@ defmodule Aprsme.Application do
             Aprsme.DynamicSupervisor,
             Aprsme.Cluster.LeaderElection,
             Aprsme.Cluster.ConnectionManager,
-            Aprsme.Cluster.PacketReceiver,
             Aprsme.Cluster.PacketDistributor,
             Aprsme.ConnectionMonitor
           ]
@@ -179,7 +167,7 @@ defmodule Aprsme.Application do
     {Phoenix.PubSub, name: Aprsme.PubSub}
   end
 
-  defp redis_children do
+  defp ets_children do
     Logger.info("Starting ETS-based caching and rate limiting")
 
     # Create public ETS tables so callers can use concurrent reads and writes directly.

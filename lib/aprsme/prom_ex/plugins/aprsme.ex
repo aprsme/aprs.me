@@ -10,7 +10,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
     * Spatial PubSub (`[:aprsme, :spatial_pubsub, ...]`)
     * Database connection pool (`[:aprsme, :repo, :pool]`)
     * Postgres database stats (`[:aprsme, :postgres, ...]`)
-    * Insert optimizer (`[:aprsme, :insert_optimizer, ...]`)
   """
 
   use PromEx.Plugin
@@ -25,7 +24,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
       spatial_pubsub_metrics(),
       repo_pool_metrics(),
       postgres_metrics(),
-      insert_optimizer_metrics(),
       api_metrics()
     ]
   end
@@ -100,19 +98,19 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :avg_clients_per_cell,
           description: "Average clients per grid cell"
         ),
-        counter(
+        last_value(
           [:aprsme, :spatial_pubsub, :broadcasts, :total],
           event_name: [:aprsme, :spatial_pubsub, :broadcasts],
           measurement: :total,
           description: "Total spatial broadcasts sent"
         ),
-        counter(
+        last_value(
           [:aprsme, :spatial_pubsub, :broadcasts, :filtered],
           event_name: [:aprsme, :spatial_pubsub, :broadcasts],
           measurement: :filtered,
           description: "Broadcasts filtered out by viewport"
         ),
-        counter(
+        last_value(
           [:aprsme, :spatial_pubsub, :broadcasts, :packets],
           event_name: [:aprsme, :spatial_pubsub, :broadcasts],
           measurement: :packets,
@@ -124,7 +122,7 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :ratio,
           description: "Broadcast efficiency ratio (0-1)"
         ),
-        counter(
+        last_value(
           [:aprsme, :spatial_pubsub, :efficiency, :saved_broadcasts],
           event_name: [:aprsme, :spatial_pubsub, :efficiency],
           measurement: :saved_broadcasts,
@@ -143,36 +141,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           event_name: [:aprsme, :repo, :pool],
           measurement: :size,
           description: "Configured DB connection pool size"
-        ),
-        last_value(
-          [:aprsme, :repo, :pool, :idle],
-          event_name: [:aprsme, :repo, :pool],
-          measurement: :idle,
-          description: "Idle DB connections"
-        ),
-        last_value(
-          [:aprsme, :repo, :pool, :busy],
-          event_name: [:aprsme, :repo, :pool],
-          measurement: :busy,
-          description: "Busy DB connections"
-        ),
-        last_value(
-          [:aprsme, :repo, :pool, :available],
-          event_name: [:aprsme, :repo, :pool],
-          measurement: :available,
-          description: "Available DB connections"
-        ),
-        last_value(
-          [:aprsme, :repo, :pool, :queue_length],
-          event_name: [:aprsme, :repo, :pool],
-          measurement: :queue_length,
-          description: "Processes waiting on a DB connection"
-        ),
-        last_value(
-          [:aprsme, :repo, :pool, :total],
-          event_name: [:aprsme, :repo, :pool],
-          measurement: :total,
-          description: "Total connections in the DB pool"
         )
       ]
     )
@@ -231,19 +199,19 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :dead_tuples,
           description: "Dead rows in the packets table"
         ),
-        counter(
+        last_value(
           [:aprsme, :postgres, :packets_table, :total_inserts],
           event_name: [:aprsme, :postgres, :packets_table],
           measurement: :total_inserts,
           description: "Total inserts into the packets table"
         ),
-        counter(
+        last_value(
           [:aprsme, :postgres, :packets_table, :total_updates],
           event_name: [:aprsme, :postgres, :packets_table],
           measurement: :total_updates,
           description: "Total updates on the packets table"
         ),
-        counter(
+        last_value(
           [:aprsme, :postgres, :packets_table, :total_deletes],
           event_name: [:aprsme, :postgres, :packets_table],
           measurement: :total_deletes,
@@ -296,38 +264,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :lag_seconds,
           description: "Postgres replication lag in seconds",
           unit: :second
-        )
-      ]
-    )
-  end
-
-  defp insert_optimizer_metrics do
-    Event.build(
-      :aprsme_insert_optimizer_event_metrics,
-      [
-        last_value(
-          [:aprsme, :insert_optimizer, :batch_size],
-          event_name: [:aprsme, :insert_optimizer, :batch_size],
-          measurement: :value,
-          description: "Current batch size chosen by the insert optimizer"
-        ),
-        last_value(
-          [:aprsme, :insert_optimizer, :throughput],
-          event_name: [:aprsme, :insert_optimizer, :throughput],
-          measurement: :value,
-          description: "Average insert throughput observed by the optimizer"
-        ),
-        last_value(
-          [:aprsme, :insert_optimizer, :duration],
-          event_name: [:aprsme, :insert_optimizer, :duration],
-          measurement: :value,
-          description: "Average insert duration observed by the optimizer"
-        ),
-        counter(
-          [:aprsme, :insert_optimizer, :optimizations],
-          event_name: [:aprsme, :insert_optimizer, :optimizations],
-          measurement: :count,
-          description: "Number of times the optimizer adjusted batch parameters"
         )
       ]
     )

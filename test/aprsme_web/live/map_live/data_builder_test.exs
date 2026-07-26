@@ -133,10 +133,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
       # result is not nil - verified by subsequent key access["callsign"] == "P-K5SGD"
       # Grouping also uses object name
       # result is not nil - verified by subsequent key access["callsign_group"] == "P-K5SGD"
-      # Symbol HTML should show object name
-      # result is not nil - verified by subsequent key access["symbol_html"] =~ "P-K5SGD"
-      refute result["symbol_html"] =~ "DB0SDA"
-      # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
+      assert result["callsign"] == "P-K5SGD"
+      refute Map.has_key?(result, "symbol_html")
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -177,9 +175,9 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
 
       # result is not nil - verified by subsequent key access
       # result is not nil - verified by subsequent key access["is_most_recent_for_callsign"] == true
-      # Most recent should NOT use the red dot
-      # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
-      refute result["symbol_html"] =~ "#FF6B6B"
+      assert result["symbol_table_id"] == "/"
+      assert result["symbol_code"] == "-"
+      refute Map.has_key?(result, "symbol_html")
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions

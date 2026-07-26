@@ -12,8 +12,15 @@ defmodule Aprsme.Accounts.User do
     field(:password, :string, virtual: true, redact: true)
     field(:hashed_password, :string, redact: true)
     field(:confirmed_at, :naive_datetime)
+    field(:role, Ecto.Enum, values: [:user, :admin], default: :user)
 
     timestamps()
+  end
+
+  def role_changeset(user, attrs) do
+    user
+    |> cast(attrs, [:role])
+    |> validate_required([:role])
   end
 
   @doc """

@@ -86,14 +86,18 @@ defmodule Aprsme.PartitionManager do
   """
   @spec drop_old_partitions(pos_integer()) :: {:ok, [String.t()]}
   def drop_old_partitions(retention_days \\ 7) do
-    cutoff_date = Date.add(Date.utc_today(), -retention_days)
+    cutoff = DateTime.add(DateTime.utc_now(), -retention_days, :day)
 
     dropped =
       list_partitions()
       |> Enum.filter(fn name ->
         case partition_date(name) do
-          {:ok, date} -> Date.compare(date, cutoff_date) != :gt
-          _ -> false
+          {:ok, date} ->
+            {_partition_start, partition_end} = partition_range(date)
+            DateTime.compare(partition_end, cutoff) != :gt
+
+          _ ->
+            false
         end
       end)
       |> Enum.map(fn name ->
@@ -195,7 +199,28 @@ defmodule Aprsme.PartitionManager do
     # Validate partition name to prevent SQL injection
     validate_partition_name!(name)
 
-    _ = Repo.query!("DROP TABLE IF EXISTS #{quote_identifier(name)}")
+    quoted_name = quote_identifier(name)
+    lock_key = :erlang.phash2("drop:#{name}")
+
+    _ =
+      Repo.transaction(fn ->
+        _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
+        %{rows: [[partition_count]]} = Repo.query!("SELECT COUNT(*) FROM #{quoted_name}")
+
+        _ =
+          Repo.query!(
+            """
+            UPDATE packet_counters
+            SET count = GREATEST(0, count - $1),
+                updated_at = NOW()
+            WHERE counter_type = 'total_packets'
+            """,
+            [partition_count]
+          )
+
+        _ = Repo.query!("DROP TABLE IF EXISTS #{quoted_name}")
+      end)
+
     Logger.debug("Dropped partition #{name}")
     name
   end

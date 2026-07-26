@@ -44,6 +44,8 @@ defmodule AprsmeWeb.UserAuthTest do
       assert %{value: signed_token, max_age: max_age} = conn.resp_cookies[@remember_me_cookie]
       assert signed_token != get_session(conn, :user_token)
       assert max_age == 60 * 60 * 24 * 60
+      assert conn.resp_cookies[@remember_me_cookie].secure
+      assert conn.resp_cookies[@remember_me_cookie].http_only
     end
   end
 
@@ -240,6 +242,20 @@ defmodule AprsmeWeb.UserAuthTest do
       conn = conn |> assign(:current_user, user) |> UserAuth.require_authenticated_user([])
       refute conn.halted
       refute conn.status
+    end
+  end
+
+  describe "require_admin_user/2" do
+    test "allows administrators", %{conn: conn, user: user} do
+      admin = %{user | role: :admin}
+      conn = conn |> assign(:current_user, admin) |> UserAuth.require_admin_user([])
+      refute conn.halted
+    end
+
+    test "forbids regular users", %{conn: conn, user: user} do
+      conn = conn |> assign(:current_user, user) |> UserAuth.require_admin_user([])
+      assert conn.halted
+      assert conn.status == 403
     end
   end
 end

@@ -377,7 +377,6 @@ defmodule Aprsme.PacketConsumer do
     if cluster_enabled do
       PacketDistributor.distribute_packet(packet)
     else
-      Aprsme.StreamingPacketsPubSub.broadcast_packet(packet)
       Aprsme.SpatialPubSub.broadcast_packet(packet)
     end
 
@@ -513,7 +512,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp valid_packet?(nil), do: false
-  defp valid_packet?(%{sender: sender}) when is_binary(sender) and byte_size(sender) > 0, do: true
+  defp valid_packet?(%{sender: sender}), do: Aprsme.Callsign.valid?(sender)
   defp valid_packet?(_), do: false
 
   # Detect if packet is an item or object and set appropriate fields

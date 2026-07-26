@@ -10,10 +10,6 @@ defmodule Aprsme.Release do
   @app :aprsme
 
   def migrate do
-    # Initialize deployment timestamp first
-    deployed_at = init()
-    Logger.info("Deployment timestamp: #{deployed_at}")
-
     # Gettext translations are automatically compiled during Mix compilation
 
     # Skip database creation when using PgBouncer
@@ -98,24 +94,6 @@ defmodule Aprsme.Release do
 
     # Store in application config
     Application.put_env(:aprsme, :deployed_at, deployed_at)
-
-    # Notify about deployment after a short delay to ensure PubSub is started
-    # In k8s, this will notify all connected clients about the new deployment
-    _ =
-      if System.get_env("DEPLOYED_AT") do
-        Task.start(fn ->
-          # Wait for application to start
-          Process.sleep(10_000)
-
-          try do
-            _ = Aprsme.DeploymentNotifier.notify_deployment(deployed_at)
-            Logger.info("Deployment notification sent for timestamp: #{deployed_at}")
-          rescue
-            error ->
-              Logger.warning("Failed to send deployment notification: #{inspect(error)}")
-          end
-        end)
-      end
 
     deployed_at
   end

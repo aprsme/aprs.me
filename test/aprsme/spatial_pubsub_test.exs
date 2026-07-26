@@ -4,6 +4,34 @@ defmodule Aprsme.SpatialPubSubTest do
   alias Aprsme.SpatialPubSub
 
   describe "viewport registration" do
+    test "unbounded clients receive positioned packets" do
+      client_id = "test_unbounded_#{:rand.uniform(100_000)}"
+      assert {:ok, topic} = SpatialPubSub.register_unbounded(client_id)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5, sender: "ANYWHERE"})
+      assert_receive {:spatial_packet, %{sender: "ANYWHERE"}}, 1_000
+
+      SpatialPubSub.unregister_client(client_id)
+    end
+
+    test "a process with bounded and unbounded registrations receives a packet once" do
+      bounded_id = "test_bounded_#{:rand.uniform(100_000)}"
+      unbounded_id = "test_unbounded_#{:rand.uniform(100_000)}"
+      bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+
+      assert {:ok, topic} = SpatialPubSub.register_viewport(bounded_id, bounds)
+      assert {:ok, ^topic} = SpatialPubSub.register_unbounded(unbounded_id)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5, sender: "ONCE"})
+      assert_receive {:spatial_packet, %{sender: "ONCE"}}, 1_000
+      refute_receive {:spatial_packet, %{sender: "ONCE"}}, 100
+
+      SpatialPubSub.unregister_client(bounded_id)
+      SpatialPubSub.unregister_client(unbounded_id)
+    end
+
     test "date-line-crossing viewport registers without timeout" do
       bounds = %{north: 10.0, south: -10.0, east: -170.0, west: 170.0}
       client_id = "test_dateline_#{:rand.uniform(100_000)}"

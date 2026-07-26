@@ -6,6 +6,8 @@ defmodule AprsmeWeb.MapLive.IndexTest do
   import Phoenix.LiveViewTest
 
   setup do
+    Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
+
     # Reset the shared Hammer ETS so per-IP request counts don't bleed
     # between test cases and trigger 429s in the middle of a run.
     case :ets.info(Aprsme.RateLimiter) do
@@ -78,9 +80,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     end
 
     test "loads historical packets when map is ready", %{conn: conn} do
-      # Mock the Packets.get_packets_for_replay function to return empty list
-      # since we now load all historical packets at once instead of replaying
-      Mox.stub(Aprsme.PacketsMock, :get_packets_for_replay, fn _opts -> [] end)
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
 
       {:ok, view, _html} = live(conn, "/")
 
@@ -133,8 +133,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         }
       ]
 
-      # Mock the Packets.get_packets_for_replay function to return our test packets
-      Mox.stub(Aprsme.PacketsMock, :get_packets_for_replay, fn opts ->
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn opts ->
         # Verify that the time range is being passed correctly (not overridden to 1 hour)
         assert Map.has_key?(opts, :start_time)
         assert Map.has_key?(opts, :end_time)
@@ -367,27 +366,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         end
 
       send(view.pid, {:packet_batch, packets})
-      assert render(view) =~ "aprs-map"
-    end
-
-    test "responds to a streaming_packet message", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-
-      packet = %{
-        id: "stream-1",
-        sender: "STREAM",
-        base_callsign: "STREAM",
-        ssid: "0",
-        lat: 39.0,
-        lon: -98.0,
-        symbol_table_id: "/",
-        symbol_code: ">",
-        comment: nil,
-        received_at: DateTime.utc_now(),
-        path: ""
-      }
-
-      send(view.pid, {:streaming_packet, packet})
       assert render(view) =~ "aprs-map"
     end
 

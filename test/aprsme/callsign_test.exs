@@ -18,22 +18,21 @@ defmodule Aprsme.CallsignTest do
       assert Callsign.valid?("N0CALL-9")
     end
 
-    test "validates callsigns with hyphens in base callsign like VE-KTKI" do
+    test "accepts transport-safe APRS-IS identifiers" do
       assert Callsign.valid?("VE-KTKI")
       assert Callsign.valid?("VE-KTKI-1")
       assert Callsign.valid?("VE-TEST")
     end
 
-    test "rejects only empty callsigns" do
+    test "rejects malformed callsigns" do
       refute Callsign.valid?("")
       refute Callsign.valid?(" ")
 
-      # Now accepts any non-empty string
       assert Callsign.valid?("123")
-      assert Callsign.valid?("-ABC")
-      assert Callsign.valid?("ABC-")
+      refute Callsign.valid?("-ABC")
+      refute Callsign.valid?("ABC-")
       assert Callsign.valid?("ABC-123")
-      assert Callsign.valid?("ABC--1")
+      refute Callsign.valid?("ABC--1")
     end
 
     test "handles nil input" do

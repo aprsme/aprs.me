@@ -35,17 +35,8 @@ defmodule Aprsme.CleanupScheduler do
 
   @impl true
   def handle_info(:schedule_cleanup, %{interval: interval} = state) when is_integer(interval) do
-    Logger.info("Running packet cleanup task")
-
-    _ =
-      Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
-        try do
-          PacketCleanupWorker.perform(%{})
-        rescue
-          error ->
-            Logger.error("Packet cleanup task failed: #{inspect(error)}")
-        end
-      end)
+    Logger.info("Running bad-packet cleanup task")
+    _ = PacketCleanupWorker.perform(%{})
 
     schedule_next_cleanup(interval)
     {:noreply, state}

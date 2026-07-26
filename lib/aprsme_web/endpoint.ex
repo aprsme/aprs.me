@@ -11,6 +11,7 @@ defmodule AprsmeWeb.Endpoint do
     signing_salt: "0toQ/Ejk",
     encryption_salt: "local-dev-only-encryption-salt",
     secure: false,
+    http_only: true,
     same_site: "Lax"
   ]
 

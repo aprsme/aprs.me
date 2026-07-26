@@ -114,10 +114,24 @@ defmodule Aprsme.PartitionManagerTest do
                )
     end
 
-    test "drops the partition at the retention cutoff boundary" do
+    test "keeps a cutoff-day partition while it still contains retained packets" do
       cutoff_date = Date.add(Date.utc_today(), -7)
       name = PartitionManager.partition_name(cutoff_date)
       {from_dt, to_dt} = PartitionManager.partition_range(cutoff_date)
+
+      Repo.query!(
+        "CREATE TABLE IF NOT EXISTS #{name} PARTITION OF packets FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')"
+      )
+
+      {:ok, dropped} = PartitionManager.drop_old_partitions(7)
+
+      refute name in dropped
+    end
+
+    test "drops a partition only after its upper bound passes the rolling cutoff" do
+      expired_date = Date.add(Date.utc_today(), -8)
+      name = PartitionManager.partition_name(expired_date)
+      {from_dt, to_dt} = PartitionManager.partition_range(expired_date)
 
       Repo.query!(
         "CREATE TABLE IF NOT EXISTS #{name} PARTITION OF packets FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')"

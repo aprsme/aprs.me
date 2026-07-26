@@ -397,7 +397,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         received_at: DateTime.truncate(DateTime.utc_now(), :second)
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       # Should receive the packet
       assert_push "packet", pushed_packet
@@ -430,7 +430,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         received_at: DateTime.truncate(DateTime.utc_now(), :second)
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet1})
+      send(socket.channel_pid, {:spatial_packet, packet1})
 
       # Should receive the packet
       assert_push "packet", pushed_packet
@@ -444,7 +444,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         received_at: DateTime.truncate(DateTime.utc_now(), :second)
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet2})
+      send(socket.channel_pid, {:spatial_packet, packet2})
 
       # Should NOT receive the packet
       refute_push "packet", _
@@ -461,7 +461,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         "received_at" => DateTime.truncate(DateTime.utc_now(), :second)
       }
 
-      send(socket.channel_pid, {:postgres_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       assert_push "packet", pushed_packet
       assert pushed_packet.callsign == "W5ISP-9"
@@ -481,7 +481,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           received_at: DateTime.truncate(DateTime.utc_now(), :second)
         }
 
-        send(socket.channel_pid, {:streaming_packet, packet})
+        send(socket.channel_pid, {:spatial_packet, packet})
 
         # Should receive all W5ISP-* packets
         assert_push "packet", pushed_packet
@@ -517,7 +517,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         path: "WIDE1-1,WIDE2-1"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       assert_push "packet", pushed_packet
       assert pushed_packet.id == "test-id"
@@ -560,7 +560,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         path: nil
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       assert_push "packet", pushed_packet
       refute Map.has_key?(pushed_packet, :comment)
@@ -616,7 +616,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       assert_push "packet", pushed
       assert pushed.lat == 33.0
@@ -637,7 +637,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
 
       # Packet still pushes but lat/lng are missing (nil fields get stripped).
       assert_push "packet", pushed
@@ -646,7 +646,7 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
-  describe "handle_info catch-all and postgres_packet path" do
+  describe "handle_info catch-all and spatial_packet path" do
     test "ignores unknown messages without changing socket state", %{socket: socket} do
       # Hits the `def handle_info(_message, socket)` catch-all clause.
       send(socket.channel_pid, :totally_unrelated_message)
@@ -659,7 +659,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert AprsmeWeb.MobileChannel.__info__(:functions) != []
     end
 
-    test "postgres_packet without tracked callsign pushes packet to client", %{socket: socket} do
+    test "spatial_packet without tracked callsign pushes packet to client", %{socket: socket} do
       packet = %{
         id: "pg-1",
         sender: "PGTEST-1",
@@ -670,7 +670,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:postgres_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
       assert_push "packet", pushed
       assert pushed.lat == 33.0
     end
@@ -701,7 +701,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
       assert_push "packet", pushed
       assert pushed.lat == 33.0
       assert pushed.lng == -96.5
@@ -718,7 +718,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
       assert_push "packet", pushed
       refute Map.has_key?(pushed, :lat)
       refute Map.has_key?(pushed, :lng)
@@ -736,7 +736,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         symbol_code: ">"
       }
 
-      send(socket.channel_pid, {:streaming_packet, packet})
+      send(socket.channel_pid, {:spatial_packet, packet})
       assert_push "packet", pushed
       refute Map.has_key?(pushed, :timestamp)
     end

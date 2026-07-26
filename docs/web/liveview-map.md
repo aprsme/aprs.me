@@ -29,8 +29,7 @@ MapLive.Index
 ## Real-Time Updates
 
 MapLive subscribes to:
-- `StreamingPacketsPubSub` — viewport-filtered new packets
-- `SpatialPubSub` — grid-indexed spatial delivery
+- `SpatialPubSub` — grid-indexed viewport delivery
 - Phoenix PubSub topics for callsign-specific updates
 
 Updates are batched via `PacketBatcher` to reduce DOM operations, then pushed to the Leaflet client via `push_event` (e.g., `"update_markers"`, `"update_clusters"`).

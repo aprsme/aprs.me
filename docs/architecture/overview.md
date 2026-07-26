@@ -34,9 +34,8 @@ PacketConsumer pool (GenStage consumers)
     │  broadcast to PubSub
     ├──► Postgres packets table (daily-partitioned)
     └──► Broadcasting
-         ├── SpatialPubSub (viewport-filtered, grid-indexed)
-         ├── StreamingPacketsPubSub (ETS-based, bounds-filtered)
-         └── Phoenix.PubSub (per-callsign topics)
+         ├── SpatialPubSub (bounded and unbounded spatial streams)
+         └── Phoenix.PubSub (targeted callsign/weather topics)
               │
               ▼
          LiveView clients (MapLive, PacketsLive, InfoLive)
@@ -59,7 +58,6 @@ Aprsme.Application
 ├── Aprsme.Is.IsSupervisor
 │   └── Aprsme.Is
 ├── Aprsme.SpatialPubSub
-├── Aprsme.StreamingPacketsPubSub
 ├── Aprsme.CleanupScheduler
 ├── Aprsme.PartitionManager
 ├── Aprsme.PostgresNotifier

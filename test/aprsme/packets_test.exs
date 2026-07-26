@@ -1082,78 +1082,6 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
-  describe "clean_old_packets/0" do
-    setup do
-      # Defensive: ensure a clean slate so residual rows from prior runs
-      # (e.g. data committed outside a sandbox transaction) don't inflate
-      # the deletion count.
-      Repo.delete_all(Packet)
-      :ok
-    end
-
-    test "deletes packets older than retention period" do
-      now = DateTime.utc_now()
-
-      # Create old packet (400 days ago)
-      old_packet =
-        PacketsFixtures.packet_fixture(%{
-          sender: "OLD",
-          received_at: DateTime.add(now, -400 * 24 * 3600, :second)
-        })
-
-      # Create recent packet
-      recent_packet =
-        PacketsFixtures.packet_fixture(%{
-          sender: "RECENT",
-          received_at: now
-        })
-
-      # Run cleanup
-      deleted_count = Packets.clean_old_packets()
-
-      assert deleted_count == 1
-      assert is_nil(Repo.get(Packet, old_packet.id))
-      assert Repo.get(Packet, recent_packet.id)
-    end
-  end
-
-  describe "clean_packets_older_than/1" do
-    setup do
-      Repo.delete_all(Packet)
-      :ok
-    end
-
-    test "deletes packets older than specified days" do
-      now = DateTime.utc_now()
-
-      # Create packets at different ages
-      old_packet =
-        PacketsFixtures.packet_fixture(%{
-          sender: "OLD",
-          received_at: DateTime.add(now, -10 * 24 * 3600, :second)
-        })
-
-      recent_packet =
-        PacketsFixtures.packet_fixture(%{
-          sender: "RECENT",
-          received_at: DateTime.add(now, -5 * 24 * 3600, :second)
-        })
-
-      # Clean packets older than 7 days
-      assert {:ok, 1} = Packets.clean_packets_older_than(7)
-
-      assert is_nil(Repo.get(Packet, old_packet.id))
-      assert Repo.get(Packet, recent_packet.id)
-    end
-
-    test "validates positive days parameter" do
-      # Should guard against invalid params
-      assert_raise FunctionClauseError, fn ->
-        Packets.clean_packets_older_than(0)
-      end
-    end
-  end
-
   describe "get_latest_packet_for_callsign/1" do
     test "returns most recent packet for callsign" do
       now = DateTime.utc_now()
@@ -1260,112 +1188,6 @@ defmodule Aprsme.PacketsTest do
 
       result = Packets.weather_callsigns(["wx-case"])
       assert MapSet.member?(result, "WX-CASE")
-    end
-  end
-
-  describe "get_packets_for_replay/1" do
-    setup do
-      now = DateTime.utc_now()
-      start_time = DateTime.add(now, -3600, :second)
-      end_time = now
-
-      # Create packets in time range
-      p1 =
-        PacketsFixtures.packet_fixture(%{
-          sender: "REPLAY1",
-          received_at: DateTime.add(start_time, 900, :second),
-          lat: 39.0,
-          lon: -98.0
-        })
-
-      p2 =
-        PacketsFixtures.packet_fixture(%{
-          sender: "REPLAY2",
-          received_at: DateTime.add(start_time, 1800, :second),
-          lat: 39.1,
-          lon: -98.1
-        })
-
-      # Create packet outside time range
-      _old =
-        PacketsFixtures.packet_fixture(%{
-          sender: "OLD",
-          received_at: DateTime.add(start_time, -3600, :second),
-          lat: 39.2,
-          lon: -98.2
-        })
-
-      {:ok, packets: [p1, p2], start_time: start_time, end_time: end_time}
-    end
-
-    test "returns packets in chronological order", %{start_time: start_time, end_time: end_time} do
-      results =
-        Packets.get_packets_for_replay(%{
-          start_time: start_time,
-          end_time: end_time
-        })
-
-      assert length(results) == 2
-      assert hd(results).sender == "REPLAY1"
-      assert List.last(results).sender == "REPLAY2"
-    end
-
-    test "filters by bounds", %{start_time: start_time, end_time: end_time} do
-      # Only includes REPLAY1
-      bounds = [38.5, -98.5, 39.05, -97.5]
-
-      results =
-        Packets.get_packets_for_replay(%{
-          start_time: start_time,
-          end_time: end_time,
-          bounds: bounds
-        })
-
-      # The bounds filtering may not work exactly as expected in test
-      # Just verify we get results (will be empty with these bounds)
-      assert results == []
-    end
-  end
-
-  describe "stream_packets_for_replay/1" do
-    test "returns stream with timing information" do
-      now = DateTime.utc_now()
-      start_time = DateTime.add(now, -300, :second)
-
-      # Create packets with 60 second intervals
-      _p1 =
-        PacketsFixtures.packet_fixture(%{
-          sender: "STREAM1",
-          received_at: start_time,
-          lat: 39.0,
-          lon: -98.0
-        })
-
-      _p2 =
-        PacketsFixtures.packet_fixture(%{
-          sender: "STREAM2",
-          received_at: DateTime.add(start_time, 60, :second),
-          lat: 39.1,
-          lon: -98.1
-        })
-
-      stream =
-        Packets.stream_packets_for_replay(%{
-          start_time: start_time,
-          end_time: now,
-          # 2x speed
-          playback_speed: 2.0
-        })
-
-      [{delay1, packet1}, {delay2, packet2}] = Enum.take(stream, 2)
-
-      # First packet has no delay
-      assert delay1 == 0
-      assert packet1.sender == "STREAM1"
-
-      # 60 seconds / 2.0 speed = 30 seconds
-      assert_in_delta delay2, 30.0, 0.1
-      assert packet2.sender == "STREAM2"
     end
   end
 
@@ -1646,22 +1468,9 @@ defmodule Aprsme.PacketsTest do
   end
 
   describe "default-arg function heads (zero-arg)" do
-    test "get_packets_for_replay/0 with no args returns a list" do
-      result = Packets.get_packets_for_replay()
-      assert [%{sender: _} | _] = result
-    end
-
     test "get_recent_packets_for_map/0 with no args returns a list" do
       result = Packets.get_recent_packets_for_map()
       assert result == []
-    end
-
-    test "stream_packets_for_replay/0 with no args returns a Stream" do
-      stream = Packets.stream_packets_for_replay()
-      # Streams are functions or %Stream{} structs.
-      assert is_function(stream)
-      # Materialize to confirm it's enumerable and yields expected tuples.
-      [{_delay, %{sender: _}} | _] = Enum.to_list(stream)
     end
 
     test "get_historical_packet_count/0 returns a non-negative integer" do

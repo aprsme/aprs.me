@@ -13,7 +13,15 @@ config :aprsme, AprsmeWeb.Endpoint,
   # Runtime production configuration, including reading
   cache_static_manifest: "priv/static/cache_manifest.json",
   adapter: Bandit.PhoenixAdapter,
-  http: [ip: {0, 0, 0, 0}, port: 4000]
+  http: [ip: {0, 0, 0, 0}, port: 4000],
+  session_options: [
+    signing_salt: "aprs-me-production-session-signing-v1",
+    encryption_salt: "aprs-me-production-session-encryption-v1",
+    secure: true,
+    http_only: true,
+    same_site: "Lax"
+  ],
+  force_ssl: [rewrite_on: [:x_forwarded_proto], hsts: true]
 
 # Do not print debug messages in production
 # of environment variables, is done on config/runtime.exs.

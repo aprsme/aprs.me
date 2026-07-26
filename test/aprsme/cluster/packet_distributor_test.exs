@@ -79,7 +79,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
   describe "handle_distributed_packet/1" do
     test "processes a distributed packet without crashing" do
-      # StreamingPacketsPubSub and PacketStore are already running in test
+      # SpatialPubSub is already running in test
       result = PacketDistributor.handle_distributed_packet({:distributed_packet, @test_packet})
 
       # Broadcasts to local clients and stores in PacketStore

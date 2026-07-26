@@ -14,10 +14,6 @@ declare global {
     mapBundleLoaded?: boolean;
     chartBundleLoaded?: boolean;
     Chart?: unknown;
-    VendorLoader?: {
-      mapBundleUrl: string;
-      loadCharts: () => void;
-    };
     liveSocket: any;
     Hooks: Record<string, any>;
   }
@@ -71,28 +67,52 @@ function loadMapBundle(callback: () => void) {
     return;
   }
 
-  if (window.VendorLoader) {
-    mapBundleLoading = true;
-    const script = document.createElement("script");
-    script.src = window.VendorLoader.mapBundleUrl;
-    script.onload = () => {
-      window.mapBundleLoaded = true;
-      mapBundleLoading = false;
-      const cbs = mapBundleCallbacks;
-      mapBundleCallbacks = [];
-      cbs.forEach((cb) => cb());
-    };
-    script.onerror = () => {
-      console.error("Failed to load map bundle");
-      mapBundleLoading = false;
-      const cbs = mapBundleCallbacks;
-      mapBundleCallbacks = [];
-      cbs.forEach((cb) => cb());
-    };
-    document.head.appendChild(script);
-  } else {
+  mapBundleLoading = true;
+  const script = document.createElement("script");
+  script.src = "/assets/vendor/js/map-bundle.js";
+  script.onload = () => {
+    window.mapBundleLoaded = true;
+    mapBundleLoading = false;
+    const cbs = mapBundleCallbacks;
+    mapBundleCallbacks = [];
+    cbs.forEach((cb) => cb());
+  };
+  script.onerror = () => {
+    console.error("Failed to load map bundle");
+    mapBundleLoading = false;
+    mapBundleCallbacks = [];
+  };
+  document.head.appendChild(script);
+}
+
+let chartBundleLoading = false;
+let chartBundleCallbacks: Array<() => void> = [];
+
+function loadChartBundle(callback: () => void) {
+  if (window.chartBundleLoaded || window.Chart) {
     callback();
+    return;
   }
+
+  chartBundleCallbacks.push(callback);
+  if (chartBundleLoading) return;
+
+  chartBundleLoading = true;
+  const script = document.createElement("script");
+  script.src = "/assets/vendor/js/chart-bundle.js";
+  script.onload = () => {
+    window.chartBundleLoaded = true;
+    chartBundleLoading = false;
+    const callbacks = chartBundleCallbacks;
+    chartBundleCallbacks = [];
+    callbacks.forEach((cb) => cb());
+  };
+  script.onerror = () => {
+    console.error("Failed to load chart bundle");
+    chartBundleLoading = false;
+    chartBundleCallbacks = [];
+  };
+  document.head.appendChild(script);
 }
 
 function isHookActive(context: DeferredHookContext): boolean {
@@ -153,33 +173,11 @@ Object.keys(WeatherChartHooks).forEach((hookName) => {
       const self = this as DeferredHookContext;
       self.__appDestroyed = false;
       self.__chartBundleCheckCount = 0;
-      if (window.VendorLoader && !window.chartBundleLoaded) {
-        window.VendorLoader.loadCharts();
-        const checkChartLoaded = () => {
-          if (!isHookActive(self)) {
-            return;
-          }
-
-          if ((self.__chartBundleCheckCount || 0) >= 100) {
-            console.error(`Timed out waiting for chart bundle for ${hookName}`);
-            return;
-          }
-
-          if (window.Chart) {
-            if (originalHook.mounted) {
-              originalHook.mounted.call(self);
-            }
-          } else {
-            self.__chartBundleCheckCount = (self.__chartBundleCheckCount || 0) + 1;
-            setTimeout(checkChartLoaded, 50);
-          }
-        };
-        setTimeout(checkChartLoaded, 100);
-      } else {
-        if (originalHook.mounted) {
-          originalHook.mounted.call(this);
+      loadChartBundle(() => {
+        if (isHookActive(self) && originalHook.mounted) {
+          originalHook.mounted.call(self);
         }
-      }
+      });
     },
     destroyed() {
       const self = this as DeferredHookContext;

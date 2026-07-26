@@ -61,9 +61,6 @@ defmodule AprsmeWeb.MapLive.Index do
         historical_hours: historical_hours
       )
 
-    # Setup additional subscriptions if connected
-    socket = setup_additional_subscriptions(socket)
-
     # Handle callsign tracking - check path params first, then query params
     tracked_callsign =
       case Map.get(params, "callsign") || Map.get(params, "call") do
@@ -138,9 +135,6 @@ defmodule AprsmeWeb.MapLive.Index do
       # Subscribe to deployment events
       :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "deployment_events")
 
-      # Subscribe to StreamingPacketsPubSub with initial bounds
-      _ = Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), initial_bounds)
-
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
       socket
@@ -150,17 +144,6 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp do_setup_subscriptions(socket, _initial_bounds, false), do: socket
-
-  defp setup_additional_subscriptions(socket) do
-    do_setup_additional_subscriptions(socket, connected?(socket))
-  end
-
-  defp do_setup_additional_subscriptions(socket, true) do
-    :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-    socket
-  end
-
-  defp do_setup_additional_subscriptions(socket, false), do: socket
 
   defp finalize_mount_assigns(socket, %{
          initial_bounds: initial_bounds,
@@ -812,18 +795,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   def handle_info(:reload_historical_packets, socket), do: handle_reload_historical_packets(socket)
 
-  def handle_info({:postgres_packet, packet}, socket) do
-    # Add packet to batcher instead of processing immediately
-    _ =
-      if socket.assigns[:batcher_pid] do
-        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-      else
-        handle_info_postgres_packet(packet, socket)
-      end
-
-    {:noreply, socket}
-  end
-
   def handle_info({:spatial_packet, packet}, socket) do
     # Add packet to batcher instead of processing immediately
     _ =
@@ -836,16 +807,10 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, socket}
   end
 
-  def handle_info({:streaming_packet, packet}, socket) do
-    # Add packet to batcher instead of processing immediately
-    _ =
-      if socket.assigns[:batcher_pid] do
-        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-      else
-        handle_info_postgres_packet(packet, socket)
-      end
-
-    {:noreply, socket}
+  # Retained for targeted callsign topics used by non-map LiveViews and for
+  # rolling cluster upgrades. MapLive no longer subscribes to the global topic.
+  def handle_info({:postgres_packet, packet}, socket) do
+    handle_info({:spatial_packet, packet}, socket)
   end
 
   def handle_info({:packet_batch, packets}, socket) do
@@ -1830,12 +1795,6 @@ defmodule AprsmeWeb.MapLive.Index do
         Aprsme.SpatialPubSub.unregister_client(socket.assigns.spatial_client_id)
       end
 
-    # Unsubscribe from StreamingPacketsPubSub
-    _ = Aprsme.StreamingPacketsPubSub.unsubscribe(self())
-
-    # Unsubscribe from PubSub topic subscribed in mount
-    _ = Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-
     _ = if socket.assigns.buffer_timer, do: Process.cancel_timer(socket.assigns.buffer_timer)
 
     # Clean up any pending bounds update timer
@@ -1997,8 +1956,6 @@ defmodule AprsmeWeb.MapLive.Index do
     if socket.assigns[:spatial_client_id] do
       Aprsme.SpatialPubSub.update_viewport(socket.assigns.spatial_client_id, map_bounds)
     end
-
-    Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), map_bounds)
   end
 
   defp bounds_update_state(socket, map_bounds) do

@@ -2430,8 +2430,8 @@ let MapAPRSMap = {
         }
       }
       // Use server-generated symbol HTML if available
-      if (data.symbol_html) {
-        return createDivIcon(data.symbol_html, {
+      if (data.symbol_table_id || data.symbol_code) {
+        return createDivIcon(createSafeAprsSymbolHtml(data, true), {
           iconSize: [120, 32], // Increased width to accommodate callsign label
           iconAnchor: [16, 16],
         });
@@ -2460,8 +2460,8 @@ let MapAPRSMap = {
     }
 
     // Fallback: Use server-generated symbol HTML if available
-    if (data.symbol_html) {
-      return createDivIcon(data.symbol_html);
+    if (data.symbol_table_id || data.symbol_code) {
+      return createDivIcon(createSafeAprsSymbolHtml(data, false));
     }
 
     // Final fallback: Simple dot
@@ -2683,6 +2683,28 @@ function createDivIcon(
     iconSize: options.iconSize || [32, 32],
     iconAnchor: options.iconAnchor || [16, 16],
   });
+}
+
+// Build marker markup exclusively from validated APRS fields. Packet-derived
+// strings are escaped before entering Leaflet's HTML-based divIcon API.
+function createSafeAprsSymbolHtml(
+  data: { callsign?: string; symbol_table_id?: string; symbol_code?: string },
+  includeLabel: boolean,
+): string {
+  const rawTable = data.symbol_table_id || "/";
+  const isOverlay = /^[A-Z0-9]$/.test(rawTable);
+  const table = rawTable === "\\" ? "\\" : rawTable === "]" || isOverlay ? "]" : "/";
+  const code = getValidSymbolCode(data.symbol_code, table);
+  const tableId = table === "/" ? "0" : table === "\\" ? "1" : "2";
+  const index = Math.max(0, Math.min(93, code.charCodeAt(0) - 33));
+  const position = `${-(index % 16) * 32}px ${-Math.floor(index / 16) * 32}px`;
+  const sprite = `/aprs-symbols/aprs-symbols-128-${tableId}@2x.png`;
+  const title = escapeHtml(`${rawTable}${code}`);
+  const label = includeLabel
+    ? `<span class="aprs-callsign">${escapeHtml(data.callsign || "")}</span>`
+    : "";
+
+  return `<div class="aprs-marker-symbol" title="${title}" style="width:32px;height:32px;background-image:url('${sprite}');background-position:${position};background-size:512px 192px;background-repeat:no-repeat;image-rendering:pixelated"></div>${label}`;
 }
 
 // Helper to validate and fallback symbol code per aprs.fi logic

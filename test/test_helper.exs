@@ -17,7 +17,6 @@ Ecto.Adapters.SQL.Sandbox.mode(Aprsme.Repo, :manual)
 
 # Configure Mox
 Mox.defmock(Aprsme.PacketsMock, for: Aprsme.PacketsBehaviour)
-Mox.defmock(Aprsme.PacketReplayMock, for: Aprsme.PacketReplayBehaviour)
 Mox.defmock(PacketsMock, for: Aprsme.PacketsBehaviour)
 
 # Set up default stubs for commonly used functions

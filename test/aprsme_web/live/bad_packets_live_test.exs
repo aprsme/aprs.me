@@ -6,6 +6,12 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
   alias Aprsme.BadPacket
   alias Aprsme.Repo
 
+  setup %{conn: conn} do
+    user = Aprsme.AccountsFixtures.user_fixture()
+    {:ok, admin} = Aprsme.Accounts.set_user_role(user, :admin)
+    %{conn: log_in_user(conn, admin)}
+  end
+
   describe "Index" do
     test "renders bad packets page with card", %{conn: conn} do
       {:ok, _index_live, html} = live(conn, ~p"/badpackets", on_error: :warn)

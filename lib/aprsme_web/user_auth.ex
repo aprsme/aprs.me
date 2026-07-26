@@ -14,7 +14,13 @@ defmodule AprsmeWeb.UserAuth do
 
   @max_age 60 * 60 * 24 * 60
   @remember_me_cookie "_aprs_web_user_remember_me"
-  @remember_me_options [sign: true, max_age: @max_age, same_site: "Lax"]
+  @remember_me_options [
+    sign: true,
+    max_age: @max_age,
+    same_site: "Lax",
+    secure: true,
+    http_only: true
+  ]
 
   @doc """
   Logs the user in.
@@ -176,6 +182,23 @@ defmodule AprsmeWeb.UserAuth do
     end
   end
 
+  def on_mount(:ensure_admin, _params, session, socket) do
+    socket = mount_current_user(session, socket)
+
+    case socket.assigns.current_user do
+      %{role: :admin} ->
+        {:cont, socket}
+
+      _ ->
+        socket =
+          socket
+          |> Phoenix.LiveView.put_flash(:error, "Administrator access is required.")
+          |> Phoenix.LiveView.redirect(to: ~p"/")
+
+        {:halt, socket}
+    end
+  end
+
   def on_mount(:redirect_if_user_is_authenticated, _params, session, socket) do
     socket = mount_current_user(session, socket)
 
@@ -232,6 +255,27 @@ defmodule AprsmeWeb.UserAuth do
 
       _user ->
         conn
+    end
+  end
+
+  @doc "Requires an authenticated administrator."
+  @spec require_admin_user(Plug.Conn.t(), any()) :: Plug.Conn.t()
+  def require_admin_user(conn, _opts) do
+    case conn.assigns[:current_user] do
+      %{role: :admin} ->
+        conn
+
+      nil ->
+        conn
+        |> put_flash(:error, "You must log in as an administrator to access this page.")
+        |> maybe_store_return_to()
+        |> redirect(to: ~p"/users/log_in")
+        |> halt()
+
+      _user ->
+        conn
+        |> send_resp(:forbidden, "Forbidden")
+        |> halt()
     end
   end
 

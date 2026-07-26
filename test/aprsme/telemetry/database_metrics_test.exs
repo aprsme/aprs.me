@@ -42,12 +42,8 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
       DatabaseMetrics.collect_db_pool_metrics()
 
       assert_receive {:telemetry, [:aprsme, :repo, :pool], measurements, _}, 1_000
-      assert Map.has_key?(measurements, :size)
-      assert Map.has_key?(measurements, :idle)
-      assert Map.has_key?(measurements, :busy)
-      assert Map.has_key?(measurements, :available)
-      assert Map.has_key?(measurements, :queue_length)
-      assert Map.has_key?(measurements, :total)
+      assert measurements.size == (Application.get_env(:aprsme, Aprsme.Repo)[:pool_size] || 10)
+      assert map_size(measurements) == 1
     end
   end
 
@@ -78,10 +74,8 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
       DatabaseMetrics.collect_db_pool_metrics()
 
       assert_receive {:telemetry, [:aprsme, :repo, :pool], measurements, _}, 1_000
-      # The "unavailable" helper reports mostly zeros.
       assert measurements.size == (Application.get_env(:aprsme, Aprsme.Repo)[:pool_size] || 10)
-      assert measurements.idle == 0
-      assert measurements.busy == 0
+      assert map_size(measurements) == 1
     end
   end
 

@@ -43,36 +43,6 @@
     <script phx-track-static src={~p"/assets/vendor/js/core-bundle.js"}>
     </script>
 
-    <!-- Conditional loading based on page type -->
-    <script>
-      window.VendorLoader = {
-        mapBundleUrl: '/assets/vendor/js/map-bundle.js',
-        chartBundleUrl: '/assets/vendor/js/chart-bundle.js',
-        dateAdapterUrl: '/assets/vendor/js/date-adapter.js',
-        
-        loadMap: function() {
-          if (!window.mapBundleLoaded) {
-            const script = document.createElement('script');
-            script.src = this.mapBundleUrl;
-            script.onload = () => window.mapBundleLoaded = true;
-            document.head.appendChild(script);
-          }
-        },
-        
-        loadCharts: function() {
-          if (!window.chartBundleLoaded) {
-            const chartScript = document.createElement('script');
-            chartScript.src = this.chartBundleUrl;
-            chartScript.onload = () => {
-              window.chartBundleLoaded = true;
-              // Date adapter is now included in the chart bundle
-            };
-            document.head.appendChild(chartScript);
-          }
-        }
-      };
-    </script>
-
     <!-- App scripts -->
     <script phx-track-static type="text/javascript" src={~p"/assets/app.js"}>
     </script>

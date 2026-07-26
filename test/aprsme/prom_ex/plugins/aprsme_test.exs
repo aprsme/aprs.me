@@ -12,7 +12,7 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
 
     test "returns a list of Event structs" do
       groups = Plugin.event_metrics([])
-      assert length(groups) == 7
+      assert length(groups) == 6
       assert Enum.all?(groups, &match?(%Event{}, &1))
     end
 
@@ -63,17 +63,13 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       )
     end
 
-    test "exposes a repo pool group with size/idle/busy/available/queue/total", %{groups: groups} do
+    test "exposes the configured repo pool size without fabricated utilization", %{groups: groups} do
       group = find_group(groups, :aprsme_repo_pool_event_metrics)
       assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
       assert [:aprsme, :repo, :pool, :size] in names
-      assert [:aprsme, :repo, :pool, :idle] in names
-      assert [:aprsme, :repo, :pool, :busy] in names
-      assert [:aprsme, :repo, :pool, :available] in names
-      assert [:aprsme, :repo, :pool, :queue_length] in names
-      assert [:aprsme, :repo, :pool, :total] in names
+      assert length(names) == 1
     end
 
     test "exposes a postgres group covering db size, connections, table stats and replication", %{groups: groups} do
@@ -107,17 +103,6 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       names = metric_names(group)
 
       assert [:aprsme, :api, :request, :total] in names
-    end
-
-    test "exposes an insert optimizer group", %{groups: groups} do
-      group = find_group(groups, :aprsme_insert_optimizer_event_metrics)
-      assert %Event{group_name: _, metrics: _} = group
-      names = metric_names(group)
-
-      assert [:aprsme, :insert_optimizer, :batch_size] in names
-      assert [:aprsme, :insert_optimizer, :throughput] in names
-      assert [:aprsme, :insert_optimizer, :duration] in names
-      assert [:aprsme, :insert_optimizer, :optimizations] in names
     end
 
     test "every metric carries a non-empty description" do

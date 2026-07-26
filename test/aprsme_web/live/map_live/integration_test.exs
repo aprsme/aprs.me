@@ -614,7 +614,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       send(view.pid, {:spatial_packet, packet})
       Process.sleep(50)
-      send(view.pid, {:streaming_packet, packet})
+      send(view.pid, {:spatial_packet, packet})
       Process.sleep(50)
 
       assert render(view) =~ "aprs-map"

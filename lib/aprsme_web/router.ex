@@ -48,9 +48,18 @@ defmodule AprsmeWeb.Router do
   end
 
   scope "/", AprsmeWeb do
-    pipe_through [:browser, :require_authenticated_user]
+    pipe_through [:browser, :require_authenticated_user, :require_admin_user]
     live_dashboard "/dashboard", metrics: AprsmeWeb.Telemetry
     error_tracker_dashboard("/errors")
+  end
+
+  scope "/", AprsmeWeb do
+    pipe_through [:browser, :require_authenticated_user, :require_admin_user]
+
+    live_session :require_admin_user,
+      on_mount: [{AprsmeWeb.UserAuth, :ensure_admin}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      live "/badpackets", BadPacketsLive.Index, :index
+    end
   end
 
   scope "/", AprsmeWeb do
@@ -120,7 +129,6 @@ defmodule AprsmeWeb.Router do
       live "/status", StatusLive.Index, :index
       live "/packets", PacketsLive.Index, :index
       live "/packets/:callsign", PacketsLive.CallsignView, :index
-      live "/badpackets", BadPacketsLive.Index, :index
       live "/weather/:callsign", WeatherLive.CallsignView, :index
       live "/about", AboutLive, :index
       live "/api", ApiDocsLive, :index

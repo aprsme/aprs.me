@@ -96,8 +96,8 @@ defmodule AprsmeWeb.MobileChannel do
           # Generate unique client ID
           client_id = "mobile_#{:erlang.phash2(self())}"
 
-          # Subscribe to StreamingPacketsPubSub with bounds
-          Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+          {:ok, topic} = Aprsme.SpatialPubSub.register_viewport(client_id, bounds)
+          :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
 
           # Store client info in socket
           socket =
@@ -155,7 +155,7 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received unsubscribe: #{inspect(payload)}")
 
     if socket.assigns[:subscribed] && socket.assigns[:bounds] do
-      Aprsme.StreamingPacketsPubSub.unsubscribe(self())
+      Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
 
       socket =
         socket
@@ -236,12 +236,7 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   @impl true
-  def handle_info({:streaming_packet, packet}, socket) do
-    maybe_push_tracked_packet(socket, packet)
-  end
-
-  @impl true
-  def handle_info({:postgres_packet, packet}, socket) do
+  def handle_info({:spatial_packet, packet}, socket) do
     maybe_push_tracked_packet(socket, packet)
   end
 
@@ -309,11 +304,11 @@ defmodule AprsmeWeb.MobileChannel do
   @impl true
   def terminate(_reason, socket) do
     if socket.assigns[:subscribed] && socket.assigns[:bounds] do
-      Aprsme.StreamingPacketsPubSub.unsubscribe(self())
+      Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
     end
 
     if callsign_subscription_active?(socket) do
-      Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+      Aprsme.SpatialPubSub.unregister_client(socket.assigns.callsign_client_id)
     end
 
     :ok
@@ -583,11 +578,8 @@ defmodule AprsmeWeb.MobileChannel do
   defp update_subscription_bounds(socket, bounds) do
     # Unsubscribe from old bounds if they exist
     if socket.assigns[:bounds] do
-      Aprsme.StreamingPacketsPubSub.unsubscribe(self())
+      :ok = Aprsme.SpatialPubSub.update_viewport(socket.assigns.client_id, bounds)
     end
-
-    # Subscribe to new bounds
-    Aprsme.StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
 
     socket = assign(socket, :bounds, bounds)
 
@@ -600,15 +592,23 @@ defmodule AprsmeWeb.MobileChannel do
     if callsign_subscription_active?(socket) do
       socket
     else
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-      assign(socket, :callsign_subscription_active, true)
+      client_id = "mobile_callsign_#{:erlang.phash2(self())}"
+      {:ok, topic} = Aprsme.SpatialPubSub.register_unbounded(client_id)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      socket
+      |> assign(:callsign_client_id, client_id)
+      |> assign(:callsign_subscription_active, true)
     end
   end
 
   defp remove_callsign_subscription(socket) do
     if callsign_subscription_active?(socket) do
-      Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
-      assign(socket, :callsign_subscription_active, false)
+      Aprsme.SpatialPubSub.unregister_client(socket.assigns.callsign_client_id)
+
+      socket
+      |> assign(:callsign_client_id, nil)
+      |> assign(:callsign_subscription_active, false)
     else
       socket
     end

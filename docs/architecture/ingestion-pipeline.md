@@ -37,12 +37,10 @@ The packet ingestion pipeline moves raw APRS data from the APRS-IS network into 
 
 ### Broadcasting After Insert
 
-After successful insert, each packet is broadcast to three PubSub layers:
+After successful insert, each packet is routed through:
 
-1. **StreamingPacketsPubSub** — ETS-based, clients subscribe with bounds
-2. **SpatialPubSub** — Grid-indexed (1° cells), viewport-filtered delivery
-3. **Phoenix.PubSub** — Legacy per-topic broadcasts:
-   - `"postgres:aprsme_packets"` — global packet stream
+1. **SpatialPubSub** — Grid-indexed viewport delivery with explicit unbounded subscriptions
+2. **Phoenix.PubSub** — Targeted broadcasts:
    - `"packets:#{callsign}"` — per-callsign updates
    - `"weather:#{callsign}"` — per-weather-station updates
 
@@ -61,6 +59,5 @@ Packets that fail parsing or validation are stored in `badpackets` table via `Pa
 ## Performance Notes
 
 - `PreparedQueries` module caches frequently-used query plans
-- `InsertOptimizer` batch-tunes insert operations
 - `PacketConsumer` uses `insert_all` (not individual inserts) for throughput
 - Daily table partitioning via `PartitionManager` keeps index sizes manageable

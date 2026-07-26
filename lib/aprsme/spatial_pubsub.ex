@@ -26,6 +26,19 @@ defmodule Aprsme.SpatialPubSub do
   end
 
   @doc """
+  Register a client for every positioned packet, without a viewport filter.
+
+  This is intended for consumers which apply a non-geographic filter (for
+  example a callsign pattern) and avoids subscribing them to the legacy global
+  packet topic.
+  """
+  def register_unbounded(client_id) do
+    with_server({:error, :not_running}, fn ->
+      GenServer.call(__MODULE__, {:register_unbounded, client_id})
+    end)
+  end
+
+  @doc """
   Update a client's viewport bounds.
   """
   def update_viewport(client_id, bounds) do
@@ -92,6 +105,8 @@ defmodule Aprsme.SpatialPubSub do
       clients: %{},
       # grid_key => MapSet of client_ids
       spatial_index: %{},
+      # Clients receiving every positioned packet
+      unbounded_clients: MapSet.new(),
       # Statistics
       stats: %{
         total_broadcasts: 0,
@@ -109,7 +124,7 @@ defmodule Aprsme.SpatialPubSub do
     if map_size(state.clients) >= @max_clients do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
-      topic = "spatial:#{client_id}"
+      topic = subscriber_topic(pid)
 
       state = replace_existing_client(state, client_id)
 
@@ -126,6 +141,27 @@ defmodule Aprsme.SpatialPubSub do
         state
         |> put_in([:clients, client_id], client_info)
         |> update_spatial_index(client_id, client_info.bounds)
+        |> update_in([:stats, :clients_count], &(&1 + 1))
+
+      {:reply, {:ok, topic}, new_state}
+    end
+  end
+
+  @impl true
+  def handle_call({:register_unbounded, client_id}, {pid, _}, state) do
+    if map_size(state.clients) >= @max_clients do
+      {:reply, {:error, :client_limit_exceeded}, state}
+    else
+      topic = subscriber_topic(pid)
+      state = replace_existing_client(state, client_id)
+      ref = Process.monitor(pid)
+
+      client_info = %{bounds: :unbounded, topic: topic, pid: pid, monitor_ref: ref}
+
+      new_state =
+        state
+        |> put_in([:clients, client_id], client_info)
+        |> update_in([:unbounded_clients], &MapSet.put(&1, client_id))
         |> update_in([:stats, :clients_count], &(&1 + 1))
 
       {:reply, {:ok, topic}, new_state}
@@ -180,21 +216,25 @@ defmodule Aprsme.SpatialPubSub do
     case extract_location(packet) do
       {lat, lon} when is_number(lat) and is_number(lon) ->
         # Find all clients whose viewports contain this location
-        client_ids = find_clients_for_location(state, lat, lon)
+        client_ids =
+          state
+          |> find_clients_for_location(lat, lon)
+          |> MapSet.new()
+          |> MapSet.union(state.unbounded_clients)
+          |> MapSet.to_list()
 
-        # Optimize: Batch collect topics then spawn async task for broadcasts
         topics =
           client_ids
           |> Enum.map(fn client_id -> Map.get(state.clients, client_id) end)
           |> Enum.reject(&is_nil/1)
           |> Enum.map(& &1.topic)
+          |> Enum.uniq()
 
-        # Use dedicated broadcast task supervisor for better performance
-        _ =
-          Aprsme.BroadcastTaskSupervisor.broadcast_async(
-            topics,
-            {:spatial_packet, packet}
-          )
+        # PubSub broadcast is local message dispatch and does not warrant a
+        # nested task per packet. Keeping it here also preserves packet order.
+        Enum.each(topics, fn topic ->
+          Phoenix.PubSub.broadcast(Aprsme.PubSub, topic, {:spatial_packet, packet})
+        end)
 
         # Update statistics (immediately return control to GenServer)
         state =
@@ -386,6 +426,14 @@ defmodule Aprsme.SpatialPubSub do
       nil ->
         state
 
+      %{bounds: :unbounded, monitor_ref: ref} ->
+        Process.demonitor(ref, [:flush])
+
+        state
+        |> update_in([:unbounded_clients], &MapSet.delete(&1, client_id))
+        |> update_in([:clients], &Map.delete(&1, client_id))
+        |> update_in([:stats, :clients_count], &max(0, &1 - 1))
+
       %{bounds: bounds, monitor_ref: ref} ->
         Process.demonitor(ref, [:flush])
 
@@ -477,4 +525,6 @@ defmodule Aprsme.SpatialPubSub do
       default
     end
   end
+
+  defp subscriber_topic(pid), do: "spatial:subscriber:#{:erlang.phash2(pid)}"
 end

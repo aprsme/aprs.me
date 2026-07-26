@@ -18,6 +18,22 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
   end
 
   describe "batching behavior" do
+    test "rejects stale and duplicate timestamped packets for a sender" do
+      {:ok, pid} = PacketBatcher.start_link(self())
+      newer_at = ~U[2026-01-02 00:00:00Z]
+      older_at = ~U[2026-01-01 00:00:00Z]
+
+      PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: newer_at})
+      PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: older_at})
+      PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: newer_at})
+      PacketBatcher.flush(pid)
+
+      assert_receive {:packet_batch, [%{received_at: ^newer_at}]}, 1_000
+      refute_receive {:packet_batch, _}, 100
+
+      GenServer.stop(pid)
+    end
+
     test "delivers packets in batch after timeout" do
       {:ok, pid} = PacketBatcher.start_link(self())
 

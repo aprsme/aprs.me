@@ -6,7 +6,7 @@ defmodule Aprsme.PacketConsumerTest do
 
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
-  alias Aprsme.StreamingPacketsPubSub
+  alias Aprsme.SpatialPubSub
 
   describe "start_link/1" do
     test "starts an unnamed GenStage consumer when no :name option is given" do
@@ -502,7 +502,7 @@ defmodule Aprsme.PacketConsumerTest do
     test "broadcasts object packets using object_name instead of sender" do
       # Subscribe to packets in test bounds
       bounds = %{north: 52.0, south: 50.0, east: -113.0, west: -115.0}
-      StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+      subscribe_to_bounds(bounds)
 
       # Object packet - sender is VE6RWB-15, object name is CALGRY
       events = [
@@ -533,7 +533,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       # Should receive the packet via PubSub with object_name as sender
-      assert_receive {:streaming_packet, packet}, 1000
+      assert_receive {:spatial_packet, packet}, 1000
       assert packet.sender == "CALGRY", "Expected sender to be object name CALGRY, got #{packet.sender}"
       assert packet.latitude == 51.044733
       assert packet.longitude == -114.062019
@@ -542,7 +542,7 @@ defmodule Aprsme.PacketConsumerTest do
     test "broadcasts item packets using item_name instead of sender" do
       # Subscribe to packets in test bounds
       bounds = %{north: 40.0, south: 30.0, east: -70.0, west: -80.0}
-      StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+      subscribe_to_bounds(bounds)
 
       # Item packet - sender is ITEMTEST, item name is MyItem
       events = [
@@ -573,7 +573,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       # Should receive the packet via PubSub with item_name as sender
-      assert_receive {:streaming_packet, packet}, 1000
+      assert_receive {:spatial_packet, packet}, 1000
       assert packet.sender == "MyItem", "Expected sender to be item name MyItem, got #{packet.sender}"
       assert packet.latitude == 35.0
       assert packet.longitude == -75.0
@@ -776,10 +776,10 @@ defmodule Aprsme.PacketConsumerTest do
       assert Enum.all?(valid_location_packets, &(&1.location != nil))
     end
 
-    test "broadcasts packets to StreamingPacketsPubSub" do
+    test "broadcasts packets to SpatialPubSub" do
       # Subscribe to packets in test bounds
       bounds = %{north: 40.0, south: 30.0, east: -70.0, west: -80.0}
-      StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+      subscribe_to_bounds(bounds)
 
       events = [
         %{
@@ -807,7 +807,7 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       # Should receive the packet via PubSub
-      assert_receive {:streaming_packet, packet}, 1000
+      assert_receive {:spatial_packet, packet}, 1000
       assert packet.sender == "BROADCAST1"
     end
 
@@ -913,7 +913,7 @@ defmodule Aprsme.PacketConsumerTest do
 
     test "fallback individual inserts still broadcast packets" do
       bounds = %{north: 40.0, south: 30.0, east: -70.0, west: -80.0}
-      StreamingPacketsPubSub.subscribe_to_bounds(self(), bounds)
+      subscribe_to_bounds(bounds)
 
       events = [
         %{
@@ -940,7 +940,7 @@ defmodule Aprsme.PacketConsumerTest do
       # Wait for async broadcast task to complete
       Process.sleep(50)
 
-      assert_receive {:streaming_packet, packet}, 1000
+      assert_receive {:spatial_packet, packet}, 1000
       assert packet.sender == "FALLBACK1"
     end
   end
@@ -994,5 +994,13 @@ defmodule Aprsme.PacketConsumerTest do
       # Memory growth should be reasonable (less than 10MB for 1000 packets)
       assert memory_growth < 10_000_000
     end
+  end
+
+  defp subscribe_to_bounds(bounds) do
+    client_id = "packet_consumer_test_#{System.unique_integer([:positive])}"
+    {:ok, topic} = SpatialPubSub.register_viewport(client_id, bounds)
+    :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+    on_exit(fn -> SpatialPubSub.unregister_client(client_id) end)
+    :ok
   end
 end

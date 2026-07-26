@@ -65,6 +65,13 @@ defmodule Aprsme.Accounts do
   """
   def get_user!(id), do: Repo.get!(User, id)
 
+  @doc "Changes a user's administrative role."
+  def set_user_role(%User{} = user, role) when role in [:user, :admin] do
+    user
+    |> User.role_changeset(%{role: role})
+    |> Repo.update()
+  end
+
   ## User registration
 
   @doc """

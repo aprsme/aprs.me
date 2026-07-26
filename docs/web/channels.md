@@ -21,8 +21,7 @@ See [mobile-api.md](../mobile-api.md) for the complete message format and protoc
 ## Architecture
 
 The mobile channel receives real-time packet broadcasts from the same PubSub sources as the web LiveView clients:
-- `StreamingPacketsPubSub` — bounds-filtered
-- `SpatialPubSub` — viewport-filtered
+- `SpatialPubSub` — bounded or explicitly unbounded delivery
 - Per-callsign Phoenix PubSub topics
 
 Packets are formatted into a mobile-optimized JSON structure and pushed to connected clients.

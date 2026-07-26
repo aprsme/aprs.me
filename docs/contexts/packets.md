@@ -55,9 +55,7 @@ Failed packets stored in `badpackets` table:
 - `get_other_ssids/1` — Find SSID variants of a base callsign
 - `get_total_packet_count/0` — Via PostgreSQL function
 
-### Replay
-- `get_packets_for_replay/1` — Historical packets filtered by callsign/bounds/region/time
-- `stream_packets_for_replay/1` — Lazy stream with timing preservation
+### Historical data
 - `get_historical_packet_count/1` — Area packet density
 
 ### Weather
@@ -65,7 +63,7 @@ Failed packets stored in `badpackets` table:
 - `has_weather_packets?/1`, `weather_callsigns/1` — Weather presence queries
 
 ### Maintenance
-- `clean_old_packets/0`, `clean_packets_older_than/1` — Retention cleanup
+- `Aprsme.PartitionManager` owns rolling retention by dropping expired daily partitions.
 - `get_oldest_packet_timestamp/0` — Oldest data timestamp
 
 ## Submodules

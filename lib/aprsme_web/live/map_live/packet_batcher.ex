@@ -10,7 +10,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   # milliseconds
   @batch_timeout 100
 
-  defstruct [:parent_pid, :buffer, :timer_ref, :buffer_size]
+  defstruct [:parent_pid, :buffer, :timer_ref, :buffer_size, latest_by_sender: %{}]
 
   @type t :: %__MODULE__{
           parent_pid: pid(),
@@ -58,21 +58,22 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
 
   @impl true
   def handle_cast({:add_packet, packet}, state) do
-    new_buffer = [packet | state.buffer]
-    new_size = state.buffer_size + 1
+    case accept_packet(state, packet) do
+      {:reject, state} ->
+        {:noreply, state}
 
-    # Cancel existing timer if any
-    state = cancel_timer(state)
+      {:accept, state} ->
+        new_buffer = [packet | state.buffer]
+        new_size = state.buffer_size + 1
+        state = cancel_timer(state)
 
-    # Check if we should process immediately or wait
-    if new_size >= @batch_size do
-      # Process immediately
-      process_batch(new_buffer, state.parent_pid)
-      {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
-    else
-      # Set timer for batch timeout
-      timer_ref = Process.send_after(self(), :batch_timeout, @batch_timeout)
-      {:noreply, %{state | buffer: new_buffer, buffer_size: new_size, timer_ref: timer_ref}}
+        if new_size >= @batch_size do
+          process_batch(new_buffer, state.parent_pid)
+          {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
+        else
+          timer_ref = Process.send_after(self(), :batch_timeout, @batch_timeout)
+          {:noreply, %{state | buffer: new_buffer, buffer_size: new_size, timer_ref: timer_ref}}
+        end
     end
   end
 
@@ -118,4 +119,27 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
     # Send batch to parent LiveView
     send(parent_pid, {:packet_batch, packets})
   end
+
+  defp accept_packet(state, packet) do
+    sender = Map.get(packet, :sender) || Map.get(packet, "sender")
+    received_at = Map.get(packet, :received_at) || Map.get(packet, "received_at")
+
+    with true <- is_binary(sender),
+         false <- is_nil(received_at),
+         latest = Map.get(state.latest_by_sender, sender),
+         true <- newer_timestamp?(received_at, latest) do
+      {:accept, %{state | latest_by_sender: Map.put(state.latest_by_sender, sender, received_at)}}
+    else
+      false when is_binary(sender) and not is_nil(received_at) -> {:reject, state}
+      _other -> {:accept, state}
+    end
+  end
+
+  defp newer_timestamp?(_incoming, nil), do: true
+  defp newer_timestamp?(%DateTime{} = incoming, %DateTime{} = latest), do: DateTime.after?(incoming, latest)
+
+  defp newer_timestamp?(%NaiveDateTime{} = incoming, %NaiveDateTime{} = latest),
+    do: NaiveDateTime.after?(incoming, latest)
+
+  defp newer_timestamp?(_incoming, _latest), do: true
 end

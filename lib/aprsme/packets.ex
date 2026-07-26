@@ -24,7 +24,8 @@ defmodule Aprsme.Packets do
   """
   @spec store_packet(map()) :: {:ok, struct()} | {:error, :validation_error | :storage_exception}
   def store_packet(packet_data) do
-    with {:ok, sanitized_data} <- sanitize_packet_data(packet_data),
+    with :ok <- validate_sender(packet_data),
+         {:ok, sanitized_data} <- sanitize_packet_data(packet_data),
          {:ok, packet_attrs} <- build_packet_attrs(sanitized_data),
          {:ok, packet} <- insert_packet(packet_attrs, packet_data) do
       {:ok, packet}
@@ -45,6 +46,18 @@ defmodule Aprsme.Packets do
         error
     end
   end
+
+  defp validate_sender(packet_data) when is_map(packet_data) do
+    sender = Map.get(packet_data, :sender) || Map.get(packet_data, "sender")
+
+    if Aprsme.Callsign.valid?(sender) do
+      :ok
+    else
+      {:error, {:validation_error, "sender: must be a safe APRS identifier"}}
+    end
+  end
+
+  defp validate_sender(_packet_data), do: {:error, {:validation_error, "sender: must be a safe APRS identifier"}}
 
   # Pattern matching for sanitization
   defp sanitize_packet_data(packet_data) do
@@ -374,40 +387,6 @@ defmodule Aprsme.Packets do
 
   defp get_canonical_device_identifier(device_identifier), do: to_string(device_identifier)
 
-  @doc """
-  Gets packets for replay.
-
-  ## Parameters
-    * `opts` - Map of options for filtering and pagination:
-      * `:lat` - Latitude for center point filtering
-      * `:lon` - Longitude for center point filtering
-      * `:radius` - Radius in kilometers for filtering
-      * `:callsign` - Filter by callsign
-      * `:region` - Filter by region
-      * `:start_time` - Start time for replay (DateTime)
-      * `:end_time` - End time for replay (DateTime)
-      * `:limit` - Maximum number of packets to return
-      * `:page` - Page number for pagination
-  """
-  @impl true
-  def get_packets_for_replay(opts \\ %{}) do
-    limit = Map.get(opts, :limit, 1000)
-    bounds = Map.get(opts, :bounds)
-
-    query =
-      from(p in Packet)
-      |> QueryBuilder.with_position()
-      |> QueryBuilder.with_time_range(opts)
-      |> QueryBuilder.maybe_filter_region(opts)
-      |> maybe_filter_by_callsign(opts)
-      |> maybe_filter_by_bounds(bounds)
-      |> QueryBuilder.chronological()
-      |> QueryBuilder.paginate(limit)
-      |> QueryBuilder.with_coordinates()
-
-    Repo.all(query)
-  end
-
   defp maybe_filter_by_callsign(query, %{callsign: callsign}) when not is_nil(callsign) do
     QueryBuilder.for_callsign(query, callsign)
   end
@@ -581,42 +560,8 @@ defmodule Aprsme.Packets do
   # Filter for weather packets at the database level
 
   @doc """
-  Retrieves a continuous stream of stored packets for replay in chronological order.
-
-  This function returns a Stream that can be used to process packets in chronological
-  order, preserving the timing between packets.
-
-  ## Parameters
-    * `opts` - The same options as `get_packets_for_replay/1`
-      * `:playback_speed` - Speed multiplier (1.0 = real-time, 2.0 = 2x speed, etc.)
-
-  ## Returns
-    * Stream of packets with timing information
-  """
-  @impl true
-  def stream_packets_for_replay(opts \\ %{}) do
-    packets = get_packets_for_replay(opts)
-    playback_speed = Map.get(opts, :playback_speed, 1.0)
-
-    # Return a stream that emits packets with their original timing
-    Stream.unfold({packets, nil}, fn
-      {[], _} ->
-        nil
-
-      {[packet | rest], nil} ->
-        {{0, packet}, {rest, packet}}
-
-      {[next | rest], prev} ->
-        # Calculate delay between packets in milliseconds, then convert to seconds
-        delay_ms = DateTime.diff(next.received_at, prev.received_at, :millisecond)
-        adjusted_delay = delay_ms / (playback_speed * 1000)
-        {{adjusted_delay, next}, {rest, next}}
-    end)
-  end
-
-  @doc """
   Gets the total count of stored packets in the database.
-  Uses the efficient packet_counters table with triggers for O(1) performance.
+  Uses the exact retained packet counter maintained by packet DML and partition cleanup.
   """
   @spec get_total_packet_count() :: non_neg_integer()
   def get_total_packet_count do
@@ -626,21 +571,11 @@ defmodule Aprsme.Packets do
         count
 
       {:ok, %{rows: [[nil]]}} ->
-        # Fallback to actual count if counter is not initialized
-        Repo.one(from p in Packet, select: count(p.id)) || 0
+        0
 
-      {:error, _} ->
-        # Try the faster counter table directly as a fallback
-        query = """
-        SELECT count FROM packet_counters 
-        WHERE counter_type = 'total_packets'
-        LIMIT 1
-        """
-
-        case Repo.query(query, []) do
-          {:ok, %{rows: [[count]]}} -> count
-          _ -> 0
-        end
+      {:error, reason} ->
+        Logger.warning("Unable to read packet count: #{inspect(reason)}")
+        0
     end
   rescue
     DBConnection.ConnectionError ->
@@ -664,45 +599,6 @@ defmodule Aprsme.Packets do
     )
   rescue
     _ -> nil
-  end
-
-  @doc """
-  Configure packet retention policy.
-
-  Packets are retained based on these rules:
-  - Default retention is 365 days (1 year) (configurable via :packet_retention_days)
-  - Returns the number of packets deleted
-  """
-  @impl true
-  def clean_old_packets do
-    retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-    cutoff_time = DateTime.add(DateTime.utc_now(), -retention_days * 86_400, :second)
-
-    {deleted_count, _} = Repo.delete_all(from(p in Packet, where: p.received_at < ^cutoff_time))
-
-    deleted_count
-  end
-
-  @doc """
-  Clean packets older than a specific number of days.
-
-  This function allows for more granular cleanup operations by specifying
-  the exact age threshold for packet deletion.
-
-  ## Parameters
-  - `days` - Number of days to keep (packets older than this will be deleted)
-
-  ## Returns
-  - Number of packets deleted
-  """
-  @impl true
-  @spec clean_packets_older_than(pos_integer()) :: {:ok, non_neg_integer()} | {:error, any()}
-  def clean_packets_older_than(days) when is_integer(days) and days > 0 do
-    cutoff_time = DateTime.add(DateTime.utc_now(), -days * 86_400, :second)
-
-    {deleted_count, _} = Repo.delete_all(from(p in Packet, where: p.received_at < ^cutoff_time))
-
-    {:ok, deleted_count}
   end
 
   # Get packets from last hour only - used to initialize the map
