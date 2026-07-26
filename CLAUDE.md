@@ -13,7 +13,7 @@ The application provides a real-time WebSocket API for mobile clients (iOS/Andro
 - Real-time streaming of APRS packets
 - Geographic bounds filtering (only receive packets in viewport)
 - Dynamic bounds updates (follow user as they pan/zoom)
-- Efficient - leverages existing StreamingPacketsPubSub infrastructure
+- Efficient - leverages existing SpatialPubSub infrastructure
 
 ## Elixir guidelines
 

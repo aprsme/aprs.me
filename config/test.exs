@@ -50,9 +50,6 @@ config :aprsme, :cleanup_scheduler, enabled: false
 # Speed up ConnectionManager init in test environment
 config :aprsme, :connection_manager_init_delay, 0
 
-# Disable initialize replay delay in test environment
-config :aprsme, :initialize_replay_delay, 0
-
 # Configure the packets module to use the mock in tests
 config :aprsme, :packets_module, Aprsme.PacketsMock
 

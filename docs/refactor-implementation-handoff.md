@@ -134,16 +134,16 @@ MIX_ENV=prod mix assets.deploy
    rendering modules. Preserve LiveView behavior with integration tests first.
 2. Review the now-smaller supervision tree for naming and ownership consistency;
    document which process owns ingestion, retention, broadcast, and cleanup.
-3. Continue deleting obsolete configuration keys, telemetry names, docs, mocks,
-   and aliases uncovered by the removed modules.
+3. ~~Continue deleting obsolete configuration keys, telemetry names, docs, mocks,
+   and aliases uncovered by the removed modules.~~ **DONE** — removed stale `.dialyzer_ignore.exs` entry, orphaned `:initialize_replay_delay` config key, updated `CLAUDE.md` StreamingPacketsPubSub → SpatialPubSub reference. No stale telemetry/metric or mock references remain.
 4. Review callsign naming. Ingestion currently accepts safe APRS transport
    identifiers (up to 20 characters, uppercase alphanumeric segments separated by
    hyphens), which is intentionally broader than a strict AX.25 callsign. Rename
    APIs or document this distinction to avoid future accidental tightening.
-5. Add focused migration tests for:
+5. ~~Add focused migration tests for:
    - Existing partition indexes being attached correctly.
    - Counter reconciliation on an existing populated database.
-   - Exact cutoff behavior around partition boundaries.
+   - Exact cutoff behavior around partition boundaries.~~ **DONE** — 12 tests in `test/aprsme/migration_validation_test.exs`: GiST index on parent + child partitions, counter reconciliation with INSERT/deletes, strict `<` upper bound cutoff with partition boundary straddling.
 6. Review the deleted test count. The suite decreased because tests for removed
    infrastructure were deleted; ensure important end-to-end ingestion coverage was
    not lost when `packet_pipeline_integration_test.exs` was removed.

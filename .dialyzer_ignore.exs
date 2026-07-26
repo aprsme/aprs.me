@@ -56,6 +56,5 @@
   # type warnings from the Elixir compiler. All are pre-existing and benign.
   {"test/aprsme/packets_mic_e_test.exs"},
   {"test/aprsme/packets_test.exs"},
-  {"test/aprsme/is_test.exs"},
-  {"test/aprsme/packet_replay_test.exs"}
+  {"test/aprsme/is_test.exs"}
 ]
