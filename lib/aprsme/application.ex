@@ -69,7 +69,6 @@ defmodule Aprsme.Application do
 
     children = maybe_add_cluster_components(children)
     children = maybe_add_is_supervisor(children, Application.get_env(:aprsme, :env))
-    # Exq is now started automatically via config, not in supervision tree
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
