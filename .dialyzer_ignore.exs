@@ -37,6 +37,7 @@
   # in the dialyzer PLT; also the aprs library's return type is inferred incorrectly from
   # the compiled beam without full type specs
   {"lib/mix/tasks/aprs.parse_file.ex"},
+  {"lib/mix/tasks/aprsme.user_role.ex"},
 
   # Mix.Task.Compiler PLT limitations: same root cause — Mix.* functions and the
   # Mix.Task.Compiler.Diagnostic struct aren't in the dialyzer PLT.

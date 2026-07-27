@@ -14,9 +14,9 @@ defmodule Aprsme.DeploymentNotifier do
 
   @impl true
   def init(_opts) do
-    if System.get_env("DEPLOYED_AT"),
-      do: :ok = Process.send_after(self(), :notify_deployment, 10_000),
-      else: :ok
+    _ =
+      if System.get_env("DEPLOYED_AT"),
+        do: Process.send_after(self(), :notify_deployment, 10_000)
 
     {:ok, %{}}
   end

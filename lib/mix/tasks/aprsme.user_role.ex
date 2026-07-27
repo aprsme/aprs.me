@@ -11,21 +11,29 @@ defmodule Mix.Tasks.Aprsme.UserRole do
 
   @impl Mix.Task
   def run([email, role_name]) when role_name in ["user", "admin"] do
-    Mix.Task.run("app.start")
+    _ = Application.ensure_all_started(:aprsme)
 
     case Aprsme.Accounts.get_user_by_email(email) do
       nil ->
-        Mix.raise("No user found with email #{email}")
+        IO.puts(:stderr, "Error: No user found with email #{email}")
+        System.halt(1)
 
       user ->
         role = String.to_existing_atom(role_name)
 
         case Aprsme.Accounts.set_user_role(user, role) do
-          {:ok, _user} -> Mix.shell().info("Set #{email} role to #{role_name}")
-          {:error, changeset} -> Mix.raise("Could not update role: #{inspect(changeset.errors)}")
+          {:ok, _user} ->
+            IO.puts("Set #{email} role to #{role_name}")
+
+          {:error, changeset} ->
+            IO.puts(:stderr, "Error: Could not update role: #{inspect(changeset.errors)}")
+            System.halt(1)
         end
     end
   end
 
-  def run(_args), do: Mix.raise("Usage: mix aprsme.user_role EMAIL user|admin")
+  def run(_args) do
+    IO.puts(:stderr, "Usage: mix aprsme.user_role EMAIL user|admin")
+    System.halt(1)
+  end
 end

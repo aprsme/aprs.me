@@ -25,7 +25,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   def teardown(socket) do
     _teardown_connection_monitor(socket)
     _teardown_spatial(socket)
-    _teardown_all_timers(socket)
+    _ = _teardown_all_timers(socket)
     _teardown_batch_tasks(socket)
     :ok
   end
@@ -100,9 +100,9 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   end
 
   defp _teardown_all_timers(socket) do
-    cancel_if_exists(socket.assigns[:buffer_timer])
-    cancel_if_exists(socket.assigns[:bounds_update_timer])
-    cancel_if_exists(socket.assigns[:hover_end_timer])
+    _ = cancel_if_exists(socket.assigns[:buffer_timer])
+    _ = cancel_if_exists(socket.assigns[:bounds_update_timer])
+    _ = cancel_if_exists(socket.assigns[:hover_end_timer])
   end
 
   defp cancel_if_exists(nil), do: :ok
