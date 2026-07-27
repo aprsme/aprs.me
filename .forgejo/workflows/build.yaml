@@ -36,9 +36,9 @@ jobs:
           docker run --rm \
             -v "$(pwd)":/workspace \
             -v /kaniko/.docker:/kaniko/.docker \
+            -w /workspace \
             gcr.io/kaniko-project/executor:latest \
             --context=/workspace \
-            --dockerfile=/workspace/Dockerfile \
             --destination="git.mcintire.me/graham/aprs.me:${{ steps.tag.outputs.tag }}" \
             --destination="git.mcintire.me/graham/aprs.me:latest" \
             --cache=true
