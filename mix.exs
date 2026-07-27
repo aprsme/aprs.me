@@ -112,7 +112,7 @@ defmodule Aprsme.MixProject do
       {:mix_test_watch, "~> 1.1", only: [:dev, :test]},
       {:stream_data, "~> 1.3", only: [:dev, :test]},
       {:mox, "~> 1.2", only: :test},
-      {:styler, "~> 1.10", only: :dev, runtime: false},
+      {:styler, "~> 1.10", only: [:dev, :test], runtime: false},
       {:hammer, "~> 7.0"},
       {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false},
       {:inet_cidr, "~> 1.0"}
