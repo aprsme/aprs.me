@@ -21,10 +21,6 @@
   # is called with a tuple that satisfies the runtime contract but violates the opaque type spec
   {"lib/aprsme_web/gettext.ex", :call_without_opaque},
 
-  # False positive: MapSet.t() is opaque; the @spec is correct at the semantic level but dialyzer
-  # sees through the opaque wrapper to the underlying map representation
-  {"lib/aprsme/packets/prepared_queries.ex", :contract_with_opaque},
-
   # False positive: to_float/1 has a %Decimal{} clause for completeness but dialyzer infers
   # nil | number() from the call sites in mobile_channel — the clause is defensive dead code
   {"lib/aprsme_web/channels/mobile_channel.ex"},
@@ -46,16 +42,5 @@
   # Mix.Project PLT limitations: Mix.Project.compile_path/0 and
   # Mix.Project.config/0 are not present in the dialyzer PLT, and Code.ensure_loaded
   # is treated as having an unmatched return when used for side-effect.
-  {"lib/mix_unused/analyzer.ex"},
-
-  # Phoenix LiveViewTest false positive: render_hook/3 and render/1 internally access
-  # view.ref which only exists on View, but the type specs say Element | View.
-  # Dialyzer can't narrow the live/3 return type from Element | View to just View.
-  {"test/aprsme_web/live/map_live/movement_test.ex"},
-
-  # Compiler type-checking false positives: these test files use patterns that trigger
-  # type warnings from the Elixir compiler. All are pre-existing and benign.
-  {"test/aprsme/packets_mic_e_test.exs"},
-  {"test/aprsme/packets_test.exs"},
-  {"test/aprsme/is_test.exs"}
+  {"lib/mix_unused/analyzer.ex"}
 ]

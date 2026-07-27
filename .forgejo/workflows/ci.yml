@@ -74,6 +74,8 @@ jobs:
     container: git.mcintire.me/graham/elixir-base:latest
     env:
       MIX_ENV: dev
+      OTP_VERSION: "29.0"
+      ELIXIR_VERSION: "1.20"
 
     steps:
       - name: Configure git for submodules
@@ -85,15 +87,15 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Restore dependency and build caches
+      - name: Restore PLT cache
         uses: https://code.forgejo.org/actions/cache@v4
         with:
           path: |
             deps
-            _build
-          key: ${{ runner.os }}-dialyzer-${{ hashFiles('**/mix.lock') }}
+            _build/dev/*.plt
+          key: ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-dialyzer-
+            ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-
 
       - name: Fetch dependencies
         run: mix deps.get

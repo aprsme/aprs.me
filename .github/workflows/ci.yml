@@ -51,20 +51,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
+      OTP_VERSION: "29.0"
+      ELIXIR_VERSION: "1.20"
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "29.0"
-          elixir-version: "1.20"
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
       - uses: actions/cache@v4
         with:
           path: |
             deps
-            _build
-          key: ${{ runner.os }}-dialyzer-${{ hashFiles('mix.lock') }}
+            _build/dev/*.plt
+          key: ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-${{ hashFiles('mix.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-
       - run: mix local.hex --force
       - run: mix local.rebar --force
       - run: mix deps.get
