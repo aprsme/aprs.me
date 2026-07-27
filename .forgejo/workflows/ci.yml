@@ -38,7 +38,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Elixir
-        uses: graham/setup-beam@v1
+        uses: http://forgejo:3000/graham/setup-beam@v1
         with:
           version-type: loose
           elixir-version: '1.20.2'
@@ -97,7 +97,7 @@ jobs:
           submodules: recursive
 
       - name: Set up Elixir
-        uses: graham/setup-beam@v1
+        uses: http://forgejo:3000/graham/setup-beam@v1
         with:
           version-type: loose
           elixir-version: '1.20.2'
