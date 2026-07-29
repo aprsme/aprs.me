@@ -110,7 +110,6 @@ defmodule Aprsme.Packets.ClusteringTest do
 
       # At zoom 8, these should be two clusters (radius 0.039 degrees)
       # but our points are only 0.014 degrees apart, so they'll still cluster
-      # Let's use points that are further apart
       far_packets = [
         %Packet{id: 1, lat: Decimal.new("40.7128"), lon: Decimal.new("-74.0060")},
         %Packet{id: 2, lat: Decimal.new("40.8128"), lon: Decimal.new("-74.1060")}

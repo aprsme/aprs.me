@@ -78,7 +78,6 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
     end
 
     test "displays message packet without position for tracked callsign", %{conn: conn} do
-      # Create a message packet without position data
       packet_fixture(%{
         sender: "TEST-MSG",
         raw_packet: "TEST-MSG>APRS::W5ISP    :Hello there! This is a test message{001",
@@ -100,7 +99,6 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
     end
 
     test "handles whitespace in callsign parameter", %{conn: conn} do
-      # Create a packet for testing
       packet_fixture(%{
         sender: "TEST-WS",
         raw_packet: "TEST-WS>APRS:>Test whitespace handling",
@@ -116,7 +114,6 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
     end
 
     test "handles lowercase callsign with non-position packet", %{conn: conn} do
-      # Create a telemetry packet without position
       packet_fixture(%{
         sender: "TEST-TELEM",
         raw_packet: "TEST-TELEM>APRS:T#123,456,789,012,345,678,00000000",

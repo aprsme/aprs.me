@@ -99,7 +99,6 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
 
   describe "LiveView event handling without APRS" do
     test "map events work without APRS connection", %{conn: conn} do
-      # Set the mock to allow calls from any process
       Mox.set_mox_global()
 
       # Stub the function that will be called during bounds changes
@@ -196,7 +195,6 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
     end
 
     test "APRS.Is process is not running" do
-      # Verify the real APRS.Is GenServer is not started
       assert Process.whereis(Aprsme.Is) == nil
       assert Map.has_key?(Aprsme.Is.get_status(), :connected)
     end

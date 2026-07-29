@@ -1,17 +1,13 @@
 defmodule Aprsme.DataCase do
   @moduledoc """
-  This module defines the test case to be used by
-  data tests.
+  Test case for data-layer tests.
 
-  You may define functions here to be used as helpers in
-  your data tests. See `errors_on/2`'s definition as an example.
+  Imports Ecto helpers (`Ecto`, `Ecto.Changeset`, `Ecto.Query`) and
+  provides utilities like `errors_on/1` for validating changesets.
 
-  Finally, if the test case interacts with the database,
-  we enable the SQL sandbox, so changes done to the database
-  are reverted at the end of every test. If you use PostgreSQL, you
-  can even run database tests asynchronously by setting
-  `use Aprsme.DataCase, async: true`, although
-  this option is not recommended for other databases.
+  When the test case interacts with the database, the SQL sandbox is enabled
+  so changes are reverted at the end of every test. PostgreSQL users can
+  run database tests asynchronously by setting `use Aprsme.DataCase, async: true`.
   """
 
   use ExUnit.CaseTemplate

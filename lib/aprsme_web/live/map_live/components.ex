@@ -365,7 +365,7 @@ defmodule AprsmeWeb.MapLive.Components do
 
   defp get_received_at(packet) when is_map(packet) do
     # For regular maps, try both atom and string keys
-    Map.get(packet, :received_at) || Map.get(packet, "received_at")
+    Map.get(packet, :received_at)
   end
 
   defp get_received_at(_), do: nil

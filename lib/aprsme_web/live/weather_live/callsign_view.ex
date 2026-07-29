@@ -92,8 +92,8 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   defp should_update_weather?(nil, _new_packet), do: true
 
   defp should_update_weather?(current_packet, new_packet) do
-    new_received_at = Map.get(new_packet, :received_at) || Map.get(new_packet, "received_at")
-    current_received_at = Map.get(current_packet, :received_at) || Map.get(current_packet, "received_at")
+    new_received_at = Map.get(new_packet, :received_at)
+    current_received_at = Map.get(current_packet, :received_at)
 
     compare_timestamps(new_received_at, current_received_at)
   end

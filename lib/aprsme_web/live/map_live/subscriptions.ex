@@ -8,6 +8,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   import Phoenix.LiveView, only: [connected?: 1, push_event: 3, put_flash: 3]
 
   alias Phoenix.LiveView.Socket
+  alias Phoenix.PubSub
 
   @doc """
   Set up spatial and PubSub subscriptions for a newly mounted socket.
@@ -61,20 +62,20 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
         if Application.get_env(:aprsme, :cluster_enabled, false) do
           _ = Aprsme.ConnectionMonitor.register_connection()
           # Subscribe to drain events for this node
-          Phoenix.PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
+          PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
         end
 
       # Register the actual initial viewport.
       {:ok, spatial_topic} = Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds)
 
       # Subscribe to the spatial topic for this client
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+      :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
 
       # Still subscribe to bad packets (they don't have location)
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "bad_packets")
+      :ok = PubSub.subscribe(Aprsme.PubSub, "bad_packets")
 
       # Subscribe to deployment events
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "deployment_events")
+      :ok = PubSub.subscribe(Aprsme.PubSub, "deployment_events")
 
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
 

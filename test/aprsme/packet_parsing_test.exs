@@ -7,7 +7,6 @@ defmodule Aprsme.PacketParsingTest do
     test "extracts altitude and PHG data from packet" do
       raw_packet = "W5MRC-15>APN391,qAO,KG5JPL-1:!3317.02NN09634.37W#PHG5530 Collin Cty Wide Digi /A=000680"
 
-      # Parse the packet
       {:ok, parsed} = Aprs.parse(raw_packet)
 
       # Create attributes for packet

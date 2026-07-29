@@ -121,8 +121,8 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   end
 
   defp accept_packet(state, packet) do
-    sender = Map.get(packet, :sender) || Map.get(packet, "sender")
-    received_at = Map.get(packet, :received_at) || Map.get(packet, "received_at")
+    sender = Map.get(packet, :sender)
+    received_at = Map.get(packet, :received_at)
 
     with true <- is_binary(sender),
          false <- is_nil(received_at),

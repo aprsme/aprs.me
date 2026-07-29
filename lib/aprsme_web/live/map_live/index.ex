@@ -335,7 +335,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   def handle_info({:process_pending_bounds}, socket) do
     if socket.assigns.pending_bounds && !socket.assigns.historical_loading do
-      # Process the pending bounds update
       bounds = socket.assigns.pending_bounds
       socket = assign(socket, pending_bounds: nil)
       BoundsUpdater.handle_bounds_update(bounds, socket)
@@ -452,7 +451,6 @@ defmodule AprsmeWeb.MapLive.Index do
       packet_sender = Map.get(packet, :sender, Map.get(packet, "sender", ""))
 
       if String.upcase(packet_sender) == String.upcase(socket.assigns.tracked_callsign) do
-        # Update the tracked callsign's latest packet
         socket =
           assign(
             socket,
@@ -1191,7 +1189,7 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp packet_received_at(packet) do
-    Map.get(packet, :received_at) || Map.get(packet, "received_at")
+    Map.get(packet, :received_at)
   end
 
   @impl true

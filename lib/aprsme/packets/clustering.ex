@@ -69,8 +69,8 @@ defmodule Aprsme.Packets.Clustering do
   # Filter packets with valid lat/lon coordinates
   defp filter_valid_coordinates(packets) do
     Enum.filter(packets, fn packet ->
-      lat = decimal_to_float(Map.get(packet, :lat) || Map.get(packet, "lat"))
-      lon = decimal_to_float(Map.get(packet, :lon) || Map.get(packet, "lon"))
+      lat = decimal_to_float(Map.get(packet, :lat))
+      lon = decimal_to_float(Map.get(packet, :lon))
 
       not is_nil(lat) and not is_nil(lon) and
         lat >= -90 and lat <= 90 and
@@ -96,8 +96,8 @@ defmodule Aprsme.Packets.Clustering do
   defp perform_clustering(packets, radius) do
     packets
     |> Enum.reduce(%{}, fn packet, clusters ->
-      lat = decimal_to_float(Map.get(packet, :lat) || Map.get(packet, "lat"))
-      lon = decimal_to_float(Map.get(packet, :lon) || Map.get(packet, "lon"))
+      lat = decimal_to_float(Map.get(packet, :lat))
+      lon = decimal_to_float(Map.get(packet, :lon))
 
       # Find cluster key by rounding to grid
       cluster_lat = Float.round(lat / radius) * radius

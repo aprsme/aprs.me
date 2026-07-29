@@ -1229,7 +1229,6 @@ defmodule Aprsme.IsTest do
     end
 
     test "resets per-second counter when time advances" do
-      # Build a state with last_second_timestamp in the past
       old_stats = %{
         total_packets: 5,
         last_packet_at: DateTime.utc_now(),

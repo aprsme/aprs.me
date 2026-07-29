@@ -203,7 +203,7 @@ defmodule Aprsme.MigrationValidationTest do
 
       assert after_insert == before + 1
 
-      # Delete the packet — trigger should decrement
+      # The counter trigger should fire on delete to decrement the count.
       Repo.query!("DELETE FROM packets WHERE id = $1", [inserted_id])
 
       {:ok, %{rows: [[after_delete]]}} =

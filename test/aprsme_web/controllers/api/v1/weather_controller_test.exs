@@ -16,7 +16,6 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
 
   describe "GET /api/v1/weather/nearby" do
     setup do
-      # Create a weather station packet
       station =
         packet_fixture(%{
           sender: "TEST-1",
@@ -35,7 +34,7 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
           rain_since_midnight: 0.0
         })
 
-      # Create a non-weather packet (should not appear)
+      # Should not appear in weather results.
       packet_fixture(%{
         sender: "TEST-2",
         data_type: "position",
@@ -44,7 +43,7 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
         has_weather: false
       })
 
-      # Create a weather station outside radius
+      # Should be excluded because it falls outside the search radius.
       packet_fixture(%{
         sender: "TEST-3",
         data_type: "weather",

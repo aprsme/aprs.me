@@ -330,7 +330,7 @@ defmodule Aprsme.Packet do
   """
   @spec extract_additional_data(map(), String.t() | nil) :: map()
   def extract_additional_data(attrs, raw_packet \\ nil) do
-    data_extended = attrs[:data_extended] || attrs["data_extended"] || %{}
+    data_extended = attrs[:data_extended] || %{}
 
     # Start with the base attributes and add the raw packet
     base_attrs = Map.put(attrs, :raw_packet, raw_packet)
@@ -373,8 +373,8 @@ defmodule Aprsme.Packet do
 
   defp add_symbol_data(base_attrs, attrs) do
     base_attrs
-    |> maybe_put(:symbol_code, attrs[:symbol_code] || attrs["symbol_code"])
-    |> maybe_put(:symbol_table_id, attrs[:symbol_table_id] || attrs["symbol_table_id"])
+    |> maybe_put(:symbol_code, attrs[:symbol_code])
+    |> maybe_put(:symbol_table_id, attrs[:symbol_table_id])
   end
 
   defp merge_extracted_data(base_attrs, additional_data, attrs) do
@@ -439,7 +439,7 @@ defmodule Aprsme.Packet do
     data_extended = Map.delete(data_extended, "raw_weather_data")
 
     # Handle nested data_extended structures
-    nested_data_extended = data_extended[:data_extended] || data_extended["data_extended"]
+    nested_data_extended = data_extended[:data_extended]
 
     # Merge data from both levels
     combined_data =
@@ -469,24 +469,24 @@ defmodule Aprsme.Packet do
 
   defp put_symbol_fields(map, data_extended) do
     # First try to get symbol data from the data_extended map
-    symbol_code = data_extended[:symbol_code] || data_extended["symbol_code"]
-    symbol_table_id = data_extended[:symbol_table_id] || data_extended["symbol_table_id"]
+    symbol_code = data_extended[:symbol_code]
+    symbol_table_id = data_extended[:symbol_table_id]
 
     # Clean comment by removing altitude and PHG data
-    comment = clean_comment(data_extended[:comment] || data_extended["comment"])
+    comment = clean_comment(data_extended[:comment])
 
     map
     |> maybe_put(:symbol_code, symbol_code)
     |> maybe_put(:symbol_table_id, symbol_table_id)
     |> maybe_put(:comment, comment)
-    |> maybe_put(:timestamp, data_extended[:timestamp] || data_extended["timestamp"])
+    |> maybe_put(:timestamp, data_extended[:timestamp])
     |> maybe_put(
       :aprs_messaging,
-      data_extended[:aprs_messaging?] || data_extended["aprs_messaging?"]
+      data_extended[:aprs_messaging?]
     )
-    |> maybe_put(:position_ambiguity, data_extended[:position_ambiguity] || data_extended["position_ambiguity"])
-    |> maybe_put(:posresolution, data_extended[:posresolution] || data_extended["posresolution"])
-    |> maybe_put(:format, normalize_format_field(data_extended[:format] || data_extended["format"]))
+    |> maybe_put(:position_ambiguity, data_extended[:position_ambiguity])
+    |> maybe_put(:posresolution, data_extended[:posresolution])
+    |> maybe_put(:format, normalize_format_field(data_extended[:format]))
   end
 
   defp put_weather_fields(map, data_extended) do
@@ -561,25 +561,25 @@ defmodule Aprsme.Packet do
 
   defp put_message_fields(map, data_extended) do
     map
-    |> maybe_put(:addressee, data_extended[:addressee] || data_extended["addressee"])
-    |> maybe_put(:message_text, data_extended[:message_text] || data_extended["message_text"])
+    |> maybe_put(:addressee, data_extended[:addressee])
+    |> maybe_put(:message_text, data_extended[:message_text])
     |> maybe_put(
       :message_number,
-      data_extended[:message_number] || data_extended["message_number"]
+      data_extended[:message_number]
     )
   end
 
   defp put_telemetry_fields(map, data_extended) do
-    telemetry = data_extended[:telemetry] || data_extended["telemetry"] || data_extended
+    telemetry = data_extended[:telemetry] || data_extended
 
     map
     |> maybe_put(:telemetry_seq, parse_telemetry_seq(telemetry))
     |> maybe_put(:telemetry_vals, parse_telemetry_vals(telemetry))
-    |> maybe_put(:telemetry_bits, telemetry[:bits] || telemetry["bits"])
+    |> maybe_put(:telemetry_bits, telemetry[:bits])
   end
 
   defp parse_telemetry_seq(telemetry) do
-    case telemetry[:seq] || telemetry["seq"] do
+    case telemetry[:seq] do
       nil -> nil
       seq when is_integer(seq) -> seq
       seq when is_binary(seq) -> parse_integer_string(seq)
@@ -588,7 +588,7 @@ defmodule Aprsme.Packet do
   end
 
   defp parse_telemetry_vals(telemetry) do
-    case telemetry[:vals] || telemetry["vals"] do
+    case telemetry[:vals] do
       nil -> nil
       vals when is_list(vals) -> Enum.map(vals, &normalize_telemetry_value/1)
       _ -> nil
@@ -637,8 +637,8 @@ defmodule Aprsme.Packet do
     |> maybe_put(:course, mic_e_map[:heading])
     |> maybe_put(:speed, mic_e_map[:speed])
     # Use symbol data from MicE if available, otherwise use default car symbol
-    |> maybe_put(:symbol_code, mic_e_map[:symbol_code] || mic_e_map["symbol_code"] || ">")
-    |> maybe_put(:symbol_table_id, mic_e_map[:symbol_table_id] || mic_e_map["symbol_table_id"] || "/")
+    |> maybe_put(:symbol_code, mic_e_map[:symbol_code] || ">")
+    |> maybe_put(:symbol_table_id, mic_e_map[:symbol_table_id] || "/")
   end
 
   # Extract weather data from various formats, including new wx field
@@ -646,16 +646,16 @@ defmodule Aprsme.Packet do
     weather_data = find_weather_data(data_extended)
 
     # Check for dedicated wx field from improved parser
-    wx_data = data_extended[:wx] || data_extended["wx"]
+    wx_data = data_extended[:wx]
 
     final_weather_data = wx_data || weather_data
     process_weather_data(attrs, final_weather_data)
   end
 
   defp find_weather_data(data_extended) do
-    data_extended[:weather] || data_extended["weather"] ||
-      data_extended[:weather_report] || data_extended["weather_report"] ||
-      data_extended[:raw_weather_data] || data_extended["raw_weather_data"]
+    data_extended[:weather] ||
+      data_extended[:weather_report] ||
+      data_extended[:raw_weather_data]
   end
 
   defp process_weather_data(attrs, weather_data) do

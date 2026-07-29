@@ -8,6 +8,16 @@ defmodule Aprsme.Packets.QueryBuilder do
 
   alias Aprsme.Packet
 
+  # Normalize string keys to atoms for consistent access at the API boundary
+  defp normalize_opts_keys(opts) when is_map(opts) do
+    Map.new(opts, fn
+      {key, value} when is_atom(key) -> {key, value}
+      {key, value} when is_binary(key) -> {String.to_existing_atom(key), value}
+    end)
+  end
+
+  defp normalize_opts_keys(opts), do: opts
+
   @doc """
   Filters query by time range. Supports start_time, end_time, and hours_back options.
 
@@ -22,10 +32,12 @@ defmodule Aprsme.Packets.QueryBuilder do
   end
 
   def with_time_range(query, opts) when is_map(opts) do
+    opts = normalize_opts_keys(opts)
+
     query
-    |> maybe_filter_start_time(opts[:start_time] || opts["start_time"])
-    |> maybe_filter_end_time(opts[:end_time] || opts["end_time"])
-    |> maybe_filter_hours_back(opts[:hours_back] || opts["hours_back"])
+    |> maybe_filter_start_time(opts[:start_time])
+    |> maybe_filter_end_time(opts[:end_time])
+    |> maybe_filter_hours_back(opts[:hours_back])
   end
 
   @doc """
@@ -182,7 +194,8 @@ defmodule Aprsme.Packets.QueryBuilder do
   """
   @spec recent_position_packets(map() | keyword()) :: Ecto.Query.t()
   def recent_position_packets(opts \\ %{}) do
-    limit = opts[:limit] || opts["limit"] || 100
+    opts = normalize_opts_keys(opts)
+    limit = opts[:limit] || 100
 
     from(p in Packet)
     |> with_position()
@@ -203,7 +216,8 @@ defmodule Aprsme.Packets.QueryBuilder do
   """
   @spec callsign_history(String.t(), map() | keyword()) :: Ecto.Query.t()
   def callsign_history(callsign, opts \\ %{}) do
-    limit = opts[:limit] || opts["limit"] || 100
+    opts = normalize_opts_keys(opts)
+    limit = opts[:limit] || 100
 
     from(p in Packet)
     |> for_callsign(callsign)
@@ -223,8 +237,9 @@ defmodule Aprsme.Packets.QueryBuilder do
   """
   @spec weather_packets(map() | keyword()) :: Ecto.Query.t()
   def weather_packets(opts \\ %{}) do
-    limit = opts[:limit] || opts["limit"] || 100
-    callsign = opts[:callsign] || opts["callsign"]
+    opts = normalize_opts_keys(opts)
+    limit = opts[:limit] || 100
+    callsign = opts[:callsign]
 
     query =
       from(p in Packet)

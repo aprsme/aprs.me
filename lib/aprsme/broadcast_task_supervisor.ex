@@ -21,7 +21,6 @@ defmodule Aprsme.BroadcastTaskSupervisor do
     pool_size = System.schedulers_online() * 2
 
     children = [
-      # Create a Task.Supervisor with a specific name
       {Task.Supervisor, name: @pool_name}
     ]
 

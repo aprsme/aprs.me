@@ -6,7 +6,6 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
 
   describe "perform/1 without cleanup_days" do
     test "cleans up expired bad packets" do
-      # Create an old bad packet
       retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
 
       old_time =
@@ -16,7 +15,6 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
 
       Repo.insert!(%BadPacket{raw_packet: "bad", error_message: "test", attempted_at: old_time})
 
-      # Create a recent bad packet
       recent_time =
         DateTime.utc_now()
         |> DateTime.add(-3600, :second)

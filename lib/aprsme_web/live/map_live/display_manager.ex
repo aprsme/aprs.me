@@ -60,7 +60,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
       all_packets
       |> BoundsUtils.filter_packets_by_bounds(socket.assigns.map_bounds)
       |> Enum.uniq_by(fn packet ->
-        Map.get(packet, :id) || Map.get(packet, "id")
+        Map.get(packet, :id)
       end)
 
     send_heat_map_for_packets(socket, filtered_packets)
@@ -170,7 +170,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp tracked_packet?(packet, callsign, threshold) do
-    sender = Map.get(packet, :sender) || Map.get(packet, "sender")
+    sender = Map.get(packet, :sender)
     received_at = packet_received_at(packet)
 
     String.upcase(sender) == String.upcase(callsign) &&
@@ -185,8 +185,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp trail_point(packet) do
-    lat = Map.get(packet, :lat) || Map.get(packet, "lat")
-    lon = Map.get(packet, :lon) || Map.get(packet, "lon")
+    lat = Map.get(packet, :lat)
+    lon = Map.get(packet, :lon)
     received_at = packet_received_at(packet)
 
     %{
@@ -197,7 +197,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp packet_received_at(packet) do
-    Map.get(packet, :received_at) || Map.get(packet, "received_at")
+    Map.get(packet, :received_at)
   end
 
   defp packet_timestamp(packet) do
@@ -208,11 +208,10 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
   defp trail_packet_key(packet) do
     Map.get(packet, :id) ||
-      Map.get(packet, "id") ||
       {
-        Map.get(packet, :sender) || Map.get(packet, "sender"),
-        Map.get(packet, :lat) || Map.get(packet, "lat"),
-        Map.get(packet, :lon) || Map.get(packet, "lon"),
+        Map.get(packet, :sender),
+        Map.get(packet, :lat),
+        Map.get(packet, :lon),
         packet_received_at(packet)
       }
   end

@@ -77,14 +77,16 @@ defmodule AprsmeWeb.PacketsLive.Index do
     |> do_trim(socket)
   end
 
-  defp do_trim(packets, socket) when length(packets) <= @max_stream_size, do: socket
-
   defp do_trim(packets, socket) do
-    {_kept, to_remove} = Enum.split(packets, @max_stream_size)
+    if length(packets) <= @max_stream_size do
+      socket
+    else
+      {_kept, to_remove} = Enum.split(packets, @max_stream_size)
 
-    Enum.reduce(to_remove, socket, fn {id, _}, s ->
-      stream_delete(s, :packets, id)
-    end)
+      Enum.reduce(to_remove, socket, fn {id, _}, s ->
+        stream_delete(s, :packets, id)
+      end)
+    end
   end
 
   @doc """

@@ -61,7 +61,6 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       flash = assert_redirect(lv, ~p"/users/settings")
       assert flash["info"] == "Callsign updated successfully."
 
-      # Verify the callsign was updated
       updated_user = Accounts.get_user!(user.id)
       assert updated_user.callsign == "W9NEW"
     end
@@ -93,7 +92,6 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
       assert result =~ "is not valid"
 
-      # Verify the callsign was not updated
       updated_user = Accounts.get_user!(user.id)
       assert updated_user.callsign == user.callsign
     end

@@ -37,7 +37,6 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicyTest do
       nonce = conn.private[:csp_nonce]
       assert is_binary(nonce) and byte_size(nonce) > 0
 
-      # Verify the private nonce matches the one in the header
       csp = conn |> get_resp_header("content-security-policy") |> List.first()
       assert csp =~ "'nonce-#{nonce}'"
     end

@@ -73,7 +73,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
     end
 
     test "renders the connected-path template when cache has a live status", %{conn: conn} do
-      # Ensure the cache ETS table exists for test.
+      # ETS table may not exist in the test sandbox, so create it on demand.
       _ =
         case :ets.info(:query_cache) do
           :undefined -> :ets.new(:query_cache, [:named_table, :public, :set])

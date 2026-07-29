@@ -8,7 +8,6 @@ defmodule Aprsme.PacketWeatherExtractionTest do
       # Simulate a real weather packet
       raw_packet = "AE5PL-13>API510,DSTAR*:!3240.46N/09657.49W_225/004g009t075r000p000h61b10206Plano, TX weather"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       # Create packet data as it would come from the parser
@@ -48,7 +47,6 @@ defmodule Aprsme.PacketWeatherExtractionTest do
       # Simulate a pure weather packet (starts with _)
       raw_packet = "AE5PL-WX>APRS:_07121545c220s004g009t075r000p000h61b10206"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       # Create packet data as it would come from the parser

@@ -91,7 +91,6 @@ defmodule Aprsme.Integration.HistoricalPacketsTest do
 
   describe "live packet updates with historical data" do
     setup do
-      # Create a historical packet
       now = DateTime.utc_now()
       thirty_minutes_ago = DateTime.add(now, -1800, :second)
 

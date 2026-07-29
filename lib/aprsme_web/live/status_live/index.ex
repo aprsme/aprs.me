@@ -4,6 +4,7 @@ defmodule AprsmeWeb.StatusLive.Index do
   """
   use AprsmeWeb, :live_view
 
+  alias Aprsme.Cache
   alias Aprsme.Cluster.LeaderElection
 
   require Logger
@@ -409,20 +410,19 @@ defmodule AprsmeWeb.StatusLive.Index do
       require Logger
 
       Logger.error("Error getting APRS status: #{inspect(error)}")
-      # Return a default status when database is unavailable
       default_status()
   end
 
   defp get_cached_aprs_status do
     # Try to get cached status for instant load
-    case Aprsme.Cache.get(:query_cache, "aprs_status") do
+    case Cache.get(:query_cache, "aprs_status") do
       {:ok, status} when not is_nil(status) ->
         status
 
       _ ->
         # Fallback to direct query if cache miss
         status = get_aprs_status()
-        _ = Aprsme.Cache.put(:query_cache, "aprs_status", status, ttl: Aprsme.Cache.to_timeout(second: 10))
+        _ = Cache.put(:query_cache, "aprs_status", status, ttl: Cache.to_timeout(second: 10))
         status
     end
   end

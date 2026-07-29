@@ -1,7 +1,6 @@
 defmodule Aprsme.PacketsFixtures do
   @moduledoc """
-  This module defines test helpers for creating
-  entities via the `Aprsme.Packets` context.
+  Test helpers for creating packet entities via the `Aprsme.Packets` context.
   """
 
   alias Aprsme.Callsign

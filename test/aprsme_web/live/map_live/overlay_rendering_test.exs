@@ -5,7 +5,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
 
   describe "overlay symbol rendering in map" do
     test "W5MRC-15 with D& symbol emits structured marker data" do
-      # Create a test packet with overlay symbol D&
       packet = %{
         id: 1,
         sender: "W5MRC-15",
@@ -20,7 +19,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "position"
       }
 
-      # Process the packet through PacketUtils
       result = PacketUtils.build_packet_data(packet, true, "en-US")
 
       assert result["symbol_table_id"] == "D"
@@ -30,7 +28,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
     end
 
     test "N# green star overlay symbol generates correct HTML" do
-      # Create a test packet with overlay symbol N#
       packet = %{
         id: 2,
         sender: "TEST-1",
@@ -45,7 +42,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "position"
       }
 
-      # Process the packet
       result = PacketUtils.build_packet_data(packet, true, "en-US")
       assert result["symbol_table_id"] == "N"
       assert result["symbol_code"] == "#"
@@ -54,7 +50,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
     end
 
     test "normal symbol /_ generates correct HTML without overlay" do
-      # Create a test packet with normal symbol /_
       packet = %{
         id: 3,
         sender: "WEATHER-1",
@@ -69,7 +64,6 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "weather"
       }
 
-      # Process the packet
       result = PacketUtils.build_packet_data(packet, true, "en-US")
       assert result["symbol_table_id"] == "/"
       assert result["symbol_code"] == "_"

@@ -111,7 +111,6 @@ defmodule AprsmeWeb.MapLive.RfPathTest do
     end
 
     test "filters out APRS beacon patterns from paths", %{conn: conn} do
-      # Create a real station that should be included
       {:ok, _station} =
         create_test_packet(%{
           sender: "KC5ABC-9",

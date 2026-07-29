@@ -40,7 +40,6 @@ defmodule Aprsme.PacketsMicETest do
       # This should not raise a KeyError
       assert {:ok, stored_packet} = Packets.store_packet(packet_data)
 
-      # Verify the packet was stored with correct position data
       assert stored_packet.sender == "DG1ID-9"
       assert stored_packet.has_position == true
 
@@ -214,7 +213,6 @@ defmodule Aprsme.PacketsMicETest do
       # The fix ensures we use data_extended[:latitude] instead of data_extended.latitude
       assert {:ok, stored_packet} = Packets.store_packet(packet_data)
 
-      # Verify the packet was stored correctly
       assert stored_packet.sender == "DG1ID-9"
 
       # Note: longitude 198 is invalid (outside -180 to 180 range)
@@ -250,7 +248,6 @@ defmodule Aprsme.PacketsMicETest do
       # The fix ensures we check the struct type before using Access behavior
       assert {:ok, stored_packet} = Packets.store_packet(packet_data)
 
-      # Verify the packet was stored correctly
       assert stored_packet.sender == "LU9DCE-4"
       assert stored_packet.data_type == "phg_data"
 

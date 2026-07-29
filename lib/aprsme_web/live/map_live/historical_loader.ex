@@ -220,11 +220,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   # Extract the next keyset cursor from the last packet in the list.
   defp advance_historical_cursor(socket, packets) do
-    case List.last(packets) do
-      nil ->
+    case Enum.reverse(packets) do
+      [] ->
         socket
 
-      last ->
+      [last | _] ->
         received_at = get_cursor_field(last, :received_at)
         id = get_cursor_field(last, :id)
 

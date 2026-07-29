@@ -235,7 +235,6 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
     end
 
     test "handles IsSupervisor start failure", %{pid: pid} do
-      # Define a failing IsSupervisor
       defmodule FailingIsSupervisor do
         @moduledoc false
         def start_link(_opts) do

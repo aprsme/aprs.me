@@ -1,7 +1,6 @@
 defmodule Aprsme.AccountsFixtures do
   @moduledoc """
-  This module defines test helpers for creating
-  entities via the `Aprsme.Accounts` context.
+  Test helpers for creating user entities via the `Aprsme.Accounts` context.
   """
 
   def unique_user_email, do: "user#{System.unique_integer()}@example.com"

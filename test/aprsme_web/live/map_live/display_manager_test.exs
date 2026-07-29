@@ -5,7 +5,6 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
   alias Phoenix.LiveView.Socket
 
   setup do
-    # Create a basic socket mock for testing
     socket = %Socket{
       assigns: %{
         visible_packets: %{},

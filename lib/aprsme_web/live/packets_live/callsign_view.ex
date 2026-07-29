@@ -108,7 +108,6 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   defp enrich_packet_with_device_identifier(sanitized_payload) do
     device_identifier =
       Map.get(sanitized_payload, :device_identifier) ||
-        Map.get(sanitized_payload, "device_identifier") ||
         DeviceParser.extract_device_identifier(sanitized_payload)
 
     canonical_identifier = resolve_canonical_identifier(device_identifier)

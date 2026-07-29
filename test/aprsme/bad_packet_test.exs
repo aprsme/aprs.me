@@ -127,10 +127,8 @@ defmodule Aprsme.BadPacketTest do
       query = BadPacket.recent()
       _query = BadPacket.recent()
 
-      # Check the query structure contains limit
       _query = BadPacket.recent()
       result = Repo.all(query)
-      # Verify the query works and the default limit is reasonable
       assert is_struct(query, Ecto.Query)
       assert length(result) <= 100
     end

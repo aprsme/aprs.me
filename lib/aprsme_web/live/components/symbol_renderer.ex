@@ -24,7 +24,6 @@ defmodule AprsmeWeb.SymbolRenderer do
   attr :title, :string, default: nil, doc: "Optional title/tooltip text"
 
   def symbol(assigns) do
-    # Get the sprite file and position for this symbol
     sprite_info = AprsmeWeb.AprsSymbol.get_sprite_info(assigns.symbol_table, assigns.symbol_code)
 
     assigns =

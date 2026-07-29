@@ -8,6 +8,7 @@ defmodule Aprsme.PacketConsumer do
   alias Aprsme.Cluster.PacketDistributor
   alias Aprsme.LogSanitizer
   alias Aprsme.Repo
+  alias Phoenix.PubSub
 
   require Logger
 
@@ -386,14 +387,14 @@ defmodule Aprsme.PacketConsumer do
   # Replaces the `aprs_packets` pg_notify path (removed as a DB trigger).
   defp broadcast_legacy_topics(packet, routing_callsign, has_weather?) do
     # Hot path: PubSub.broadcast failures tolerated (logged by PubSub itself).
-    _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, packet})
+    _ = PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, packet})
 
     _ =
       if is_binary(routing_callsign) and routing_callsign != "" do
-        _ = Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:#{routing_callsign}", {:postgres_packet, packet})
+        _ = PubSub.broadcast(Aprsme.PubSub, "packets:#{routing_callsign}", {:postgres_packet, packet})
 
         if has_weather? do
-          Phoenix.PubSub.broadcast(Aprsme.PubSub, "weather:#{routing_callsign}", {:weather_packet, packet})
+          PubSub.broadcast(Aprsme.PubSub, "weather:#{routing_callsign}", {:weather_packet, packet})
         end
       end
 
@@ -550,7 +551,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp apply_item_fields(attrs) do
-    item_name = Map.get(attrs, :itemname) || Map.get(attrs, "itemname")
+    item_name = Map.get(attrs, :itemname)
 
     attrs
     |> Map.put(:item_name, item_name)
@@ -583,7 +584,7 @@ defmodule Aprsme.PacketConsumer do
     attrs
     |> then(fn a ->
       # Convert aprs_messaging? to aprs_messaging
-      case Map.get(a, :aprs_messaging?) || Map.get(a, "aprs_messaging?") do
+      case Map.get(a, :aprs_messaging?) do
         nil ->
           a
 
@@ -691,19 +692,13 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp extract_lat_from_ext_map(ext_map) do
-    ext_map[:latitude] || ext_map["latitude"] ||
-      (Map.has_key?(ext_map, :position) &&
-         (ext_map[:position][:latitude] || ext_map[:position]["latitude"])) ||
-      (Map.has_key?(ext_map, "position") &&
-         (ext_map["position"][:latitude] || ext_map["position"]["latitude"]))
+    ext_map[:latitude] ||
+      (Map.has_key?(ext_map, :position) && ext_map[:position][:latitude])
   end
 
   defp extract_lon_from_ext_map(ext_map) do
-    ext_map[:longitude] || ext_map["longitude"] ||
-      (Map.has_key?(ext_map, :position) &&
-         (ext_map[:position][:longitude] || ext_map[:position]["longitude"])) ||
-      (Map.has_key?(ext_map, "position") &&
-         (ext_map["position"][:longitude] || ext_map["position"]["longitude"]))
+    ext_map[:longitude] ||
+      (Map.has_key?(ext_map, :position) && ext_map[:position][:longitude])
   end
 
   # extract_position already ran to_float; lat/lon are floats or nil here.
@@ -719,7 +714,6 @@ defmodule Aprsme.PacketConsumer do
   defp round_coord(n) when is_float(n), do: Float.round(n, 6)
   defp round_coord(_), do: nil
 
-  # Build the PostGIS point only for in-range coordinates.
   # Must run AFTER sanitize_packet_strings so the struct survives intact.
   defp create_location_geometry(%{lat: lat, lon: lon} = attrs)
        when is_float(lat) and is_float(lon) and lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0 do

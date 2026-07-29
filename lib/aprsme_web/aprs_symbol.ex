@@ -12,6 +12,8 @@ defmodule AprsmeWeb.AprsSymbol do
   across the application.
   """
 
+  alias Aprsme.Cache
+
   @doc """
   Gets sprite information for a given symbol table and code.
   Returns a map with sprite_file, background_position, and background_size.
@@ -177,14 +179,14 @@ defmodule AprsmeWeb.AprsSymbol do
     if is_nil(callsign) do
       cache_key = "symbol_html:#{symbol_table}:#{symbol_code}:#{size}"
 
-      case Aprsme.Cache.get(:symbol_cache, cache_key) do
+      case Cache.get(:symbol_cache, cache_key) do
         {:ok, html} when not is_nil(html) ->
           html
 
         _ ->
           html = generate_marker_html(symbol_table, symbol_code, nil, size)
           # Cache for 1 hour since symbols don't change
-          _ = Aprsme.Cache.put(:symbol_cache, cache_key, html, ttl: Aprsme.Cache.to_timeout(hour: 1))
+          _ = Cache.put(:symbol_cache, cache_key, html, ttl: Cache.to_timeout(hour: 1))
           html
       end
     else

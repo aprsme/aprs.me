@@ -48,7 +48,6 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
     test "updates in real-time when new bad packet is created", %{conn: conn} do
       {:ok, index_live, _html} = live(conn, ~p"/badpackets", on_error: :warn)
 
-      # Create a bad packet after the live view is loaded
       bad_packet =
         Repo.insert!(%BadPacket{
           raw_packet: "KD9PDP>APRS:New invalid packet",

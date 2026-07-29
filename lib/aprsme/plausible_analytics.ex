@@ -61,7 +61,7 @@ defmodule Aprsme.PlausibleAnalytics do
     headers =
       maybe_add_forwarded_for(
         [{"content-type", "application/json"}, {"user-agent", Map.get(metadata, :user_agent, "aprs.me-server")}],
-        Map.get(metadata, :remote_ip) || Map.get(metadata, "remote_ip")
+        Map.get(metadata, :remote_ip)
       )
 
     case Req.post(config[:endpoint], json: body, headers: headers, max_retries: 0, receive_timeout: 2_000) do

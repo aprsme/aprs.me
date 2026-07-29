@@ -15,6 +15,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   alias AprsmeWeb.AprsSymbol
   alias AprsmeWeb.Live.SharedPacketHandler
   alias AprsmeWeb.MapLive.PacketUtils
+  alias Phoenix.HTML
 
   require Logger
 
@@ -120,7 +121,6 @@ defmodule AprsmeWeb.InfoLive.Show do
       "InfoLive received packet update for #{socket.assigns.callsign}: #{inspect(Map.get(incoming_packet, "raw_packet"))}"
     )
 
-    # Get the new packet data
     new_packet = get_latest_packet(socket.assigns.callsign)
     new_packet = if new_packet, do: SharedPacketHandler.enrich_with_device_info(new_packet)
 
@@ -197,7 +197,6 @@ defmodule AprsmeWeb.InfoLive.Show do
   end
 
   defp get_latest_position_packet(callsign) do
-    # Get the most recent packet with valid position data
     Repo.one(
       from(p in Aprsme.Packet,
         where: fragment("upper(?)", p.sender) == ^String.upcase(String.trim(callsign)),
@@ -544,12 +543,12 @@ defmodule AprsmeWeb.InfoLive.Show do
         style =
           "position: relative; width: #{size}px; height: #{size}px; background-image: url(#{overlay_sprite_info.sprite_file}), url(#{sprite_info.sprite_file}); background-position: #{overlay_sprite_info.background_position}, #{sprite_info.background_position}; background-size: #{overlay_sprite_info.background_size}, #{sprite_info.background_size}; background-repeat: no-repeat, no-repeat; image-rendering: pixelated; display: inline-block; vertical-align: middle; margin-bottom: -6px;"
 
-        escaped_style = style |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+        escaped_style = style |> HTML.html_escape() |> HTML.safe_to_string()
 
         raw("<div style=\"#{escaped_style}\"></div>")
       else
         style = AprsSymbol.render_style(symbol_table_id, symbol_code, size)
-        escaped_style = style |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+        escaped_style = style |> HTML.html_escape() |> HTML.safe_to_string()
 
         raw("<div style=\"#{escaped_style}\"></div>")
       end

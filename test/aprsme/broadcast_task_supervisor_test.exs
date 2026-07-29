@@ -7,7 +7,6 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
 
   setup do
     # Ensure the supervisor is started (it should be from application)
-    # Create a test topic for PubSub
     test_topic = "test_topic_#{System.unique_integer()}"
     Phoenix.PubSub.subscribe(Aprsme.PubSub, test_topic)
 

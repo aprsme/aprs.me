@@ -598,7 +598,6 @@ defmodule Aprsme.Is do
   def dispatch(message) do
     case Aprs.parse(message) do
       {:ok, parsed_message} ->
-        # Store the packet in the database for future replay
         # Use GenStage pipeline for efficient batch processing
         try do
           # Set received_at and convert struct to map — PacketConsumer.prepare_packet_for_insert

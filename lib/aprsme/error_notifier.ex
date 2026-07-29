@@ -8,6 +8,8 @@ defmodule Aprsme.ErrorNotifier do
 
   import Swoosh.Email
 
+  alias Phoenix.HTML
+
   require Logger
 
   @doc """
@@ -90,19 +92,18 @@ defmodule Aprsme.ErrorNotifier do
     view = occurrence.context["live_view.view"] || "Unknown view"
     path = occurrence.context["request.path"] || "Unknown path"
 
-    # Get the error URL
     error_url = "https://aprs.me/dev/error-tracker/errors/#{occurrence.error_id}"
 
     # Escape all user-controlled fields to prevent XSS
-    escaped_error_id = occurrence.error_id |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+    escaped_error_id = occurrence.error_id |> HTML.html_escape() |> HTML.safe_to_string()
 
     escaped_reason =
-      occurrence.reason |> String.slice(0..199) |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+      occurrence.reason |> String.slice(0..199) |> HTML.html_escape() |> HTML.safe_to_string()
 
-    escaped_location = error_location |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-    escaped_view = view |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-    escaped_path = path |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
-    escaped_url = error_url |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+    escaped_location = error_location |> HTML.html_escape() |> HTML.safe_to_string()
+    escaped_view = view |> HTML.html_escape() |> HTML.safe_to_string()
+    escaped_path = path |> HTML.html_escape() |> HTML.safe_to_string()
+    escaped_url = error_url |> HTML.html_escape() |> HTML.safe_to_string()
 
     """
     <div style="max-width: 600px; margin: 0 auto; padding: 20px; font-family: system-ui, -apple-system, sans-serif;">

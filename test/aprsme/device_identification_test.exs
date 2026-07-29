@@ -435,7 +435,6 @@ defmodule Aprsme.DeviceIdentificationTest do
     end
 
     test "handles non-wildcard exact match" do
-      # Insert a device with an exact identifier (no ?).
       Repo.delete_all(Devices)
 
       Repo.insert!(%Devices{

@@ -100,7 +100,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   """
   @spec has_weather_data?(map()) :: boolean()
   def has_weather_data?(packet) do
-    case Map.get(packet, :has_weather) || Map.get(packet, "has_weather") do
+    case Map.get(packet, :has_weather) do
       nil ->
         Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
           value = get_packet_field(packet, field, nil)
@@ -135,8 +135,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
         case Map.get(packet, to_string(field)) do
           nil ->
             de =
-              Map.get(packet, :data_extended) ||
-                Map.get(packet, "data_extended", %{}) || %{}
+              Map.get(packet, :data_extended) || %{}
 
             Map.get(de, field) || Map.get(de, to_string(field)) || default
 
@@ -190,7 +189,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   """
   @spec get_timestamp(map()) :: String.t()
   def get_timestamp(packet) do
-    received_at = Map.get(packet, :received_at) || Map.get(packet, "received_at")
+    received_at = Map.get(packet, :received_at)
 
     case received_at do
       nil ->

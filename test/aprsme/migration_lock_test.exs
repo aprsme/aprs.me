@@ -6,7 +6,6 @@ defmodule Aprsme.MigrationLockTest do
   @lock_id 8_764_293_847_291
 
   setup do
-    # Ensure the advisory lock is released before each test.
     # Advisory locks are session-level, so we need to make sure none
     # are left over from a previous test.
     Repo.query("SELECT pg_advisory_unlock_all()")

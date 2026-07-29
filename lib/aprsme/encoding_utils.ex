@@ -151,9 +151,7 @@ defmodule Aprsme.EncodingUtils do
   def sanitize_packet_strings(list) when is_list(list), do: Enum.map(list, &sanitize_packet_strings/1)
 
   def sanitize_packet_strings(map) when is_map(map) do
-    Enum.reduce(map, %{}, fn {key, value}, acc ->
-      Map.put(acc, key, sanitize_packet_strings(value))
-    end)
+    Map.new(map, fn {key, value} -> {key, sanitize_packet_strings(value)} end)
   end
 
   def sanitize_packet_strings(binary) when is_binary(binary) do

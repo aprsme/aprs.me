@@ -36,7 +36,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           comment: "Test station 2 in Times Square"
         })
 
-      # Create an old packet that should not be loaded
+      # Should not be loaded — it falls outside the historical time window.
       old_packet =
         packet_fixture(%{
           sender: "TEST3",
@@ -270,7 +270,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
     end
 
     test "does not send historical packets when bounds are invalid", %{conn: conn} do
-      # Create a test packet
       packet_fixture(%{
         sender: "INVALID1",
         base_callsign: "INVALID1",

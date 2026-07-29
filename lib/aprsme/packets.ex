@@ -24,6 +24,8 @@ defmodule Aprsme.Packets do
   """
   @spec store_packet(map()) :: {:ok, struct()} | {:error, :validation_error | :storage_exception}
   def store_packet(packet_data) do
+    packet_data = normalize_packet_keys(packet_data)
+
     with :ok <- validate_sender(packet_data),
          {:ok, sanitized_data} <- sanitize_packet_data(packet_data),
          {:ok, packet_attrs} <- build_packet_attrs(sanitized_data),
@@ -48,7 +50,7 @@ defmodule Aprsme.Packets do
   end
 
   defp validate_sender(packet_data) when is_map(packet_data) do
-    sender = Map.get(packet_data, :sender) || Map.get(packet_data, "sender")
+    sender = Map.get(packet_data, :sender)
 
     if Aprsme.Callsign.valid?(sender) do
       :ok
@@ -58,6 +60,16 @@ defmodule Aprsme.Packets do
   end
 
   defp validate_sender(_packet_data), do: {:error, {:validation_error, "sender: must be a safe APRS identifier"}}
+
+  # Normalize string keys to atoms for consistent access at the API boundary
+  defp normalize_packet_keys(packet_data) when is_map(packet_data) do
+    Map.new(packet_data, fn
+      {key, value} when is_atom(key) -> {key, value}
+      {key, value} when is_binary(key) -> {String.to_existing_atom(key), value}
+    end)
+  end
+
+  defp normalize_packet_keys(packet_data), do: packet_data
 
   # Pattern matching for sanitization
   defp sanitize_packet_data(packet_data) do
@@ -393,7 +405,7 @@ defmodule Aprsme.Packets do
 
   defp maybe_filter_by_callsign(query, _), do: query
 
-  defp maybe_filter_by_bounds(query, bounds) when is_list(bounds) and length(bounds) == 4 do
+  defp maybe_filter_by_bounds(query, [_, _, _, _] = bounds) do
     QueryBuilder.within_bounds(query, bounds)
   end
 

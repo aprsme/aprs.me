@@ -951,8 +951,8 @@ defmodule Aprsme.PacketConsumerTest do
       :erlang.garbage_collect()
       memory_before = :erlang.memory(:total)
 
-      # Create a smaller, more focused batch of packets
-      # Reduced from 5000 to 1000 packets and smaller payloads
+      # Reduced from 5000 to 1000 packets and smaller payloads to keep
+      # memory usage within test environment limits.
       events =
         for i <- 1..1000 do
           %{

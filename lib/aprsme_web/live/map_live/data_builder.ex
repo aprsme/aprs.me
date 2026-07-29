@@ -17,6 +17,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   proper coordinate validation, symbol rendering, and weather data processing.
   """
 
+  alias Aprsme.WeatherCache
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
@@ -41,7 +42,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       |> Enum.map(&display_name/1)
       |> Enum.uniq()
 
-    Aprsme.WeatherCache.cache_weather_callsigns(callsigns)
+    WeatherCache.cache_weather_callsigns(callsigns)
 
     packets_map
     |> Enum.map(fn {_callsign, packet} ->
@@ -499,10 +500,10 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
   @spec has_weather_packets?(String.t()) :: boolean()
   defp has_weather_packets?(callsign) when is_binary(callsign) do
-    case Aprsme.WeatherCache.weather_callsign?(callsign) do
+    case WeatherCache.weather_callsign?(callsign) do
       :unknown ->
-        Aprsme.WeatherCache.cache_weather_callsigns([callsign])
-        Aprsme.WeatherCache.weather_callsign?(callsign) == true
+        WeatherCache.cache_weather_callsigns([callsign])
+        WeatherCache.weather_callsign?(callsign) == true
 
       result when is_boolean(result) ->
         result
@@ -584,7 +585,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   # Helper to get packet ID
   @spec get_packet_id(map()) :: any()
   defp get_packet_id(packet) do
-    Map.get(packet, :id) || Map.get(packet, "id")
+    Map.get(packet, :id)
   end
 
   # Helper to get packet received_at datetime

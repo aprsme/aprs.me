@@ -28,7 +28,7 @@ defmodule Aprsme.PacketsTest do
 
       assert {:ok, packet} = Packets.store_packet(packet_data)
       assert packet.sender == "TEST1"
-      # Handle the fact that lat/lon may be stored as Decimal
+      # lat/lon may be stored as Decimal, not float, depending on Ecto config.
       lat_value = if is_struct(packet.lat, Decimal), do: Decimal.to_float(packet.lat), else: packet.lat
       lon_value = if is_struct(packet.lon, Decimal), do: Decimal.to_float(packet.lon), else: packet.lon
       assert Float.round(lat_value, 4) == 39.8333
@@ -164,7 +164,6 @@ defmodule Aprsme.PacketsTest do
       }
 
       assert {:ok, packet} = Packets.store_packet(packet_data)
-      # Verify the packet was stored successfully
       assert packet.sender == "TEST7"
     end
   end
@@ -1066,7 +1065,6 @@ defmodule Aprsme.PacketsTest do
 
   describe "get_oldest_packet_timestamp/0" do
     test "returns timestamp of oldest packet" do
-      # Create an old packet
       now = DateTime.utc_now()
       old_time = DateTime.add(now, -365 * 24 * 3600, :second)
 
@@ -1308,7 +1306,6 @@ defmodule Aprsme.PacketsTest do
     test "only returns SSIDs with recent packets" do
       now = DateTime.utc_now()
 
-      # Create a recent packet
       PacketsFixtures.packet_fixture(%{
         sender: "RECENT-1",
         base_callsign: "RECENT",

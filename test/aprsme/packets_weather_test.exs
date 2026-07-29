@@ -8,7 +8,6 @@ defmodule Aprsme.PacketsWeatherTest do
       # Simulate a real APRS weather packet with correct format
       raw_packet = "TEST-1>APRS,WIDE1-1,WIDE2-2:!3216.46N/09647.82W_180/010g015t072r000p000h45b10132"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       # Create packet data as it would come from the parser
@@ -43,7 +42,6 @@ defmodule Aprsme.PacketsWeatherTest do
       # Simulate a real APRS weather packet with correct format
       raw_packet = "WEATHER-1>APRS,WIDE1-1:!3216.46N/09647.82W_270/012g018t085r000p000h60b10150"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       packet_data = %{
@@ -75,7 +73,6 @@ defmodule Aprsme.PacketsWeatherTest do
       # Simulate a real APRS packet with weather data in comment
       raw_packet = "COMMENT-1>APRS,WIDE1-1:!3216.46N/09647.82W>090/008g012t095r000p000h70b10200"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       packet_data = %{
@@ -106,7 +103,6 @@ defmodule Aprsme.PacketsWeatherTest do
       # Simulate a real APRS packet without weather data
       raw_packet = "REGULAR-1>APRS,WIDE1-1:!3216.46N/09647.82W>Just a regular packet"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       packet_data = %{
@@ -141,7 +137,6 @@ defmodule Aprsme.PacketsWeatherTest do
       raw_packet1 = "BATCH1-1>APRS,WIDE1-1:!3216.46N/09647.82W_200/010g015t070r000p000h50b10120"
       raw_packet2 = "BATCH2-1>APRS,WIDE1-1:!3216.46N/09647.82W_220/012g018t075r000p000h55b10140"
 
-      # Parse the packets using the real APRS parser
       {:ok, parsed_packet1} = Aprs.parse(raw_packet1)
       {:ok, parsed_packet2} = Aprs.parse(raw_packet2)
 
@@ -194,7 +189,6 @@ defmodule Aprsme.PacketsWeatherTest do
       # Simulate a real APRS weather packet with snow data
       raw_packet = "SNOW-1>APRS,WIDE1-1:!3216.46N/09647.82W_180/010g015t072r000p000h45b10132s005"
 
-      # Parse the packet using the real APRS parser
       {:ok, parsed_packet} = Aprs.parse(raw_packet)
 
       packet_data = %{
