@@ -11,7 +11,6 @@ defmodule AprsmeWeb.MapLive.Index do
     only: [push_event: 3, put_flash: 3]
 
   alias Aprsme.Packets
-  alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.MapLive.BoundsUpdater
@@ -206,22 +205,16 @@ defmodule AprsmeWeb.MapLive.Index do
 
       # Update packet age threshold based on trail duration
       hours = String.to_integer(trail_duration)
-      new_threshold = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
-      socket = assign(socket, packet_age_threshold: new_threshold)
+
+      socket =
+        if trail_duration == socket.assigns.trail_duration do
+          socket
+        else
+          assign(socket, packet_age_threshold: DateTime.add(DateTime.utc_now(), -hours * 3600, :second))
+        end
 
       # If map is ready, update the client-side map and trail duration
-      socket =
-        if socket.assigns.map_ready do
-          socket
-          |> push_event("zoom_to_location", %{
-            lat: map_center.lat,
-            lng: map_center.lng,
-            zoom: map_zoom
-          })
-          |> push_event("update_trail_duration", %{duration_hours: hours})
-        else
-          socket
-        end
+      socket = maybe_push_map_update(socket, map_center, map_zoom, hours)
 
       # Trigger cleanup and reload if settings changed
       if socket.assigns[:map_ready] do
@@ -230,6 +223,19 @@ defmodule AprsmeWeb.MapLive.Index do
       end
 
       {:noreply, socket}
+    end
+  end
+
+  defp maybe_push_map_update(socket, map_center, map_zoom, hours) do
+    if socket.assigns.map_ready and
+         (map_center.lat != socket.assigns.map_center.lat or
+            map_center.lng != socket.assigns.map_center.lng or
+            map_zoom != socket.assigns.map_zoom) do
+      socket
+      |> push_event("zoom_to_location", %{lat: map_center.lat, lng: map_center.lng, zoom: map_zoom})
+      |> push_event("update_trail_duration", %{duration_hours: hours})
+    else
+      socket
     end
   end
 
@@ -400,25 +406,8 @@ defmodule AprsmeWeb.MapLive.Index do
       # Clear the timer reference since we're processing this update
       socket = assign(socket, bounds_update_timer: nil, pending_bounds: nil)
 
-      # Check if we need to process this bounds update
-      should_process =
-        !socket.assigns[:initial_bounds_loaded] or
-          socket.assigns[:needs_initial_historical_load] or
-          not BoundsUtils.compare_bounds(map_bounds, socket.assigns.map_bounds)
-
-      Logger.debug(
-        "handle_info_process_bounds_update - should_process: #{should_process}, initial_bounds_loaded: #{socket.assigns[:initial_bounds_loaded]}, needs_initial_historical_load: #{socket.assigns[:needs_initial_historical_load]}"
-      )
-
-      if should_process do
-        Logger.debug("Processing bounds update: #{inspect(map_bounds)}")
-        socket = BoundsUpdater.process_bounds_update(map_bounds, socket)
-        socket = assign(socket, initial_bounds_loaded: true)
-        {:noreply, socket}
-      else
-        Logger.debug("Skipping bounds update - no change detected")
-        {:noreply, socket}
-      end
+      socket = BoundsUpdater.process_bounds_update(map_bounds, socket)
+      {:noreply, socket}
     end
   end
 
@@ -441,6 +430,8 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
+  # Fallback path: only reached when PacketBatcher is not running (e.g., during
+  # batcher restart window). In normal operation, packets route through the batcher.
   defp handle_info_postgres_packet(packet, socket) do
     # Check if we're tracking a specific callsign
     # Only process if this packet is from the tracked callsign
@@ -491,6 +482,8 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp process_packet_batch(packets, socket) do
+    # Build marker/removal lists by prepending (O(1)) then reverse at the end.
+    # Batch size is capped at 10, so the double-pass cost is negligible.
     Enum.reduce(packets, {socket, [], []}, fn packet, {acc_socket, markers, removals} ->
       {new_socket, marker_data, removed_id} = process_packet_for_batch(packet, acc_socket)
       markers = if marker_data, do: [marker_data | markers], else: markers
@@ -586,196 +579,6 @@ defmodule AprsmeWeb.MapLive.Index do
 
   defp bottom_controls(assigns) do
     ~H"""
-    <%!-- Existing bottom controls code will go here --%>
-    <style>
-      .locate-button {
-        position: absolute;
-        left: 12px;
-        top: 100px;
-        z-index: 1000;
-        background: white;
-        border: 2px solid rgba(0,0,0,0.2);
-        border-radius: 4px;
-        padding: 5px;
-        cursor: pointer;
-        color: #333;
-      }
-
-      .locate-button:hover {
-        background: #f4f4f4;
-      }
-
-      /* Mobile: larger touch targets push zoom controls taller */
-      @media (max-width: 1023px) {
-        .locate-button {
-          top: 110px;
-          width: 44px;
-          height: 44px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-        }
-      }
-
-      .aprs-marker {
-        background: transparent !important;
-        border: none !important;
-      }
-
-      .historical-marker {
-        opacity: 0.7;
-      }
-
-      .aprs-popup {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        font-size: 12px;
-        line-height: 1.4;
-        max-width: 200px;
-      }
-
-      .aprs-callsign {
-        font-size: 14px;
-        font-weight: bold;
-        color: #1e40af;
-        margin-bottom: 4px;
-      }
-
-      .aprs-info-link {
-        font-size: 11px;
-        color: #007cba;
-        text-decoration: none;
-        font-weight: normal;
-        margin-left: 8px;
-        padding: 2px 4px;
-        border-radius: 3px;
-        transition: background-color 0.2s;
-      }
-
-      .aprs-info-link:hover {
-        background-color: rgba(0, 124, 186, 0.1);
-        text-decoration: none;
-      }
-
-      .aprs-comment {
-        color: #374151;
-        margin-bottom: 4px;
-        word-wrap: break-word;
-      }
-
-      .aprs-coords {
-        color: #6b7280;
-        font-size: 11px;
-        font-family: monospace;
-      }
-
-      .aprs-timestamp {
-        color: #6b7280;
-        font-size: 11px;
-        font-family: monospace;
-        padding-top: 4px;
-      }
-
-      /* Leaflet popup improvements for APRS data */
-      .leaflet-popup-content-wrapper {
-        border-radius: 8px;
-      }
-
-      .leaflet-popup-content {
-        margin: 8px 12px;
-      }
-
-      /* Slideover panel styles */
-      .slideover-panel {
-        position: fixed;
-        top: 0;
-        right: 0;
-        height: 100vh;
-        background: white;
-        box-shadow: -4px 0 16px rgba(0, 0, 0, 0.1);
-        z-index: 1000;
-        display: flex;
-        flex-direction: column;
-        transition: transform 0.3s ease-in-out;
-        overflow: hidden;
-        box-sizing: border-box;
-      }
-
-      @media (prefers-color-scheme: dark) {
-        .slideover-panel {
-          background: rgb(15 23 42); /* slate-900 */
-          box-shadow: -4px 0 16px rgba(0, 0, 0, 0.3);
-        }
-      }
-
-      /* Ensure proper box-sizing for all children */
-      .slideover-panel * {
-        box-sizing: border-box;
-      }
-
-      /* Desktop styles */
-      @media (min-width: 1024px) {
-        .slideover-panel {
-          width: 352px;
-          transform: translateX(0);
-        }
-
-        .slideover-panel.slideover-closed {
-          transform: translateX(100%);
-        }
-      }
-
-      /* Mobile styles - override the desktop styles */
-      @media (max-width: 1023px) {
-        .slideover-panel {
-          width: 90vw !important;
-          max-width: 400px;
-        }
-
-        .slideover-panel.slideover-closed {
-          transform: translateX(100%);
-        }
-
-        .slideover-panel.slideover-open {
-          transform: translateX(0);
-        }
-      }
-
-      /* Slideover toggle button */
-      .slideover-toggle {
-        position: fixed;
-        top: 50%;
-        transform: translateY(-50%);
-        z-index: 999;
-        background: white;
-        color: #374151;
-        border: 2px solid rgba(0, 0, 0, 0.1);
-        border-radius: 8px 0 0 8px;
-        padding: 12px 8px;
-        cursor: pointer;
-        transition: all 0.3s ease-in-out;
-        box-shadow: -2px 0 8px rgba(0, 0, 0, 0.1);
-      }
-
-      .slideover-toggle.slideover-open {
-        right: 352px;
-      }
-
-      .slideover-toggle.slideover-closed {
-        right: 0;
-        border-right: none;
-      }
-
-      @media (max-width: 1023px) {
-        .slideover-toggle.slideover-open {
-          display: none;
-        }
-      }
-
-      .slideover-toggle:hover {
-        background: #f3f4f6;
-      }
-    </style>
-
     <!-- Slideover Toggle Button -->
     <button
       class={["slideover-toggle", if(@slideover_open, do: "slideover-open", else: "slideover-closed")]}

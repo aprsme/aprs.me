@@ -246,6 +246,9 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
+  # credo:disable-for-next-line
+  # TODO: Consider lazy popup generation (render on marker click via client-side
+  # template) to avoid building 5000+ popup HTML strings on initial historical load.
   defp render_popup(data) do
     data
     |> PopupComponent.popup()
@@ -520,10 +523,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   end
 
   defp convert_tuples_to_strings(list) when is_list(list) do
-    # Use Stream for memory efficiency on large lists
-    list
-    |> Stream.map(&convert_tuples_to_strings/1)
-    |> Enum.to_list()
+    Enum.map(list, &convert_tuples_to_strings/1)
   end
 
   defp convert_tuples_to_strings(tuple) when is_tuple(tuple) do

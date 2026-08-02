@@ -324,11 +324,14 @@ defmodule AprsmeWeb.MapLive.Events do
     zoom = clamp_zoom(zoom)
     map_center = %{lat: lat, lng: lng}
 
-    socket = update_map_state(socket, map_center, zoom)
-    socket = handle_url_update(socket, lat, lng, zoom)
-    socket = process_bounds_from_params(socket, params)
-
-    {:noreply, socket}
+    if map_center != socket.assigns.map_center or zoom != socket.assigns.map_zoom do
+      socket = update_map_state(socket, map_center, zoom)
+      socket = handle_url_update(socket, lat, lng, zoom)
+      socket = process_bounds_from_params(socket, params)
+      {:noreply, socket}
+    else
+      {:noreply, socket}
+    end
   end
 
   @spec handle_error_boundary_triggered(String.t(), String.t(), String.t(), Socket.t()) :: {:noreply, Socket.t()}

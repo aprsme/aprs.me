@@ -6,6 +6,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.MapLive.DataBuilder
+  alias AprsmeWeb.MapLive.HistoricalLoader
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
 
@@ -153,12 +154,15 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
     LiveView.push_event(socket, "remove_markers_batch", %{ids: marker_ids})
   end
 
-  # Placeholder for historical loading function - this should be moved to HistoricalLoader
   defp start_progressive_historical_loading(socket) do
-    # This function should be moved to HistoricalLoader module
-    socket
+    HistoricalLoader.start_progressive_historical_loading(socket)
   end
 
+  # credo:disable-for-next-line
+  # TODO: Add hop-distance filtering (100km threshold) to match client-side
+  # TrailManager segmentation. Currently shows all time-filtered positions
+  # as a single polyline, which can create misleading long lines for
+  # stations that jump between widely separated locations.
   defp trail_packets_for_callsign(visible_packets, historical_packets, callsign, threshold) do
     (Map.values(visible_packets) ++ Map.values(historical_packets))
     |> Enum.reduce(%{}, fn p, acc ->

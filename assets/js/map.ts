@@ -563,22 +563,33 @@ let MapAPRSMap = {
         const wasUnclustered = self.lastZoom !== undefined && self.lastZoom >= DISABLE_CLUSTERING_AT_ZOOM;
         const isUnclustered = currentZoom >= DISABLE_CLUSTERING_AT_ZOOM;
         if (self.oms && (wasUnclustered !== isUnclustered || self.lastZoom === undefined)) {
+          // Preserve spiderfied state before clearing OMS
+          const spiderfiedMarkers: Marker[] = [];
+          self.markers.forEach((marker) => {
+            if ((marker as any)._omsData) {
+              spiderfiedMarkers.push(marker);
+            }
+          });
           self.oms.clearMarkers();
           self.markers.forEach((marker, id) => {
             const markerState = self.markerStates.get(String(id));
             const shouldAddToOms =
               markerState?.is_most_recent_for_callsign === true ||
               (markerState?.is_most_recent_for_callsign == null &&
-                !marker._isHistorical);
+                !(marker as APRSMarker)._isHistorical);
             if (
               marker &&
-              !marker._isClusterMarker &&
+              !(marker as APRSMarker)._isClusterMarker &&
               markerState &&
               shouldAddToOms
             ) {
               self.oms.addMarker(marker);
             }
           });
+          // Re-spiderfy markers that were spiderfied before the rebuild
+          if (spiderfiedMarkers.length > 0 && self.oms) {
+            try { self.oms.spiderfy(); } catch (e) { /* OMS may not support programmatic spiderfy */ }
+          }
         }
 
         // Hide trails when markers are clustered, show when unclustered
@@ -2027,6 +2038,20 @@ let MapAPRSMap = {
     marker.addTo(self.markerLayer);
     self.markers.set(data.id, marker);
 
+    // Cap total markers to prevent unbounded memory growth
+    if (self.markers.size > 10000) {
+      // Remove oldest historical markers first
+      const historicalIds: string[] = [];
+      self.markerStates.forEach((state, id) => {
+        if (state.historical && !state.is_most_recent_for_callsign) {
+          historicalIds.push(id);
+        }
+      });
+      // Remove oldest 1000 historical markers
+      const toRemove = historicalIds.slice(0, 1000);
+      toRemove.forEach((id) => self.removeMarkerWithoutTrail(id));
+    }
+
     // Make sure historical markers and trails stay visible
     if (data.historical || data.is_most_recent_for_callsign) {
       if (self.trailLayer && self.trailLayer.bringToFront) {
@@ -2273,6 +2298,20 @@ let MapAPRSMap = {
         }
       }
     });
+
+    // Rebuild OMS with preserved markers
+    if (self.oms) {
+      markersToPreserve.forEach((marker, id) => {
+        const state = self.markerStates!.get(String(id));
+        const shouldAddToOms =
+          state?.is_most_recent_for_callsign === true ||
+          (state?.is_most_recent_for_callsign == null &&
+            !(marker as APRSMarker)._isHistorical);
+        if (!(marker as APRSMarker)._isClusterMarker && shouldAddToOms) {
+          try { self.oms!.addMarker(marker); } catch (e) { /* ignore */ }
+        }
+      });
+    }
 
     // Don't clear trails - keep them visible
     // if (self.trailManager) {

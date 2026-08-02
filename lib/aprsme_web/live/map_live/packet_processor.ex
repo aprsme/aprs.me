@@ -86,12 +86,12 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   defp dispatch_visibility(_, _packet, _lat, _lon, _callsign_key, socket), do: socket
 
   # A station's marker is moved only if we can compare the two coordinates AND
-  # the delta exceeds the 50-meter significance threshold. Any missing/invalid
+  # the delta exceeds the 20-meter significance threshold. Any missing/invalid
   # existing coordinate means "not a significant move" (keep existing marker).
   defp moved_significantly?(existing_packet, new_lat, new_lon) do
     case CoordinateUtils.get_coordinates(existing_packet) do
       {elat, elon, _} when is_number(elat) and is_number(elon) ->
-        GeoUtils.significant_movement?(elat, elon, new_lat, new_lon, 50)
+        GeoUtils.significant_movement?(elat, elon, new_lat, new_lon, 20)
 
       _ ->
         false

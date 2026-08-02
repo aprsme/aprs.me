@@ -24,6 +24,7 @@ export interface TrailState {
   trail?: Polyline;
   dots?: CircleMarker[];
   color?: string;
+  center?: { lat: number; lng: number } | null; // cached center, null = not computed
 }
 
 export class TrailManager {
@@ -55,7 +56,7 @@ export class TrailManager {
     "#00BFA5", // Aquamarine
   ];
   private proximityThreshold: number = 5.5; // kilometers
-  private minMovementThreshold: number = 0.1; // km - minimum total distance to show a trail
+  private minMovementThreshold: number = 0.02; // km (matches server-side 20m threshold)
   // km - max distance between consecutive points before breaking the trail.
   // Must tolerate legitimately fast movers (aircraft, balloons, high-altitude)
   // reporting ~1/min — too-tight values leave gaps between real movements.
@@ -66,6 +67,8 @@ export class TrailManager {
   private trailHoverDebounceTimer?: ReturnType<typeof setTimeout>;
   private lastHoveredPath?: string;
   private isDestroyed: boolean = false;
+  private positionKeys: Map<string, Set<string>> = new Map(); // callsign -> Set<"lat,lng,ts">
+  private usedColors: Set<string> = new Set();
 
   constructor(
     trailLayer: LayerGroup,
@@ -166,27 +169,26 @@ export class TrailManager {
       this.trails.set(baseCallsign, trailState);
     }
 
-    // Check if this position already exists (avoid duplicates)
-    const existingPos = trailState.positions.find(
-      (pos) =>
-        Math.abs(pos.lat - lat) < 0.00001 &&
-        Math.abs(pos.lng - lng) < 0.00001 &&
-        Math.abs(pos.timestamp - timestamp) < 1000, // Within 1 second
-    );
+    // O(1) duplicate detection via position key set
+    const posKey = `${Math.round(lat * 100000)},${Math.round(lng * 100000)},${Math.floor(timestamp / 1000)}`;
+    let keys = this.positionKeys.get(baseCallsign);
+    if (!keys) {
+      keys = new Set<string>();
+      this.positionKeys.set(baseCallsign, keys);
+    }
+    const isDuplicate = keys.has(posKey);
 
-    if (!existingPos) {
+    if (!isDuplicate) {
+      keys.add(posKey);
       // Add new position
       trailState.positions.push({ lat, lng, timestamp, path });
-
+      // Invalidate cached center on position change
+      trailState.center = undefined;
       // Sort positions by timestamp to maintain chronological order
       trailState.positions.sort((a, b) => a.timestamp - b.timestamp);
-
       // Limit the number of positions per trail
       if (trailState.positions.length > this.maxPositionsPerTrail) {
-        // Keep the most recent positions
-        trailState.positions = trailState.positions.slice(
-          -this.maxPositionsPerTrail,
-        );
+        trailState.positions = trailState.positions.slice(-this.maxPositionsPerTrail);
       }
     }
 
@@ -310,7 +312,10 @@ export class TrailManager {
       )
         return;
 
-      const otherCenter = this.getTrailCenter(trailState.positions);
+      const otherCenter = trailState.center ?? this.getTrailCenter(trailState.positions);
+      if (trailState.center === undefined && otherCenter) {
+        trailState.center = otherCenter; // cache for reuse
+      }
       if (!otherCenter) return;
 
       const distance = this.calculateDistance(
@@ -333,17 +338,10 @@ export class TrailManager {
     baseCallsign: string,
     positions: PositionHistory[],
   ): string {
-    // Collect all colors currently used by other trails
-    const usedColors = new Set<string>();
-    this.trails.forEach((trailState, callsign) => {
-      if (callsign !== baseCallsign && trailState.color) {
-        usedColors.add(trailState.color);
-      }
-    });
-
     // First priority: pick a color not used by any existing trail
     for (const color of this.colorPalette) {
-      if (!usedColors.has(color)) {
+      if (!this.usedColors.has(color)) {
+        this.usedColors.add(color);
         return color;
       }
     }
@@ -541,6 +539,8 @@ export class TrailManager {
         trailState.dots.forEach((dot) => this.trailLayer.removeLayer(dot));
       }
       this.trails.delete(baseCallsign);
+      if (trailState.color) this.usedColors.delete(trailState.color);
+      this.positionKeys.delete(baseCallsign);
     }
   }
 
@@ -551,6 +551,8 @@ export class TrailManager {
       this.trailHoverDebounceTimer = undefined;
     }
     this.lastHoveredPath = undefined;
+    this.usedColors.clear();
+    this.positionKeys.clear();
     this.trails.forEach((_, markerId) => {
       this.removeTrail(markerId);
     });
@@ -571,7 +573,10 @@ export class TrailManager {
 
   cleanupOldPositions() {
     // Don't clean up historical positions - only clean up very old live positions
-    const veryOldCutoff = Date.now() - 24 * 60 * 60 * 1000; // 24 hours
+    // Use trailDuration as the cleanup window, with a 24h minimum floor
+    // to prevent unbounded memory growth from very long durations
+    const cleanupWindow = Math.min(this.trailDuration, 24 * 60 * 60 * 1000);
+    const veryOldCutoff = Date.now() - cleanupWindow;
     this.trails.forEach((trailState, markerId) => {
       const originalLength = trailState.positions.length;
       trailState.positions = trailState.positions.filter((pos) => {

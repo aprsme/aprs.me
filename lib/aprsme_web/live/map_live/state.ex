@@ -25,10 +25,10 @@ defmodule AprsmeWeb.MapLive.State do
       page_title: "APRS Map",
       station_popup_open: false,
       map_bounds: %{
-        north: 49.0,
-        south: 24.0,
-        east: -66.0,
-        west: -125.0
+        north: 85.0,
+        south: -60.0,
+        east: 180.0,
+        west: -180.0
       },
       map_center: UrlParams.default_center(),
       map_zoom: UrlParams.default_zoom(),

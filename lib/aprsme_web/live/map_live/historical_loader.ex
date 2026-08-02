@@ -55,7 +55,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     socket = cancel_pending_loads(socket)
 
     # Add a failsafe timeout to prevent infinite loading
-    Process.send_after(self(), {:historical_loading_timeout, new_generation}, 30_000)
+    Process.send_after(self(), {:historical_loading_timeout, new_generation}, 15_000)
 
     # For high zoom levels, load everything in one batch for maximum speed
     zoom = socket.assigns.map_zoom || 5
