@@ -4,7 +4,7 @@ metadata:
   name: aprs
   namespace: aprs
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: RollingUpdate
     rollingUpdate:
