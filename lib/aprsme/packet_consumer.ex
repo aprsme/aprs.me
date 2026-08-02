@@ -259,27 +259,25 @@ defmodule Aprsme.PacketConsumer do
 
   @spec process_chunk(list(map())) :: {non_neg_integer(), non_neg_integer()}
   defp process_chunk(packets) do
-    # Use Stream for memory-efficient packet preparation
-    # Note: truncate_datetimes_to_second is already called inside prepare_packet_for_insert
+    # Use Stream for memory-efficient packet preparation.
     # prepare_packet_for_insert returns {insert_attrs, broadcast_info} or nil
     packet_stream =
       packets
       |> Stream.map(&prepare_packet_for_insert/1)
       |> Stream.reject(&is_nil/1)
 
-    # Separate valid and invalid packets using Stream
-    {valid_pairs, invalid_count} =
-      Enum.reduce(packet_stream, {[], 0}, fn {insert_attrs, _bcast} = pair, {valid_acc, invalid_acc} ->
+    # Single pass: classify valid/invalid and split insert/bcasts
+    {valid_inserts_rev, valid_bcasts_rev, invalid_count} =
+      Enum.reduce(packet_stream, {[], [], 0}, fn {insert_attrs, bcast}, {inserts, bcasts, invalid} ->
         if valid_packet?(insert_attrs) do
-          {[pair | valid_acc], invalid_acc}
+          {[insert_attrs | inserts], [bcast | bcasts], invalid}
         else
-          {valid_acc, invalid_acc + 1}
+          {inserts, bcasts, invalid + 1}
         end
       end)
 
-    # Reverse to maintain order and split into parallel lists
-    valid_pairs = Enum.reverse(valid_pairs)
-    valid_inserts = Enum.map(valid_pairs, fn {insert, _bcast} -> insert end)
+    valid_inserts = Enum.reverse(valid_inserts_rev)
+    valid_bcasts = Enum.reverse(valid_bcasts_rev)
 
     # Insert valid packets in batch
     # Optimized for PostgreSQL with synchronous_commit=off
@@ -296,7 +294,7 @@ defmodule Aprsme.PacketConsumer do
     try do
       {inserted_count, _} = Repo.insert_all(Aprsme.Packet, valid_inserts, insert_opts)
 
-      _ = broadcast_packets_async(Enum.map(valid_pairs, fn {_insert, bcast} -> bcast end))
+      _ = broadcast_packets_async(valid_bcasts)
 
       {inserted_count, invalid_count}
     rescue
@@ -304,6 +302,7 @@ defmodule Aprsme.PacketConsumer do
         Logger.error("Batch insert failed: #{inspect(error)}, falling back to individual inserts")
 
         # Fall back to individual inserts so partial success is possible
+        valid_pairs = Enum.zip(valid_inserts, valid_bcasts)
         {fallback_inserted, fallback_bcasts} = insert_individually(valid_pairs)
 
         # Broadcast whatever was successfully inserted
@@ -312,7 +311,7 @@ defmodule Aprsme.PacketConsumer do
             broadcast_packets_async(fallback_bcasts)
           end
 
-        {fallback_inserted, invalid_count + length(valid_pairs) - fallback_inserted}
+        {fallback_inserted, invalid_count + length(valid_inserts) - fallback_inserted}
     end
   end
 
@@ -406,24 +405,18 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp prepare_packet_for_insert(packet_data) do
-    # Reuse the received_at stamped in Is.dispatch; fall back if missing.
-    # packet_data is already a plain map — Is.dispatch ran struct_to_map before submitting.
-    current_time =
-      case Map.get(packet_data, :received_at) do
-        %DateTime{} = dt -> DateTime.truncate(dt, :microsecond)
-        _ -> DateTime.truncate(DateTime.utc_now(), :microsecond)
-      end
-
-    attrs = Map.put(packet_data, :received_at, current_time)
+    # received_at is stamped at second precision in Is.dispatch.
+    current_time = Map.get(packet_data, :received_at) || DateTime.truncate(DateTime.utc_now(), :second)
 
     # Extract additional data from the parsed packet including raw packet
-    attrs = Aprsme.Packet.extract_additional_data(attrs, attrs[:raw_packet] || "")
+    attrs = Aprsme.Packet.extract_additional_data(packet_data, packet_data[:raw_packet] || "")
+    attrs = Map.put_new(attrs, :received_at, current_time)
 
     # Detect and set item/object fields
     attrs = detect_item_or_object(attrs)
 
-    # Sanitize packet data to prevent database field overflow
-    attrs = Aprsme.PacketSanitizer.sanitize_packet(attrs)
+    # Sanitize packet data (truncate + encoding) in one pass
+    attrs = Aprsme.PacketSanitizer.sanitize_packet_with_encoding(attrs)
 
     # Normalize data_type to string if it's an atom
     attrs = normalize_data_type(attrs)
@@ -437,7 +430,6 @@ defmodule Aprsme.PacketConsumer do
       |> convert_coordinate_field_names()
       |> convert_field_names()
       |> normalize_packet_attrs()
-      |> set_received_at()
       |> patch_lat_lon_from_data_extended()
       |> then(fn attrs ->
         {lat, lon} = extract_position(attrs)
@@ -447,16 +439,13 @@ defmodule Aprsme.PacketConsumer do
       |> then(fn attrs ->
         Map.put(attrs, :device_identifier, Aprsme.DeviceParser.extract_device_identifier(attrs))
       end)
-      |> sanitize_packet_strings()
+      |> Map.delete(:data_extended)
       |> create_location_geometry()
       |> Map.put(:inserted_at, current_time)
       |> Map.put(:updated_at, current_time)
       |> Map.put(:id, Ecto.UUID.generate())
       |> Map.delete("id")
-      |> Map.delete(:data_extended)
       |> normalize_numeric_types()
-      |> truncate_datetimes_to_second()
-      |> set_has_weather()
 
     insert_attrs = remove_non_schema_fields(enriched)
     bcast_info = build_broadcast_info(enriched)
@@ -494,16 +483,6 @@ defmodule Aprsme.PacketConsumer do
       routing_callsign: routing_callsign,
       has_weather: enriched[:has_weather] == true
     }
-  end
-
-  # Compute has_weather from any populated weather field (replaces DB trigger)
-  defp set_has_weather(attrs) do
-    has_weather? =
-      Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
-        not is_nil(Map.get(attrs, field))
-      end)
-
-    Map.put(attrs, :has_weather, has_weather?)
   end
 
   # Helper function to remove fields that exist in parser output but not in database schema
@@ -635,11 +614,6 @@ defmodule Aprsme.PacketConsumer do
     |> Map.put_new(:data_extended, %{})
   end
 
-  defp set_received_at(attrs) do
-    received_at = attrs[:received_at] || DateTime.utc_now()
-    Map.put(attrs, :received_at, received_at)
-  end
-
   defp patch_lat_lon_from_data_extended(attrs) do
     case attrs[:data_extended] do
       %{latitude: lat, longitude: lon} when not is_nil(lat) and not is_nil(lon) ->
@@ -714,7 +688,7 @@ defmodule Aprsme.PacketConsumer do
   defp round_coord(n) when is_float(n), do: Float.round(n, 6)
   defp round_coord(_), do: nil
 
-  # Must run AFTER sanitize_packet_strings so the struct survives intact.
+  # Must run AFTER encoding sanitization so the struct survives intact.
   defp create_location_geometry(%{lat: lat, lon: lon} = attrs)
        when is_float(lat) and is_float(lon) and lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0 do
     Map.put(attrs, :location, %Geo.Point{coordinates: {lon, lat}, srid: 4326})
@@ -729,20 +703,7 @@ defmodule Aprsme.PacketConsumer do
     end
   end
 
-  defp sanitize_packet_strings(value), do: Aprsme.EncodingUtils.sanitize_packet_strings(value)
-
   defp normalize_data_type(attrs), do: Aprsme.EncodingUtils.normalize_data_type(attrs)
-
-  defp truncate_datetimes_to_second(%DateTime{} = dt), do: DateTime.truncate(dt, :second)
-  defp truncate_datetimes_to_second({:ok, %DateTime{} = dt}), do: DateTime.truncate(dt, :second)
-  defp truncate_datetimes_to_second({:error, _reason}), do: nil
-
-  defp truncate_datetimes_to_second(term) when is_map(term) and not is_struct(term) do
-    Map.new(term, fn {k, v} -> {k, truncate_datetimes_to_second(v)} end)
-  end
-
-  defp truncate_datetimes_to_second(list) when is_list(list), do: Enum.map(list, &truncate_datetimes_to_second/1)
-  defp truncate_datetimes_to_second(other), do: other
 
   defp normalize_numeric_types(attrs) do
     # Convert integer values to floats for float fields

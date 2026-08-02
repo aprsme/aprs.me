@@ -522,9 +522,10 @@ defmodule Aprsme.PacketsTest do
         "lon" => -96.0
       }
 
-      # Ecto changesets reject mixed-key maps — we only care that the
-      # get_raw_packet string-key clause was exercised without crashing.
-      assert {:error, :storage_exception} = Packets.store_packet(packet_data)
+      # normalize_packet_keys converts all string keys to atoms, so the
+      # changeset sees a clean map. Verify raw_packet was stored correctly.
+      assert {:ok, packet} = Packets.store_packet(packet_data)
+      assert packet.raw_packet == "STRRAW1>APRS:test packet"
     end
   end
 

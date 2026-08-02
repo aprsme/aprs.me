@@ -50,6 +50,38 @@ defmodule Aprsme.PacketSanitizer do
     Map.new(packet, fn {key, value} -> {key, sanitize_field(key, value)} end)
   end
 
+  @doc """
+  Sanitizes packet data by truncating strings AND encoding-sanitizing them
+  in a single pass. Intended for the hot path after `data_extended` is
+  deleted (no recursive map walking needed).
+  """
+  @spec sanitize_packet_with_encoding(map()) :: map()
+  def sanitize_packet_with_encoding(packet) when is_map(packet) do
+    Map.new(packet, fn {key, value} -> {key, sanitize_field_with_encoding(key, value)} end)
+  end
+
+  defp sanitize_field_with_encoding(:data, value) when is_map(value) do
+    sanitize_data_map_with_encoding(value)
+  end
+
+  defp sanitize_field_with_encoding(key, value) when is_binary(value) do
+    truncated =
+      case Map.get(@max_lengths, key) do
+        nil -> value
+        max_length -> truncate_string(value, max_length)
+      end
+
+    Aprsme.EncodingUtils.sanitize_string(truncated) || ""
+  end
+
+  defp sanitize_field_with_encoding(_key, value), do: value
+
+  defp sanitize_data_map_with_encoding(data) when is_map(data) do
+    Map.new(data, fn {key, value} ->
+      {key, sanitize_data_value(key, value)}
+    end)
+  end
+
   defp sanitize_field(:data, value) when is_map(value) do
     sanitize_data_map(value)
   end

@@ -61,17 +61,14 @@ defmodule Aprsme.PacketFieldWhitelist do
   """
   def allowed_fields, do: @allowed_fields
 
+  @allowed_set MapSet.new(@allowed_fields)
+
   @doc """
   Filters a map to only include allowed fields.
   Handles both atom and string keys.
   """
   def filter_fields(attrs) when is_map(attrs) do
-    attrs
-    |> Enum.filter(fn {key, _value} ->
-      key_str = to_string(key)
-      key_str in @allowed_fields
-    end)
-    |> Map.new()
+    Map.new(Enum.filter(attrs, fn {key, _value} -> MapSet.member?(@allowed_set, to_string(key)) end))
   end
 
   @doc """

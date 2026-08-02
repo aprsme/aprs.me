@@ -602,13 +602,12 @@ defmodule Aprsme.Is do
         try do
           # Set received_at and convert struct to map — PacketConsumer.prepare_packet_for_insert
           # handles extract_additional_data and normalize_data_type, so don't duplicate here.
-          current_time = DateTime.truncate(DateTime.utc_now(), :microsecond)
+          current_time = DateTime.truncate(DateTime.utc_now(), :second)
 
           attrs =
             parsed_message
             |> Map.put(:received_at, current_time)
-            |> Map.put(:raw, message)
-            |> struct_to_map()
+            |> Map.put(:raw_packet, message)
 
           Aprsme.PacketProducer.submit_packet(attrs)
         rescue
@@ -667,25 +666,6 @@ defmodule Aprsme.Is do
   defp default_packet_stats do
     %PacketStats{last_second_timestamp: System.system_time(:second)}
   end
-
-  # Helper function to recursively convert structs to maps
-  # This handles nested structs that Map.from_struct/1 cannot handle
-  @spec struct_to_map(any()) :: any()
-  defp struct_to_map(%{__struct__: struct_type} = struct) do
-    converted_map =
-      struct
-      |> Map.from_struct()
-      |> Map.new(fn {k, v} -> {k, struct_to_map(v)} end)
-
-    # Add type information to help with later processing
-    Map.put(converted_map, :__original_struct__, struct_type)
-  end
-
-  defp struct_to_map(value) when is_list(value) do
-    Enum.map(value, &struct_to_map/1)
-  end
-
-  defp struct_to_map(value), do: value
 
   defp cancel_safety_valve(%{safety_valve_timer: nil}), do: :ok
 

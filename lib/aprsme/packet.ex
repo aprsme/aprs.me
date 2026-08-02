@@ -349,9 +349,6 @@ defmodule Aprsme.Packet do
         %MicE{} = mic_e ->
           extract_from_mic_e(mic_e)
 
-        %{__original_struct__: MicE} = mic_e_map ->
-          extract_from_mic_e_map(mic_e_map)
-
         # Handle ParseError structs gracefully
         %{__struct__: Aprs.Types.ParseError} ->
           %{}
@@ -627,20 +624,6 @@ defmodule Aprsme.Packet do
     |> maybe_put(:symbol_table_id, mic_e[:symbol_table_id])
   end
 
-  # Extract data from converted MicE map (from struct_to_map conversion)
-  defp extract_from_mic_e_map(mic_e_map) do
-    %{}
-    |> maybe_put(:lat, mic_e_map[:latitude])
-    |> maybe_put(:lon, mic_e_map[:longitude])
-    |> maybe_put(:comment, mic_e_map[:message])
-    |> maybe_put(:manufacturer, mic_e_map[:manufacturer])
-    |> maybe_put(:course, mic_e_map[:heading])
-    |> maybe_put(:speed, mic_e_map[:speed])
-    # Use symbol data from MicE if available, otherwise use default car symbol
-    |> maybe_put(:symbol_code, mic_e_map[:symbol_code] || ">")
-    |> maybe_put(:symbol_table_id, mic_e_map[:symbol_table_id] || "/")
-  end
-
   # Extract weather data from various formats, including new wx field
   defp extract_weather_data(attrs, data_extended) do
     weather_data = find_weather_data(data_extended)
@@ -660,8 +643,13 @@ defmodule Aprsme.Packet do
 
   defp process_weather_data(attrs, weather_data) do
     case weather_data do
-      weather when is_map(weather) -> process_map_weather_data(attrs, weather)
-      _ -> attrs
+      weather when is_map(weather) and map_size(weather) > 0 ->
+        attrs
+        |> process_map_weather_data(weather)
+        |> Map.put(:has_weather, true)
+
+      _ ->
+        attrs
     end
   end
 

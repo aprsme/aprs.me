@@ -29,24 +29,7 @@ defmodule Aprsme.PacketExtrasTest do
     end
   end
 
-  describe "extract_additional_data/2 with mic_e_map symbol defaults" do
-    test "uses default '>' symbol_code and '/' symbol_table_id when MicE map omits them" do
-      attrs = %{
-        sender: "MICE-1",
-        data_type: "mic_e",
-        data_extended: %{
-          __original_struct__: Aprs.Types.MicE,
-          latitude: 33.0,
-          longitude: -96.0,
-          message: "MicE comment"
-        }
-      }
-
-      result = Packet.extract_additional_data(attrs, "MICE-1>APRS:`abc")
-      assert result[:symbol_code] == ">"
-      assert result[:symbol_table_id] == "/"
-    end
-
+  describe "extract_from_map struct handling" do
     test "extract_from_map struct branch handles a non-MicE struct via Map.from_struct" do
       # URI is a stdlib struct that survives Map.from_struct without raising.
       ext = %URI{scheme: "https", host: "example.test"}
