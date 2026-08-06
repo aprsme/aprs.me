@@ -78,6 +78,8 @@ spec:
                 secretKeyRef:
                   name: aprs-secrets
                   key: SECRET_KEY_BASE
+            - name: RELEASE_VALIDATE_COMPILE_ENV
+              value: "false"
           envFrom:
             - secretRef:
                 name: aprs-db

@@ -25,13 +25,11 @@ config :aprsme, Aprsme.PromEx,
 
 # Configures the endpoint
 config :aprsme, AprsmeWeb.Endpoint,
-  url: [host: "localhost"],
   render_errors: [
     formats: [html: AprsmeWeb.ErrorHTML, json: AprsmeWeb.ErrorJSON],
     layout: false
   ],
-  pubsub_server: Aprsme.PubSub,
-  live_view: [signing_salt: "dev-signing-salt-local-only"]
+  pubsub_server: Aprsme.PubSub
 
 # Configure Gettext with supported locales from AprsmeWeb.Gettext module
 config :aprsme, AprsmeWeb.Gettext,

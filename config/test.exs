@@ -36,7 +36,9 @@ config :aprsme, Aprsme.Repo,
 # you can enable the server option below.
 config :aprsme, AprsmeWeb.Endpoint,
   adapter: Bandit.PhoenixAdapter,
+  url: [host: "localhost"],
   http: [ip: {127, 0, 0, 1}, port: 4002],
+  live_view: [signing_salt: "test-signing-salt-local-only"],
   secret_key_base: "IV9+ENaw9i8xjReRk4sULRvRgsmFVTGQwQGGrf4G+Q/SFMeHBCNWRlPXQ2YvT36R",
   server: false
 

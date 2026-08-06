@@ -41,7 +41,9 @@ config :aprsme, AprsmeWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   adapter: Bandit.PhoenixAdapter,
+  url: [host: "localhost"],
   http: [ip: {127, 0, 0, 1}, port: 4000],
+  live_view: [signing_salt: "dev-signing-salt-local-only"],
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
