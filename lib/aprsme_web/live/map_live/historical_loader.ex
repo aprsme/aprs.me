@@ -49,7 +49,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     end
 
     # Increment generation to invalidate any in-flight loads
-    new_generation = socket.assigns.loading_generation + 1
+    new_generation = Map.get(socket.assigns, :loading_generation, 0) + 1
 
     # Cancel any pending batch tasks
     socket = cancel_pending_loads(socket)
@@ -99,7 +99,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   end
 
   def load_historical_batch(socket, batch_offset, generation) do
-    if generation == socket.assigns.loading_generation do
+    if generation == Map.get(socket.assigns, :loading_generation, 0) do
       do_load_historical_batch(socket, batch_offset)
     else
       # Stale request, skip
@@ -330,7 +330,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   defp maybe_schedule_next_batch(socket, batch_offset, false) do
     next_batch = batch_offset + 1
-    generation = socket.assigns.loading_generation
+    generation = Map.get(socket.assigns, :loading_generation, 0)
     timer_ref = Process.send_after(self(), {:load_historical_batch, next_batch, generation}, 50)
 
     assign(socket, :pending_batch_tasks, [timer_ref | socket.assigns.pending_batch_tasks])

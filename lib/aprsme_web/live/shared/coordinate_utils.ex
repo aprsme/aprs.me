@@ -23,9 +23,9 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   end
 
   def get_coordinates(packet) do
-    lat = Map.get(packet, :lat)
-    lon = Map.get(packet, :lon)
-    data_extended = Map.get(packet, :data_extended)
+    lat = Map.get(packet, :lat, Map.get(packet, "lat"))
+    lon = Map.get(packet, :lon, Map.get(packet, "lon"))
+    data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended"))
     {lat, lon, data_extended}
   end
 
@@ -64,8 +64,8 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   """
   @spec has_position_data?(map()) :: boolean()
   def has_position_data?(packet) do
-    lat = Map.get(packet, :lat)
-    lon = Map.get(packet, :lon)
+    lat = Map.get(packet, :lat, Map.get(packet, "lat"))
+    lon = Map.get(packet, :lon, Map.get(packet, "lon"))
 
     has_direct_coordinates?(lat, lon) or has_position_in_data_extended?(packet)
   end
@@ -130,7 +130,7 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   defp has_direct_coordinates?(_, _), do: false
 
   defp has_position_in_data_extended?(packet) do
-    data_extended = Map.get(packet, :data_extended)
+    data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended"))
     has_position_in_data_extended_case?(data_extended)
   end
 

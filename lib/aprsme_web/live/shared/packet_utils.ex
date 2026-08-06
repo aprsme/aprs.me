@@ -135,7 +135,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
         case Map.get(packet, to_string(field)) do
           nil ->
             de =
-              Map.get(packet, :data_extended) || %{}
+              Map.get(packet, :data_extended, Map.get(packet, "data_extended")) || %{}
 
             Map.get(de, field) || Map.get(de, to_string(field)) || default
 

@@ -351,13 +351,15 @@ defmodule AprsmeWeb.MapLive.Index do
 
   def handle_info({:load_historical_batch, batch_offset}, socket) do
     # For backward compatibility with old messages
-    socket = HistoricalLoader.load_historical_batch(socket, batch_offset, socket.assigns.loading_generation)
+    socket =
+      HistoricalLoader.load_historical_batch(socket, batch_offset, Map.get(socket.assigns, :loading_generation, 0))
+
     {:noreply, socket}
   end
 
   def handle_info({:load_historical_batch, batch_offset, generation}, socket) do
     # Only process if generation matches current loading generation
-    if generation == socket.assigns.loading_generation do
+    if generation == Map.get(socket.assigns, :loading_generation, 0) do
       socket = HistoricalLoader.load_historical_batch(socket, batch_offset, generation)
       {:noreply, socket}
     else
@@ -368,7 +370,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
   def handle_info({:historical_loading_timeout, generation}, socket) do
     # Only process if generation matches current loading generation and we're still loading
-    if generation == socket.assigns.loading_generation && socket.assigns.historical_loading do
+    if generation == Map.get(socket.assigns, :loading_generation, 0) && socket.assigns.historical_loading do
       Logger.warning("Historical loading timeout reached, forcing completion")
 
       socket =

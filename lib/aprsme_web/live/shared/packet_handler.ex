@@ -37,7 +37,7 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
   Checks if packet sender matches the given callsign.
   """
   def packet_matches_callsign?(packet, callsign) do
-    packet_sender = Map.get(packet, :sender, "")
+    packet_sender = Map.get(packet, "sender", Map.get(packet, :sender, ""))
     Callsign.matches?(packet_sender, callsign)
   end
 

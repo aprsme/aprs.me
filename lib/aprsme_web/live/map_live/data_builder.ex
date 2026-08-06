@@ -585,7 +585,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   # Helper to get packet ID
   @spec get_packet_id(map()) :: any()
   defp get_packet_id(packet) do
-    Map.get(packet, :id)
+    Map.get(packet, :id, Map.get(packet, "id"))
   end
 
   # Helper to get packet received_at datetime
