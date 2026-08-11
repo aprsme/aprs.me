@@ -80,7 +80,7 @@ defmodule Aprsme.MixProject do
   defp deps do
     [
       {:tidewave, "~> 0.8", only: [:dev]},
-      {:error_tracker, "~> 0.8"},
+      {:error_tracker, "~> 0.9"},
       {:bcrypt_elixir, "~> 3.0"},
       {:decimal, "~> 2.0 or ~> 3.0", override: true},
       {:ecto_sql, "~> 3.14"},
@@ -92,7 +92,7 @@ defmodule Aprsme.MixProject do
       {:libcluster, "~> 3.3"},
       {:phoenix, "~> 1.8", override: true},
       {:phoenix_ecto, "~> 4.4"},
-      {:phoenix_html, "~> 4.3.0"},
+      {:phoenix_html, "~> 4.3"},
       {:phoenix_live_dashboard, "~> 0.8"},
       {:phoenix_live_reload, "~> 1.2", only: :dev},
       {:phoenix_live_view, "~> 1.2"},
@@ -116,7 +116,7 @@ defmodule Aprsme.MixProject do
       {:styler, "~> 1.10", only: [:dev, :test], runtime: false},
       {:hammer, "~> 7.0"},
       {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false},
-      {:ex_slop, "~> 0.1", only: [:dev, :test], runtime: false},
+      {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:inet_cidr, "~> 1.0"}
     ]
   end
