@@ -321,7 +321,7 @@ defmodule Aprsme.PacketConsumer do
   defp insert_individually(pairs) do
     Enum.reduce(pairs, {0, []}, fn {insert_attrs, bcast}, {count, inserted} ->
       try do
-        changeset = Aprsme.Packet.changeset(%Aprsme.Packet{}, insert_attrs)
+        changeset = Aprsme.Packet.changeset(%Aprsme.Packet{id: insert_attrs[:id]}, insert_attrs)
 
         case Repo.insert(changeset, on_conflict: :nothing, conflict_target: [:id, :received_at]) do
           {:ok, _record} ->
@@ -407,9 +407,10 @@ defmodule Aprsme.PacketConsumer do
   defp prepare_packet_for_insert(packet_data) do
     # received_at is stamped at second precision in Is.dispatch.
     current_time = Map.get(packet_data, :received_at) || DateTime.truncate(DateTime.utc_now(), :second)
+    raw_packet = packet_data[:raw_packet] || ""
 
     # Extract additional data from the parsed packet including raw packet
-    attrs = Aprsme.Packet.extract_additional_data(packet_data, packet_data[:raw_packet] || "")
+    attrs = Aprsme.Packet.extract_additional_data(packet_data, raw_packet)
     attrs = Map.put_new(attrs, :received_at, current_time)
 
     # Detect and set item/object fields
@@ -443,7 +444,7 @@ defmodule Aprsme.PacketConsumer do
       |> create_location_geometry()
       |> Map.put(:inserted_at, current_time)
       |> Map.put(:updated_at, current_time)
-      |> Map.put(:id, Ecto.UUID.generate())
+      |> Map.put(:id, derive_packet_id(raw_packet))
       |> Map.delete("id")
       |> normalize_numeric_types()
 
@@ -455,6 +456,18 @@ defmodule Aprsme.PacketConsumer do
     error ->
       Logger.error("Failed to prepare packet for batch insert: #{inspect(error)}")
       nil
+  end
+
+  # Deterministic UUID derived from raw packet content. The packets table has a
+  # composite primary key (id, received_at); a stable id means a packet
+  # re-received in the same second collides on that key and is skipped by
+  # on_conflict: :nothing rather than inserted twice.
+  @spec derive_packet_id(binary()) :: binary()
+  defp derive_packet_id(raw_packet) when is_binary(raw_packet) do
+    :sha256
+    |> :crypto.hash(raw_packet)
+    |> binary_part(0, 16)
+    |> Ecto.UUID.load!()
   end
 
   # Pre-build the broadcast payload and routing info once per packet.

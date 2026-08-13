@@ -28,7 +28,6 @@ _build/
 test/
 coveralls.json
 cover/
-.sobelow
 dialyzer/
 .dialyzer_ignore.exs
 

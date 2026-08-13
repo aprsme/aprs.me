@@ -40,7 +40,7 @@ defmodule Aprsme.PacketFieldWhitelistTest do
     end
 
     test "rejects unknown strings" do
-      refute PacketFieldWhitelist.allowed?("id")
+      refute PacketFieldWhitelist.allowed?("totally_bogus")
       refute PacketFieldWhitelist.allowed?("")
     end
 

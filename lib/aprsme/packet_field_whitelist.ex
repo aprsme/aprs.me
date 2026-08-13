@@ -23,6 +23,7 @@ defmodule Aprsme.PacketFieldWhitelist do
     has_position
     has_weather
     humidity
+    id
     is_item
     is_object
     item_name

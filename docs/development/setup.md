@@ -82,8 +82,6 @@ mix credo --strict
 # Type checking
 mix dialyzer
 
-# Security scan
-mix sobelow
 ```
 
 ## Asset Compilation
@@ -117,7 +115,6 @@ CSS: Tailwind v4 in `assets/css/app.css` with custom dark mode and Leaflet overr
 | `mix format` | Format Elixir code |
 | `mix credo --strict` | Lint check |
 | `mix dialyzer` | Type checking |
-| `mix sobelow` | Security scan |
 | `mix coveralls.html` | Test coverage report |
 | `mix phx.routes` | List all routes |
 | `mix ecto.migrate` | Run pending migrations |

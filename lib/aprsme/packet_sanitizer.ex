@@ -78,7 +78,7 @@ defmodule Aprsme.PacketSanitizer do
 
   defp sanitize_data_map_with_encoding(data) when is_map(data) do
     Map.new(data, fn {key, value} ->
-      {key, sanitize_data_value(key, value)}
+      {key, sanitize_data_value_with_encoding(key, value)}
     end)
   end
 
@@ -104,13 +104,28 @@ defmodule Aprsme.PacketSanitizer do
   end
 
   defp sanitize_data_value(key, value) when is_binary(value) do
-    case Map.get(@data_string_max_lengths, key) do
-      nil -> strip_null_bytes(value)
-      max_length -> value |> strip_null_bytes() |> truncate_string(max_length)
-    end
+    value |> strip_null_bytes() |> truncate_data_string(key)
   end
 
   defp sanitize_data_value(_key, value), do: value
+
+  # Encoding-sanitizes string values in the `data` JSONB map in addition to
+  # null-byte stripping and truncation — mirrors sanitize_field_with_encoding/2.
+  defp sanitize_data_value_with_encoding(key, value) when is_binary(value) do
+    value
+    |> strip_null_bytes()
+    |> truncate_data_string(key)
+    |> then(&(Aprsme.EncodingUtils.sanitize_string(&1) || ""))
+  end
+
+  defp sanitize_data_value_with_encoding(_key, value), do: value
+
+  defp truncate_data_string(value, key) do
+    case Map.get(@data_string_max_lengths, key) do
+      nil -> value
+      max_length -> truncate_string(value, max_length)
+    end
+  end
 
   # PostgreSQL JSONB does not support \u0000 (null bytes)
   defp strip_null_bytes(string) when is_binary(string) do

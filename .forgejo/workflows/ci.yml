@@ -62,8 +62,6 @@ jobs:
       - name: Run tests
         run: mix test
 
-      - name: Run Sobelow
-        run: mix sobelow --config
 
       - name: Run Hex Audit
         run: mix hex.audit

@@ -945,6 +945,80 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "packet deduplication" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
+    test "skips re-received packets with identical content in the same second" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      packet = %{
+        sender: "DUP1",
+        lat: 35.0,
+        lon: -75.0,
+        data_type: "position",
+        destination: "APRS",
+        path: "WIDE1-1",
+        information_field: "Test dedup",
+        raw_packet: "DUP1>APRS,WIDE1-1:Test dedup",
+        received_at: now
+      }
+
+      state = %{
+        batch: [],
+        batch_length: 0,
+        batch_size: 2,
+        batch_timeout: 1000,
+        max_batch_size: 100,
+        timer: nil
+      }
+
+      {:noreply, [], _} = PacketConsumer.handle_events([packet, packet], nil, state)
+
+      Process.sleep(50)
+
+      count = Repo.aggregate(from(p in Packet, where: p.sender == "DUP1"), :count)
+      assert count == 1
+    end
+
+    test "stores identical content received in different seconds as separate rows" do
+      t1 = DateTime.truncate(DateTime.utc_now(), :second)
+      t2 = DateTime.add(t1, 1, :second)
+
+      packet1 = %{
+        sender: "DUP2",
+        lat: 35.0,
+        lon: -75.0,
+        data_type: "position",
+        destination: "APRS",
+        path: "WIDE1-1",
+        information_field: "Test dedup",
+        raw_packet: "DUP2>APRS,WIDE1-1:Test dedup",
+        received_at: t1
+      }
+
+      packet2 = %{packet1 | received_at: t2}
+
+      state = %{
+        batch: [],
+        batch_length: 0,
+        batch_size: 2,
+        batch_timeout: 1000,
+        max_batch_size: 100,
+        timer: nil
+      }
+
+      {:noreply, [], _} = PacketConsumer.handle_events([packet1, packet2], nil, state)
+
+      Process.sleep(50)
+
+      count = Repo.aggregate(from(p in Packet, where: p.sender == "DUP2"), :count)
+      assert count == 2
+    end
+  end
+
   describe "memory efficiency" do
     test "processes large batches without excessive memory growth" do
       # Monitor memory before processing
