@@ -27,10 +27,30 @@ defmodule Aprsme.ShutdownHandler do
 
     state = %{
       shutting_down: false,
-      drain_timeout: "DRAIN_TIMEOUT_MS" |> System.get_env("#{@default_drain_timeout_ms}") |> String.to_integer()
+      drain_timeout: drain_timeout_from_env()
     }
 
     {:ok, state}
+  end
+
+  defp drain_timeout_from_env do
+    case System.get_env("DRAIN_TIMEOUT_MS") do
+      nil ->
+        @default_drain_timeout_ms
+
+      value ->
+        case Integer.parse(value) do
+          {timeout, ""} ->
+            timeout
+
+          _ ->
+            Logger.warning(
+              "Invalid DRAIN_TIMEOUT_MS env var #{inspect(value)}, falling back to default #{@default_drain_timeout_ms}"
+            )
+
+            @default_drain_timeout_ms
+        end
+    end
   end
 
   @doc """
@@ -170,33 +190,16 @@ defmodule Aprsme.ShutdownHandler do
 
   defp log_connection_stats do
     # Log current connection statistics
-    websocket_count = count_websocket_connections()
-    http_count = count_http_connections()
+    active_count = count_active_connections()
 
-    Logger.info("Current connections - WebSockets: #{websocket_count}, HTTP: #{http_count}")
+    Logger.info("Current active connections: #{active_count}")
   end
 
-  # Estimate WebSocket connections via endpoint supervisor children
-  defp count_websocket_connections do
+  # Estimate active connections via endpoint supervisor children
+  defp count_active_connections do
     endpoint_pid = Process.whereis(AprsmeWeb.Endpoint)
 
     if endpoint_pid do
-      Supervisor.count_children(endpoint_pid).active
-    else
-      0
-    end
-  rescue
-    _ -> 0
-  end
-
-  # Count active HTTP connections
-  # Note: This is challenging to get accurately with Bandit
-  # We'll use a simple estimate based on process count
-  defp count_http_connections do
-    endpoint_pid = Process.whereis(AprsmeWeb.Endpoint)
-
-    if endpoint_pid do
-      # Count child processes which include connections
       Supervisor.count_children(endpoint_pid).active
     else
       0

@@ -543,13 +543,19 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp apply_item_fields(attrs) do
-    item_name = Map.get(attrs, :itemname)
-
     attrs
-    |> Map.put(:item_name, item_name)
+    |> Map.put(:item_name, extract_item_name(attrs))
     |> Map.put(:is_item, true)
     |> Map.delete(:itemname)
     |> Map.delete("itemname")
+  end
+
+  defp extract_item_name(attrs) do
+    case attrs do
+      %{itemname: name} when is_binary(name) -> name
+      %{"itemname" => name} when is_binary(name) -> name
+      _ -> nil
+    end
   end
 
   defp extract_object_name(attrs) do

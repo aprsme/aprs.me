@@ -31,7 +31,7 @@ defmodule AprsmeWeb.Endpoint do
 
   # Mobile API socket for iOS/Android apps
   socket "/mobile", AprsmeWeb.MobileUserSocket,
-    websocket: [timeout: 60_000],
+    websocket: [connect_info: [:peer_data, :x_headers], timeout: 60_000],
     longpoll: false
 
   # Serve at "/" the static files from "priv/static" directory.

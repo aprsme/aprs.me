@@ -7,6 +7,7 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
   alias Aprsme.Callsign
   alias Aprsme.DeviceCache
   alias Aprsme.EncodingUtils
+  alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
 
   @doc """
   Handles incoming packet updates with filtering and processing.
@@ -45,10 +46,7 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
   Checks if packet contains weather data.
   """
   def has_weather_data?(packet) do
-    Enum.any?(EncodingUtils.weather_fields(), fn field ->
-      value = Map.get(packet, field) || Map.get(packet, to_string(field))
-      not is_nil(value)
-    end)
+    SharedPacketUtils.has_weather_data?(packet)
   end
 
   @doc """

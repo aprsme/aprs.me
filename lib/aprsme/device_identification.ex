@@ -218,52 +218,6 @@ defmodule Aprsme.DeviceIdentification do
   def lookup_device_by_identifier(nil), do: nil
 
   def lookup_device_by_identifier(identifier) when is_binary(identifier) do
-    # Use device cache for better performance
-    if Code.ensure_loaded?(Aprsme.DeviceCache) do
-      Aprsme.DeviceCache.lookup_device(identifier)
-    else
-      # Fallback to direct DB lookup if no cache available
-      lookup_device_from_db(identifier)
-    end
-  end
-
-  defp lookup_device_from_db(identifier) do
-    if Repo.exists?(from(d in Devices, limit: 1)) do
-      devices = Repo.all(Devices)
-
-      Enum.find(devices, fn device ->
-        pattern_matches?(device.identifier, identifier)
-      end)
-    end
-  rescue
-    _ -> nil
-  end
-
-  defp pattern_matches?(pattern, identifier) do
-    match_pattern(String.contains?(pattern, "?"), pattern, identifier)
-  end
-
-  defp match_pattern(true, pattern, identifier) do
-    regex = wildcard_pattern_to_regex(pattern)
-    Regex.match?(regex, identifier)
-  rescue
-    _e in Regex.CompileError -> false
-  end
-
-  defp match_pattern(false, pattern, identifier), do: pattern == identifier
-
-  # Converts a pattern with ? wildcards to a regex
-  defp wildcard_pattern_to_regex(pattern) when is_binary(pattern) do
-    # Replace ? with a placeholder, escape all regex metacharacters except the placeholder,
-    # then replace placeholder with .
-    pattern
-    |> String.replace("?", "__WILDCARD__")
-    # Escape all regex metacharacters
-    |> String.replace(~r/([\\.\+\*\?\[\^\]\$\(\)\{\}=!<>\|:\-])/, "\\\\\\1")
-    |> String.replace("__WILDCARD__", ".")
-    |> then(fn s ->
-      regex = "^" <> s <> "$"
-      ~r/#{regex}/
-    end)
+    Aprsme.DeviceCache.lookup_device(identifier)
   end
 end

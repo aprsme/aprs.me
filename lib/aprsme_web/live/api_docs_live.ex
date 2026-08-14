@@ -853,7 +853,7 @@ defmodule AprsmeWeb.ApiDocsLive do
             </p>
 
             <div class="max-w-md">
-              <form phx-submit="test_api" phx-change="test_api_form" id="test-api-form" class="space-y-4">
+              <form phx-submit="test_api" phx-change="update_callsign" id="test-api-form" class="space-y-4">
                 <div>
                   <label for="test_callsign" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
                     Callsign (e.g., N0CALL or N0CALL-9)
@@ -864,7 +864,6 @@ defmodule AprsmeWeb.ApiDocsLive do
                       id="test_callsign"
                       name="callsign"
                       value={@test_callsign}
-                      phx-change="update_callsign"
                       placeholder="Enter callsign..."
                       class="block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500 flex-1"
                       disabled={@loading}

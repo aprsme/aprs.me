@@ -169,6 +169,56 @@ defmodule Aprsme.PacketProducerBackpressureTest do
     end
   end
 
+  describe "handle_cast :reset_backpressure" do
+    test "force-clears backpressure_active and demonitor when buffer has drained" do
+      ref = make_ref()
+
+      state =
+        base_state(800, 300,
+          buffer: build_queue(100),
+          buffer_size: 100,
+          backpressure_active: true,
+          is_monitor_ref: ref
+        )
+
+      {:noreply, [], new_state} = PacketProducer.handle_cast(:reset_backpressure, state)
+
+      refute_received {:backpressure, :activate}
+      assert new_state.backpressure_active == false
+      assert new_state.is_monitor_ref == nil
+    end
+
+    test "re-activates backpressure when buffer is still above the high water mark" do
+      # Buffer was still full when Is reconnected (e.g. it never drained
+      # while the socket was down) — resetting must re-arm, not just clear.
+      buffer = build_queue(800)
+
+      state =
+        base_state(800, 300,
+          buffer: buffer,
+          buffer_size: 800,
+          backpressure_active: true,
+          is_monitor_ref: make_ref()
+        )
+
+      {:noreply, [], new_state} = PacketProducer.handle_cast(:reset_backpressure, state)
+
+      assert_received {:backpressure, :activate}
+      assert new_state.backpressure_active == true
+      assert new_state.is_monitor_ref
+    end
+
+    test "is a no-op that stays cleared when backpressure was already inactive" do
+      state = base_state(800, 300, buffer: build_queue(10), buffer_size: 10)
+
+      {:noreply, [], new_state} = PacketProducer.handle_cast(:reset_backpressure, state)
+
+      refute_received {:backpressure, :activate}
+      assert new_state.backpressure_active == false
+      assert new_state.is_monitor_ref == nil
+    end
+  end
+
   # Helper to build a queue of N dummy packets
   defp build_queue(n) do
     Enum.reduce(1..n, :queue.new(), fn i, q ->

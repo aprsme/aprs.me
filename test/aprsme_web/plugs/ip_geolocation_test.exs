@@ -124,5 +124,16 @@ defmodule AprsmeWeb.Plugs.IPGeolocationTest do
       geo = get_session(conn, :ip_geolocation)
       assert geo == %{"lat" => -90.0, "lng" => 180.0}
     end
+
+    test "skips CF headers from a peer that is not a trusted proxy", %{conn: conn} do
+      conn =
+        conn
+        |> Plug.Test.put_peer_data(%{address: {8, 8, 8, 8}, port: 12_345, ssl_cert: nil})
+        |> put_req_header("cf-iplatitude", "37.7749")
+        |> put_req_header("cf-iplongitude", "-122.4194")
+        |> IPGeolocation.call([])
+
+      assert get_session(conn, :ip_geolocation) == nil
+    end
   end
 end

@@ -15,16 +15,24 @@ defmodule Aprsme.SpatialPubSubTest do
       SpatialPubSub.unregister_client(client_id)
     end
 
-    test "a process with bounded and unbounded registrations receives a packet once" do
+    test "bounded and unbounded registrations for different clients each receive their own packet once" do
       bounded_id = "test_bounded_#{:rand.uniform(100_000)}"
       unbounded_id = "test_unbounded_#{:rand.uniform(100_000)}"
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
 
-      assert {:ok, topic} = SpatialPubSub.register_viewport(bounded_id, bounds)
-      assert {:ok, ^topic} = SpatialPubSub.register_unbounded(unbounded_id)
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+      assert {:ok, bounded_topic} = SpatialPubSub.register_viewport(bounded_id, bounds)
+      assert {:ok, unbounded_topic} = SpatialPubSub.register_unbounded(unbounded_id)
+
+      # Distinct clients must never be assigned the same topic (no hash collisions).
+      refute bounded_topic == unbounded_topic
+
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, bounded_topic)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, unbounded_topic)
 
       assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5, sender: "ONCE"})
+
+      # Each distinct client receives exactly one delivery, on its own topic.
+      assert_receive {:spatial_packet, %{sender: "ONCE"}}, 1_000
       assert_receive {:spatial_packet, %{sender: "ONCE"}}, 1_000
       refute_receive {:spatial_packet, %{sender: "ONCE"}}, 100
 

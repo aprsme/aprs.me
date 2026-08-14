@@ -45,19 +45,32 @@ defmodule AprsmeWeb.MobileChannelTest do
         comment: "Test packet 3"
       })
 
-    {:ok, socket} = connect(MobileUserSocket, %{})
+    # Each connection gets a unique raw peer address so the IP-keyed
+    # per-channel rate limiter (see MobileChannel.check_rate_limit/2) doesn't
+    # share a bucket across unrelated tests in this file.
+    peer_address = unique_peer_address()
+    {:ok, socket} = connect(MobileUserSocket, %{}, connect_info: %{peer_data: %{address: peer_address}})
     {:ok, _, socket} = subscribe_and_join(socket, "mobile:packets", %{})
 
-    %{socket: socket, packet1: packet1, packet2: packet2, packet3: packet3}
+    %{
+      socket: socket,
+      packet1: packet1,
+      packet2: packet2,
+      packet3: packet3,
+      peer_ip: peer_address |> :inet.ntoa() |> to_string()
+    }
+  end
+
+  defp unique_peer_address do
+    n = System.unique_integer([:positive, :monotonic])
+    <<a, b, c, d>> = <<n::32>>
+    {a, b, c, d}
   end
 
   describe "join" do
-    test "successful join stamps the peer ip and has no other assigns", %{socket: socket} do
-      # Socket test client has no real peer_data, so the IP helper falls back
-      # to "unknown"; the important part is that the assign is present and
-      # no extra per-subscription state has been set yet.
+    test "successful join stamps the peer ip and has no other assigns", %{socket: socket, peer_ip: peer_ip} do
       assigns = Map.get(socket, :assigns)
-      assert assigns.peer_ip == "unknown"
+      assert assigns.peer_ip == peer_ip
       assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown", packet_queue: []}
       assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
       assert AprsmeWeb.MobileChannel.__info__(:functions) != []

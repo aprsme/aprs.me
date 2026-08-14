@@ -141,13 +141,19 @@ defmodule Aprsme.ConnectionMonitor do
       draining: state.draining
     }
 
-    # Get stats from remote nodes via RPC
+    # Get stats from remote nodes via RPC, in parallel so a single slow/unreachable
+    # node can't serialize the whole cluster check behind `5000ms * length(Node.list())`.
     remote_stats =
-      Enum.reduce(Node.list(), %{}, fn remote_node, acc ->
-        case :rpc.call(remote_node, __MODULE__, :get_stats, [], 5000) do
-          {:badrpc, _} -> acc
-          stats -> Map.put(acc, remote_node, stats)
-        end
+      Node.list()
+      |> Task.async_stream(
+        fn remote_node -> {remote_node, :rpc.call(remote_node, __MODULE__, :get_stats, [], 5000)} end,
+        timeout: 5500,
+        on_timeout: :kill_task
+      )
+      |> Enum.reduce(%{}, fn
+        {:ok, {_remote_node, {:badrpc, _}}}, acc -> acc
+        {:ok, {remote_node, stats}}, acc -> Map.put(acc, remote_node, stats)
+        {:exit, _reason}, acc -> acc
       end)
 
     %{state | node_stats: Map.put(remote_stats, Node.self(), local_stats)}

@@ -100,7 +100,7 @@ defmodule AprsmeWeb.MapLive.Index do
   # Handle both bounds_changed and update_bounds events
   @impl true
   def handle_event(event, %{"bounds" => bounds}, socket) when event in ["bounds_changed", "update_bounds"] do
-    Events.handle_bounds_changed(bounds, socket)
+    BoundsUpdater.handle_bounds_update(bounds, socket)
   end
 
   @impl true

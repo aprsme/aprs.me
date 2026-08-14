@@ -370,7 +370,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
   @spec build_weather_popup_html(map(), String.t(), String.t()) :: String.t()
   defp build_weather_popup_html(packet, sender, locale) do
-    received_at = get_received_at(packet)
+    received_at = SharedPacketUtils.get_received_at(packet)
     timestamp_dt = TimeHelpers.to_datetime(received_at)
     cache_buster = System.system_time(:millisecond)
 
@@ -565,11 +565,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
-  @spec get_received_at(map()) :: DateTime.t() | nil
-  defp get_received_at(%{received_at: value}), do: value
-  defp get_received_at(%{"received_at" => value}), do: value
-  defp get_received_at(_packet), do: nil
-
   # Helper to get locale from socket
   @spec get_locale(Socket.t()) :: String.t()
   defp get_locale(socket) do
@@ -591,7 +586,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   # Helper to get packet received_at datetime
   @spec get_packet_received_at(map()) :: DateTime.t()
   defp get_packet_received_at(packet) do
-    get_received_at(packet) || DateTime.utc_now()
+    SharedPacketUtils.get_received_at(packet) || DateTime.utc_now()
   end
 
   # Helper to get packet timestamp as unix milliseconds

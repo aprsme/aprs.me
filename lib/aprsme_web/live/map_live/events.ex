@@ -2,9 +2,6 @@ defmodule AprsmeWeb.MapLive.Events do
   @moduledoc """
   Handles all LiveView client events (handle_event/3) for the map view.
   Extracted from Index to reduce module size.
-
-  For bounds-related events, delegates back to the message loop in Index;
-  the bounds pipeline will be extracted to BoundsUpdater in Phase 4.
   """
 
   import AprsmeWeb.Live.Shared.PacketUtils, only: [get_callsign_key: 1]
@@ -32,29 +29,6 @@ defmodule AprsmeWeb.MapLive.Events do
   # ---------------------------------------------------------------------------
   # Public event handlers — each corresponds to a handle_event/3 clause in Index
   # ---------------------------------------------------------------------------
-
-  @doc """
-  Handle bounds_changed or update_bounds events.
-  Delegates to the bounds update pipeline which lives in Index until Phase 4.
-  """
-  @spec handle_bounds_changed(map(), Socket.t()) :: {:noreply, Socket.t()}
-  def handle_bounds_changed(bounds, socket) do
-    if socket.assigns.historical_loading do
-      {:noreply, assign(socket, pending_bounds: bounds)}
-    else
-      map_bounds = BoundsUtils.normalize_bounds(bounds)
-
-      if valid_bounds?(map_bounds) do
-        send(self(), {:process_bounds_update, map_bounds})
-      end
-
-      {:noreply, socket}
-    end
-  end
-
-  defp valid_bounds?(map_bounds) do
-    map_bounds.north <= 90 and map_bounds.south >= -90 and map_bounds.north > map_bounds.south
-  end
 
   @spec handle_locate_me(Socket.t()) :: {:noreply, Socket.t()}
   def handle_locate_me(socket) do

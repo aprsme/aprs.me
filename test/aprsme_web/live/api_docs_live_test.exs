@@ -17,7 +17,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
 
       rendered =
         lv
-        |> element("#test_callsign")
+        |> element("#test-api-form")
         |> render_change(%{"callsign" => "k1abc"})
 
       assert rendered =~ "k1abc"
@@ -39,7 +39,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
 
       # Seed the callsign via the phx-change so the form submits properly.
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "BAD!"})
 
       rendered =
@@ -63,7 +63,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "N0CALL-9"})
 
       lv
@@ -99,7 +99,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "K5ABC-9"})
 
       lv
@@ -133,7 +133,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "W1AW"})
 
       lv
@@ -166,7 +166,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "K0EMPTY"})
 
       lv
@@ -197,7 +197,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
       lv
-      |> element("#test_callsign")
+      |> element("#test-api-form")
       |> render_change(%{"callsign" => "K9MSG-1"})
 
       lv

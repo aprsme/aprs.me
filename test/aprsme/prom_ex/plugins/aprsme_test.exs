@@ -74,12 +74,11 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert length(names) == 1
     end
 
-    test "exposes a postgres group covering db size, connections, table stats and replication", %{groups: groups} do
+    test "exposes a postgres group covering connections, packets table row stats and replication", %{groups: groups} do
       group = find_group(groups, :aprsme_postgres_event_metrics)
       assert %Event{group_name: _, metrics: _} = group
       names = metric_names(group)
 
-      assert [:aprsme, :postgres, :database, :size_bytes] in names
       assert [:aprsme, :postgres, :connections, :total] in names
       assert [:aprsme, :postgres, :connections, :active] in names
       assert [:aprsme, :postgres, :connections, :idle] in names
@@ -90,12 +89,6 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert [:aprsme, :postgres, :packets_table, :total_inserts] in names
       assert [:aprsme, :postgres, :packets_table, :total_updates] in names
       assert [:aprsme, :postgres, :packets_table, :total_deletes] in names
-      assert [:aprsme, :postgres, :packets_table, :table_size_bytes] in names
-      assert [:aprsme, :postgres, :packets_table, :indexes_size_bytes] in names
-      assert [:aprsme, :postgres, :query_stats, :total_calls] in names
-      assert [:aprsme, :postgres, :query_stats, :total_time_ms] in names
-      assert [:aprsme, :postgres, :query_stats, :avg_time_ms] in names
-      assert [:aprsme, :postgres, :query_stats, :max_time_ms] in names
       assert [:aprsme, :postgres, :replication, :lag_seconds] in names
     end
 

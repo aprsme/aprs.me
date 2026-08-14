@@ -8,6 +8,14 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
   # hasn't been seen before.
   defp unique_key, do: "test-#{System.unique_integer([:positive])}"
 
+  # A fresh, collision-free :inet.ip_address() tuple per call — System.unique_integer/1
+  # with :monotonic is globally unique across the whole test run.
+  defp unique_remote_ip do
+    n = System.unique_integer([:positive, :monotonic])
+    <<a, b, c, d>> = <<n::32>>
+    {a, b, c, d}
+  end
+
   describe "init/1" do
     test "applies default options" do
       opts = RateLimiter.init([])
@@ -64,35 +72,34 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
     end
   end
 
-  describe "call/2 with Cloudflare/X-Forwarded-For/X-Real-IP headers" do
-    test "honors CF-Connecting-IP header", %{conn: conn} do
-      key_name = unique_key()
-      conn = Plug.Conn.put_req_header(conn, "cf-connecting-ip", "203.0.113.5")
+  describe "call/2 with :ip key uses conn.remote_ip only (post-RemoteIp plug)" do
+    test "ignores forwarded headers directly; only conn.remote_ip determines the bucket", %{conn: conn} do
+      conn = %{conn | remote_ip: unique_remote_ip()}
       opts = RateLimiter.init(limit: 1, key: :ip, error_message: "m")
-      # Prefix the key with a known distinct IP to avoid cross-test interference
+
       _ = run_once(conn, opts)
       result = RateLimiter.call(conn, opts)
       assert result.halted
-      # Second unique-IP request should be allowed
-      other = Plug.Conn.put_req_header(conn, "cf-connecting-ip", "203.0.113.99-#{key_name}")
+
+      # A forwarded header no longer changes the bucket: conn.remote_ip is
+      # already the trusted-proxy-resolved IP by the time this plug runs
+      # (set upstream by AprsmeWeb.Plugs.RemoteIp), so the same remote_ip
+      # with a different header value still hits the same, exhausted bucket.
+      other = Plug.Conn.put_req_header(conn, "cf-connecting-ip", "9.9.9.9")
       result2 = RateLimiter.call(other, opts)
-      refute result2.halted
+      assert result2.halted
     end
 
-    test "splits X-Forwarded-For on comma", %{conn: conn} do
-      conn = Plug.Conn.put_req_header(conn, "x-forwarded-for", "198.51.100.1, 10.0.0.1")
+    test "different conn.remote_ip values get separate buckets", %{conn: conn} do
+      ip_a = unique_remote_ip()
+      ip_b = unique_remote_ip()
       opts = RateLimiter.init(limit: 1, key: :ip)
-      run_once(conn, opts)
-      result = RateLimiter.call(conn, opts)
-      assert result.halted
-    end
 
-    test "honors X-Real-IP when other headers absent", %{conn: conn} do
-      conn = Plug.Conn.put_req_header(conn, "x-real-ip", "192.0.2.1")
-      opts = RateLimiter.init(limit: 1, key: :ip)
-      run_once(conn, opts)
-      result = RateLimiter.call(conn, opts)
+      run_once(%{conn | remote_ip: ip_a}, opts)
+      result = RateLimiter.call(%{conn | remote_ip: ip_a}, opts)
       assert result.halted
+
+      refute_halted(RateLimiter.call(%{conn | remote_ip: ip_b}, opts))
     end
 
     test "falls back to remote_ip when no headers present", %{conn: conn} do

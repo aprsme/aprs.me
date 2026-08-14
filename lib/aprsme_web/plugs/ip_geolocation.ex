@@ -7,6 +7,8 @@ defmodule AprsmeWeb.Plugs.IPGeolocation do
 
   import Plug.Conn
 
+  alias AprsmeWeb.Plugs.RemoteIp
+
   require Logger
 
   @impl true
@@ -25,24 +27,40 @@ defmodule AprsmeWeb.Plugs.IPGeolocation do
   defp handle_geolocation(_cached, conn), do: conn
 
   defp extract_cf_headers(conn) do
-    lat_header = get_req_header(conn, "cf-iplatitude")
-    lng_header = get_req_header(conn, "cf-iplongitude")
+    if trusted_peer?(conn) do
+      lat_header = get_req_header(conn, "cf-iplatitude")
+      lng_header = get_req_header(conn, "cf-iplongitude")
 
-    Logger.info(
-      "Cloudflare geolocation headers: cf-iplatitude=#{inspect(lat_header)}, cf-iplongitude=#{inspect(lng_header)}"
-    )
+      Logger.info(
+        "Cloudflare geolocation headers: cf-iplatitude=#{inspect(lat_header)}, cf-iplongitude=#{inspect(lng_header)}"
+      )
 
-    with [lat_str] <- lat_header,
-         [lng_str] <- lng_header,
-         {lat, ""} <- Float.parse(lat_str),
-         {lng, ""} <- Float.parse(lng_str),
-         true <- lat >= -90 and lat <= 90 and lng >= -180 and lng <= 180 do
-      Logger.info("IP geolocation resolved: lat=#{lat}, lng=#{lng}")
-      put_session(conn, :ip_geolocation, %{"lat" => lat, "lng" => lng})
+      with [lat_str] <- lat_header,
+           [lng_str] <- lng_header,
+           {lat, ""} <- Float.parse(lat_str),
+           {lng, ""} <- Float.parse(lng_str),
+           true <- lat >= -90 and lat <= 90 and lng >= -180 and lng <= 180 do
+        Logger.info("IP geolocation resolved: lat=#{lat}, lng=#{lng}")
+        put_session(conn, :ip_geolocation, %{"lat" => lat, "lng" => lng})
+      else
+        _ ->
+          Logger.info("No valid Cloudflare geolocation headers found")
+          conn
+      end
     else
-      _ ->
-        Logger.info("No valid Cloudflare geolocation headers found")
-        conn
+      Logger.info("Ignoring Cloudflare geolocation headers from untrusted peer")
+      conn
+    end
+  end
+
+  # Cloudflare geo headers are only trustworthy when they were set by
+  # Cloudflare itself, i.e. when the raw TCP peer connecting to this server
+  # is a trusted proxy. `conn.remote_ip` may already have been rewritten by
+  # the earlier RemoteIp plug, so the raw transport peer must be checked here.
+  defp trusted_peer?(conn) do
+    case Plug.Conn.get_peer_data(conn) do
+      %{address: address} when not is_nil(address) -> RemoteIp.trusted_peer?(address)
+      _ -> false
     end
   end
 end

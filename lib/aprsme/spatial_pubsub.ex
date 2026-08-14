@@ -124,7 +124,7 @@ defmodule Aprsme.SpatialPubSub do
     if map_size(state.clients) >= @max_clients do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
-      topic = subscriber_topic(pid)
+      topic = subscriber_topic(client_id)
 
       state = replace_existing_client(state, client_id)
 
@@ -152,7 +152,7 @@ defmodule Aprsme.SpatialPubSub do
     if map_size(state.clients) >= @max_clients do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
-      topic = subscriber_topic(pid)
+      topic = subscriber_topic(client_id)
       state = replace_existing_client(state, client_id)
       ref = Process.monitor(pid)
 
@@ -216,12 +216,17 @@ defmodule Aprsme.SpatialPubSub do
     case extract_location(packet) do
       {lat, lon} when is_number(lat) and is_number(lon) ->
         # Find all clients whose viewports contain this location
+        spatial_matches = find_clients_for_location(state, lat, lon)
+
         client_ids =
-          state
-          |> find_clients_for_location(lat, lon)
-          |> MapSet.new()
-          |> MapSet.union(state.unbounded_clients)
-          |> MapSet.to_list()
+          if MapSet.size(state.unbounded_clients) == 0 do
+            spatial_matches
+          else
+            spatial_matches
+            |> MapSet.new()
+            |> MapSet.union(state.unbounded_clients)
+            |> MapSet.to_list()
+          end
 
         topics =
           client_ids
@@ -526,5 +531,5 @@ defmodule Aprsme.SpatialPubSub do
     end
   end
 
-  defp subscriber_topic(pid), do: "spatial:subscriber:#{:erlang.phash2(pid)}"
+  defp subscriber_topic(client_id), do: "spatial:subscriber:#{client_id}"
 end

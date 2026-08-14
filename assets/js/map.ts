@@ -1495,7 +1495,7 @@ let MapAPRSMap = {
             fillOpacity: 0.8,
           });
 
-          circle.bindTooltip(station.callsign, {
+          circle.bindTooltip(escapeHtml(station.callsign || ""), {
             permanent: false,
             direction: "top",
             offset: [0, -10],
@@ -1845,7 +1845,7 @@ let MapAPRSMap = {
       const dataChanged =
         existingState.symbol_table !== data.symbol_table_id ||
         existingState.symbol_code !== data.symbol_code ||
-        existingState.popup !== data.popup;
+        stripCacheBuster(existingState.popup) !== stripCacheBuster(data.popup);
 
       if (positionChanged && self.trailManager) {
         // Position changed, update trail
@@ -2065,7 +2065,7 @@ let MapAPRSMap = {
       lng: lng,
       symbol_table: data.symbol_table_id || "/",
       symbol_code: data.symbol_code || ">",
-      popup: data.popup,
+      popup: stripCacheBuster(data.popup),
       historical: data.historical,
       is_most_recent_for_callsign: data.is_most_recent_for_callsign,
       callsign_group: data.callsign_group || data.callsign,
@@ -2679,6 +2679,17 @@ let MapAPRSMap = {
     self.pushEvent = originalPushEvent;
   },
 };
+
+// Strip the server-rendered cache-buster attribute (PopupComponent's
+// `data-timestamp={@cache_buster}`, see data_builder.ex) from popup HTML
+// before comparing/storing marker state, so a cache-buster-only diff isn't
+// mistaken for a real content change. The raw `data.popup` (with the
+// cache-buster intact) is still what's bound to Leaflet, since a fresh
+// timestamp is what forces the popup DOM to actually refresh on reopen.
+function stripCacheBuster(popupHtml: string | undefined): string {
+  if (!popupHtml) return "";
+  return popupHtml.replace(/\sdata-timestamp="\d+"/, "");
+}
 
 // Helper to extract coordinate from various formats (number, string, or nested array)
 function extractCoordinate(value: any): number {

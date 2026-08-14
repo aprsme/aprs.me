@@ -86,5 +86,7 @@ defmodule Aprsme.WeatherCache do
     end)
 
     :ok
+  rescue
+    _ -> :ok
   end
 end

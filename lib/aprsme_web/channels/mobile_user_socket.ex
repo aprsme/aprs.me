@@ -7,6 +7,8 @@ defmodule AprsmeWeb.MobileUserSocket do
   """
   use Phoenix.Socket
 
+  alias AprsmeWeb.Plugs.RemoteIp
+
   require Logger
 
   # Channels
@@ -56,23 +58,31 @@ defmodule AprsmeWeb.MobileUserSocket do
   @impl true
   def id(_socket), do: nil
 
-  defp peer_ip(%{x_headers: headers}) when is_list(headers) do
-    headers
-    |> Enum.find_value(fn
+  # Raw TCP peer is always computed first. Forwarded headers (x_headers) are
+  # only trusted when the raw peer itself is a configured trusted proxy —
+  # otherwise an arbitrary client could spoof its IP via CF-Connecting-IP /
+  # X-Forwarded-For / X-Real-IP and dodge or frame other clients for the
+  # per-IP connect rate limit above.
+  defp peer_ip(%{peer_data: %{address: address}} = connect_info) when not is_nil(address) do
+    raw_peer = address |> :inet.ntoa() |> to_string()
+
+    if RemoteIp.trusted_peer?(address) do
+      forwarded_ip(connect_info[:x_headers]) || raw_peer
+    else
+      raw_peer
+    end
+  end
+
+  defp peer_ip(_), do: "unknown"
+
+  defp forwarded_ip(headers) when is_list(headers) do
+    Enum.find_value(headers, fn
       {"cf-connecting-ip", v} -> v
       {"x-forwarded-for", v} -> v |> String.split(",") |> List.first() |> String.trim()
       {"x-real-ip", v} -> v
       _ -> nil
     end)
-    |> case do
-      nil -> "unknown"
-      ip -> ip
-    end
   end
 
-  defp peer_ip(%{peer_data: %{address: address}}) when not is_nil(address) do
-    address |> :inet.ntoa() |> to_string()
-  end
-
-  defp peer_ip(_), do: "unknown"
+  defp forwarded_ip(_), do: nil
 end

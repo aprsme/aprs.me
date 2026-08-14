@@ -6,7 +6,11 @@ defmodule AprsmeWeb.MobileUserSocketTest do
 
   alias AprsmeWeb.MobileUserSocket
 
-  defp unique_ip, do: "203.0.113." <> to_string(System.unique_integer([:positive]))
+  # 203.0.113.0/24 (TEST-NET-3) is outside the test-config trusted_proxies
+  # (127.0.0.0/8, ::1/128), so addresses from this block exercise the
+  # "untrusted peer" path. Each call returns a fresh address so tests don't
+  # share a rate-limit bucket.
+  defp unique_untrusted_ip, do: {203, 0, 113, rem(System.unique_integer([:positive, :monotonic]), 254) + 1}
 
   setup do
     original_env = Application.get_env(:aprsme, :env)
@@ -15,21 +19,25 @@ defmodule AprsmeWeb.MobileUserSocketTest do
   end
 
   describe "connect/3 in :test env" do
-    test "always succeeds regardless of rate-limit key" do
+    test "trusts forwarded headers when the raw peer is a trusted proxy" do
       Application.put_env(:aprsme, :env, :test)
       socket = %Phoenix.Socket{assigns: %{}}
 
-      connect_info = %{x_headers: [{"cf-connecting-ip", "198.51.100.1"}]}
+      connect_info = %{
+        peer_data: %{address: {127, 0, 0, 1}},
+        x_headers: [{"cf-connecting-ip", "198.51.100.1"}]
+      }
 
       assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
       assert result.assigns.peer_ip == "198.51.100.1"
     end
 
-    test "extracts IP from x-forwarded-for, splitting on comma" do
+    test "extracts IP from x-forwarded-for, splitting on comma, when peer is trusted" do
       Application.put_env(:aprsme, :env, :test)
       socket = %Phoenix.Socket{assigns: %{}}
 
       connect_info = %{
+        peer_data: %{address: {127, 0, 0, 1}},
         x_headers: [{"x-forwarded-for", "198.51.100.5, 10.0.0.1"}]
       }
 
@@ -37,20 +45,39 @@ defmodule AprsmeWeb.MobileUserSocketTest do
       assert result.assigns.peer_ip == "198.51.100.5"
     end
 
-    test "extracts IP from x-real-ip" do
+    test "extracts IP from x-real-ip when peer is trusted" do
       Application.put_env(:aprsme, :env, :test)
       socket = %Phoenix.Socket{assigns: %{}}
-      connect_info = %{x_headers: [{"x-real-ip", "198.51.100.7"}]}
+
+      connect_info = %{
+        peer_data: %{address: {127, 0, 0, 1}},
+        x_headers: [{"x-real-ip", "198.51.100.7"}]
+      }
+
       assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
       assert result.assigns.peer_ip == "198.51.100.7"
     end
 
-    test "falls back to 'unknown' when x_headers list contains no known IP header" do
+    test "ignores forwarded headers from an untrusted peer, using the raw TCP peer instead" do
       Application.put_env(:aprsme, :env, :test)
       socket = %Phoenix.Socket{assigns: %{}}
-      connect_info = %{x_headers: [{"user-agent", "curl"}]}
+      ip = unique_untrusted_ip()
+
+      connect_info = %{
+        peer_data: %{address: ip},
+        x_headers: [{"cf-connecting-ip", "198.51.100.1"}]
+      }
+
       assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
-      assert result.assigns.peer_ip == "unknown"
+      assert result.assigns.peer_ip == ip |> :inet.ntoa() |> to_string()
+    end
+
+    test "falls back to the raw peer IP when x_headers list contains no known IP header" do
+      Application.put_env(:aprsme, :env, :test)
+      socket = %Phoenix.Socket{assigns: %{}}
+      connect_info = %{peer_data: %{address: {127, 0, 0, 1}}, x_headers: [{"user-agent", "curl"}]}
+      assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
+      assert result.assigns.peer_ip == "127.0.0.1"
     end
 
     test "uses peer_data when no x_headers" do
@@ -59,6 +86,14 @@ defmodule AprsmeWeb.MobileUserSocketTest do
       connect_info = %{peer_data: %{address: {127, 0, 0, 1}}}
       assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
       assert result.assigns.peer_ip == "127.0.0.1"
+    end
+
+    test "falls back to 'unknown' when no peer_data is available, even with x_headers present" do
+      Application.put_env(:aprsme, :env, :test)
+      socket = %Phoenix.Socket{assigns: %{}}
+      connect_info = %{x_headers: [{"cf-connecting-ip", "198.51.100.1"}]}
+      assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
+      assert result.assigns.peer_ip == "unknown"
     end
 
     test "falls back to 'unknown' for empty connect_info" do
@@ -73,8 +108,7 @@ defmodule AprsmeWeb.MobileUserSocketTest do
     test "allows first connection from an IP" do
       Application.put_env(:aprsme, :env, :prod)
       socket = %Phoenix.Socket{assigns: %{}}
-      ip = unique_ip()
-      connect_info = %{x_headers: [{"cf-connecting-ip", ip}]}
+      connect_info = %{peer_data: %{address: unique_untrusted_ip()}}
 
       assert {:ok, _} = MobileUserSocket.connect(%{}, socket, connect_info)
     end
@@ -82,8 +116,7 @@ defmodule AprsmeWeb.MobileUserSocketTest do
     test "denies once the per-IP limit is exceeded" do
       Application.put_env(:aprsme, :env, :prod)
       socket = %Phoenix.Socket{assigns: %{}}
-      ip = unique_ip()
-      connect_info = %{x_headers: [{"cf-connecting-ip", ip}]}
+      connect_info = %{peer_data: %{address: unique_untrusted_ip()}}
 
       # The configured limit is 30 in-module; burn through it, then one more.
       for _ <- 1..30, do: MobileUserSocket.connect(%{}, socket, connect_info)

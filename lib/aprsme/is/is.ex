@@ -475,6 +475,11 @@ defmodule Aprsme.Is do
             timer = create_timer(@aprs_timeout)
             keepalive_timer = create_keepalive_timer(@keepalive_interval)
 
+            # Is is a long-lived GenServer that survives disconnect/reconnect
+            # (same pid), so the producer's :DOWN-based backpressure reset
+            # never fires here. Explicitly re-sync it.
+            Aprsme.PacketProducer.reset_backpressure()
+
             {:noreply,
              reset_failure(%{
                state
@@ -620,14 +625,23 @@ defmodule Aprsme.Is do
       {:error, :invalid_packet} ->
         Logger.debug("PARSE ERROR: invalid packet")
 
-        Aprsme.Packets.store_bad_packet(message, %{
-          message: "Invalid packet format",
-          type: "ParseError"
-        })
+        Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+          Aprsme.Packets.store_bad_packet(message, %{
+            message: "Invalid packet format",
+            type: "ParseError"
+          })
+        end)
+
+        :ok
 
       {:error, error} ->
         Logger.debug("PARSE ERROR: " <> to_string(error))
-        Aprsme.Packets.store_bad_packet(message, %{message: error, type: "ParseError"})
+
+        Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+          Aprsme.Packets.store_bad_packet(message, %{message: error, type: "ParseError"})
+        end)
+
+        :ok
     end
   end
 

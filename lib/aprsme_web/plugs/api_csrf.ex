@@ -9,16 +9,14 @@ defmodule AprsmeWeb.Plugs.ApiCSRF do
     opts
   end
 
-  def call(conn, _opts) do
-    case get_req_header(conn, "content-type") do
-      [content_type | _] when content_type in ["application/json", "application/json; charset=utf-8"] ->
-        # For JSON requests, check for X-Requested-With header or valid API token
-        check_csrf_protection(conn)
+  def call(%{method: "GET"} = conn, _opts) do
+    # GET requests are non-mutating; skip CSRF checks so GET-only API routes
+    # keep working without a token.
+    conn
+  end
 
-      _ ->
-        # For non-JSON requests, proceed without CSRF check
-        conn
-    end
+  def call(conn, _opts) do
+    check_csrf_protection(conn)
   end
 
   defp check_csrf_protection(conn) do

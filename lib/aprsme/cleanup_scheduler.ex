@@ -8,6 +8,7 @@ defmodule Aprsme.CleanupScheduler do
 
   use GenServer
 
+  alias Aprsme.WeatherCache
   alias Aprsme.Workers.PacketCleanupWorker
 
   require Logger
@@ -37,6 +38,7 @@ defmodule Aprsme.CleanupScheduler do
   def handle_info(:schedule_cleanup, %{interval: interval} = state) when is_integer(interval) do
     Logger.info("Running bad-packet cleanup task")
     _ = PacketCleanupWorker.perform(%{})
+    _ = WeatherCache.evict_expired()
 
     schedule_next_cleanup(interval)
     {:noreply, state}

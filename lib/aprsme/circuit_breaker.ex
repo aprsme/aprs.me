@@ -180,15 +180,28 @@ defmodule Aprsme.CircuitBreaker do
   # Private functions
 
   defp attempt_call(service_name, fun, timeout) do
-    task = Task.async(fn -> fun.() end)
+    task = Task.Supervisor.async_nolink(Aprsme.CircuitBreaker.TaskSupervisor, fn -> fun.() end)
 
-    try do
-      result = Task.await(task, timeout)
-      record_success(service_name)
-      {:ok, result}
-    catch
-      :exit, {:timeout, _} ->
-        _ = Task.shutdown(task, :brutal_kill)
+    case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} ->
+        record_success(service_name)
+        {:ok, result}
+
+      {:exit, reason} ->
+        record_failure(service_name)
+
+        Logger.error("Service call failed",
+          circuit_breaker:
+            LogSanitizer.log_data(
+              service: service_name,
+              error_kind: :exit,
+              error: LogSanitizer.sanitize(reason)
+            )
+        )
+
+        {:error, reason}
+
+      nil ->
         record_failure(service_name)
 
         Logger.warning("Service call timed out",
@@ -201,20 +214,6 @@ defmodule Aprsme.CircuitBreaker do
         )
 
         {:error, :timeout}
-
-      kind, error ->
-        record_failure(service_name)
-
-        Logger.error("Service call failed",
-          circuit_breaker:
-            LogSanitizer.log_data(
-              service: service_name,
-              error_kind: kind,
-              error: LogSanitizer.sanitize(error)
-            )
-        )
-
-        {:error, error}
     end
   end
 

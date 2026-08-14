@@ -197,4 +197,20 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
       assert conn.remote_ip == {203, 0, 113, 50}
     end
   end
+
+  describe "trusted_peer?/1" do
+    # Reads config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ["127.0.0.0/8", "::1/128"]
+    # from config/test.exs.
+    test "returns true for an IPv4 peer within the configured trusted CIDRs" do
+      assert RemoteIp.trusted_peer?({127, 0, 0, 1})
+    end
+
+    test "returns true for the IPv6 loopback peer within the configured trusted CIDRs" do
+      assert RemoteIp.trusted_peer?({0, 0, 0, 0, 0, 0, 0, 1})
+    end
+
+    test "returns false for a peer outside the configured trusted CIDRs" do
+      refute RemoteIp.trusted_peer?({8, 8, 8, 8})
+    end
+  end
 end

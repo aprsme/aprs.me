@@ -786,6 +786,35 @@ defmodule Aprsme.IsTest do
         if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
       end)
     end
+
+    test "reconnect notifies PacketProducer to re-sync backpressure state", %{port: port} do
+      state =
+        build_state(%{
+          server: ~c"127.0.0.1",
+          port: port,
+          socket: nil,
+          timer: nil,
+          keepalive_timer: nil,
+          backpressure_active: true
+        })
+
+      Process.register(self(), Aprsme.PacketProducer)
+
+      try do
+        capture_log(fn ->
+          assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
+
+          assert_receive {:"$gen_cast", :reset_backpressure}
+
+          # Cleanup
+          :gen_tcp.close(new_state.socket)
+          if new_state.timer, do: Process.cancel_timer(new_state.timer)
+          if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
+        end)
+      after
+        Process.unregister(Aprsme.PacketProducer)
+      end
+    end
   end
 
   describe "init/1 with real TCP connection (not :test env)" do
@@ -1304,17 +1333,28 @@ defmodule Aprsme.IsTest do
       assert log =~ "PARSE ERROR"
     end
 
-    test "stores bad packet on parse error" do
+    test "stores bad packet asynchronously on parse error without blocking dispatch/1" do
       Logger.configure(level: :debug)
+      Repo.delete_all(Aprsme.BadPacket)
+
+      raw = "not a valid aprs packet at all"
 
       log =
         capture_log(fn ->
-          Aprsme.Is.dispatch("not a valid aprs packet at all")
+          assert Aprsme.Is.dispatch(raw) == :ok
         end)
 
       Logger.configure(level: :warning)
 
       assert log =~ "PARSE ERROR"
+
+      # store_bad_packet is fired via Aprsme.BroadcastTaskSupervisor.async_execute/1
+      # rather than inline, so give the task a beat to land before asserting.
+      Process.sleep(100)
+
+      bad_packet = Repo.get_by(Aprsme.BadPacket, raw_packet: raw)
+      assert %Aprsme.BadPacket{raw_packet: ^raw} = bad_packet
+      assert bad_packet.error_type == "ParseError"
     end
 
     test "dispatches a status packet" do

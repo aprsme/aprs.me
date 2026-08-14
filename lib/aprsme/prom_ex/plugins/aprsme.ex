@@ -215,13 +215,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
       :aprsme_postgres_event_metrics,
       [
         last_value(
-          [:aprsme, :postgres, :database, :size_bytes],
-          event_name: [:aprsme, :postgres, :database],
-          measurement: :size_bytes,
-          description: "Total Postgres database size in bytes",
-          unit: :byte
-        ),
-        last_value(
           [:aprsme, :postgres, :connections, :total],
           event_name: [:aprsme, :postgres, :connections],
           measurement: :total,
@@ -280,47 +273,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           event_name: [:aprsme, :postgres, :packets_table],
           measurement: :total_deletes,
           description: "Total deletes from the packets table"
-        ),
-        last_value(
-          [:aprsme, :postgres, :packets_table, :table_size_bytes],
-          event_name: [:aprsme, :postgres, :packets_table],
-          measurement: :table_size_bytes,
-          description: "Packets table size in bytes",
-          unit: :byte
-        ),
-        last_value(
-          [:aprsme, :postgres, :packets_table, :indexes_size_bytes],
-          event_name: [:aprsme, :postgres, :packets_table],
-          measurement: :indexes_size_bytes,
-          description: "Packets indexes size in bytes",
-          unit: :byte
-        ),
-        counter(
-          [:aprsme, :postgres, :query_stats, :total_calls],
-          event_name: [:aprsme, :postgres, :query_stats],
-          measurement: :total_calls,
-          description: "Total Postgres queries executed (pg_stat_statements)"
-        ),
-        last_value(
-          [:aprsme, :postgres, :query_stats, :total_time_ms],
-          event_name: [:aprsme, :postgres, :query_stats],
-          measurement: :total_time_ms,
-          description: "Total Postgres query execution time",
-          unit: :millisecond
-        ),
-        last_value(
-          [:aprsme, :postgres, :query_stats, :avg_time_ms],
-          event_name: [:aprsme, :postgres, :query_stats],
-          measurement: :avg_time_ms,
-          description: "Average Postgres query execution time",
-          unit: :millisecond
-        ),
-        last_value(
-          [:aprsme, :postgres, :query_stats, :max_time_ms],
-          event_name: [:aprsme, :postgres, :query_stats],
-          measurement: :max_time_ms,
-          description: "Maximum Postgres query execution time",
-          unit: :millisecond
         ),
         last_value(
           [:aprsme, :postgres, :replication, :lag_seconds],

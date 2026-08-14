@@ -63,14 +63,20 @@ defmodule Aprsme.PacketFieldWhitelist do
   def allowed_fields, do: @allowed_fields
 
   @allowed_set MapSet.new(@allowed_fields)
+  @allowed_atom_fields MapSet.new(Enum.map(@allowed_fields, &String.to_atom/1))
 
   @doc """
   Filters a map to only include allowed fields.
-  Handles both atom and string keys.
+  Handles both atom and string keys. Real pipeline attrs maps use atom keys
+  almost exclusively, so atoms are checked against a pre-built atom MapSet
+  first, avoiding a `to_string/1` allocation per key on the hot path.
   """
   def filter_fields(attrs) when is_map(attrs) do
-    Map.new(Enum.filter(attrs, fn {key, _value} -> MapSet.member?(@allowed_set, to_string(key)) end))
+    Map.new(Enum.filter(attrs, fn {key, _value} -> field_allowed_key?(key) end))
   end
+
+  defp field_allowed_key?(key) when is_atom(key), do: MapSet.member?(@allowed_atom_fields, key)
+  defp field_allowed_key?(key), do: MapSet.member?(@allowed_set, to_string(key))
 
   @doc """
   Checks if a field is allowed.

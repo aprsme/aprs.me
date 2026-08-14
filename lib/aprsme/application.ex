@@ -28,6 +28,8 @@ defmodule Aprsme.Application do
       # Start Redis-based rate limiter and caches (only if Redis is available)
       # Start circuit breaker
       Aprsme.CircuitBreaker,
+      # Start task supervisor for unlinked circuit breaker calls
+      {Task.Supervisor, name: Aprsme.CircuitBreaker.TaskSupervisor},
       # Start regex cache for performance
       Aprsme.RegexCache,
       # Start device cache manager

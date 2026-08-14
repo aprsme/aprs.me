@@ -13,6 +13,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   alias Aprsme.Packets
   alias Aprsme.Repo
   alias AprsmeWeb.AprsSymbol
+  alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.SharedPacketHandler
   alias AprsmeWeb.MapLive.PacketUtils
   alias Phoenix.HTML
@@ -267,7 +268,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   @spec format_timestamp_for_display(map()) :: timestamp_display()
   defp format_timestamp_for_display(packet) do
     packet
-    |> get_received_at()
+    |> SharedPacketUtils.get_received_at()
     |> AprsmeWeb.TimeHelpers.to_datetime()
     |> build_timestamp_display()
   end
@@ -282,11 +283,6 @@ defmodule AprsmeWeb.InfoLive.Show do
       timestamp: DateTime.to_iso8601(dt)
     }
   end
-
-  @spec get_received_at(map()) :: DateTime.t() | NaiveDateTime.t() | String.t() | integer() | nil
-  defp get_received_at(%{received_at: value}), do: value
-  defp get_received_at(%{"received_at" => value}), do: value
-  defp get_received_at(_), do: nil
 
   # English locale uses imperial (ft/mi), everything else uses metric (m/km).
   def format_distance(km, locale \\ "en")

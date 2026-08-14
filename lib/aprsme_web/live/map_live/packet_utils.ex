@@ -29,30 +29,6 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
   def has_weather_packets?(_), do: false
 
   @doc """
-  Recursively converts tuples in data structures to strings for JSON serialization.
-  """
-  @spec convert_tuples_to_strings(any()) :: any()
-  def convert_tuples_to_strings(map) when is_map(map) do
-    if Map.has_key?(map, :__struct__) do
-      map
-    else
-      Map.new(map, fn {k, v} ->
-        {k, convert_tuples_to_strings(v)}
-      end)
-    end
-  end
-
-  def convert_tuples_to_strings(list) when is_list(list) do
-    Enum.map(list, &convert_tuples_to_strings/1)
-  end
-
-  def convert_tuples_to_strings(tuple) when is_tuple(tuple) do
-    to_string(inspect(tuple))
-  end
-
-  def convert_tuples_to_strings(other), do: other
-
-  @doc """
   Extracts weather field data with "N/A" fallback for display.
   """
   @spec get_weather_field(map(), atom()) :: String.t()

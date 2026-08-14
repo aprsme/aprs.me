@@ -6,6 +6,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   test "allows JSON requests with XMLHttpRequest header", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-requested-with", "XMLHttpRequest")
@@ -17,6 +18,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   test "rejects JSON requests with arbitrary bearer token", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("authorization", "Bearer definitely-not-valid")
@@ -27,7 +29,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
     assert Jason.decode!(conn.resp_body)["error"] == "CSRF protection failed"
   end
 
-  test "allows non-JSON requests without CSRF headers", %{conn: conn} do
+  test "allows GET requests without CSRF headers", %{conn: conn} do
     conn =
       conn
       |> init_test_session(%{})
@@ -37,9 +39,22 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
     refute conn.halted
   end
 
+  test "rejects non-JSON POST requests without CSRF headers", %{conn: conn} do
+    conn =
+      conn
+      |> Map.put(:method, "POST")
+      |> init_test_session(%{})
+      |> put_req_header("content-type", "text/plain")
+      |> ApiCSRF.call([])
+
+    assert conn.halted
+    assert conn.status == 403
+  end
+
   test "allows JSON with utf-8 content type and XHR header", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{})
       |> put_req_header("content-type", "application/json; charset=utf-8")
       |> put_req_header("x-requested-with", "XMLHttpRequest")
@@ -51,6 +66,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   test "rejects JSON request with empty csrf-token header", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-csrf-token", "")
@@ -63,6 +79,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   test "rejects JSON request with token but no session token", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-csrf-token", "any-token")
@@ -74,6 +91,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   test "rejects JSON request with mismatched csrf token", %{conn: conn} do
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{"_csrf_token" => "a-session-token"})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-csrf-token", "wrong-token")
@@ -100,6 +118,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
 
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{"_csrf_token" => csrf_state})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-csrf-token", csrf_state)
@@ -114,6 +133,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
     # Inject a non-binary session token to trigger the rescue clause.
     conn =
       conn
+      |> Map.put(:method, "POST")
       |> init_test_session(%{"_csrf_token" => :not_a_binary})
       |> put_req_header("content-type", "application/json")
       |> put_req_header("x-csrf-token", "any")

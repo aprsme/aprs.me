@@ -72,21 +72,6 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     end
   end
 
-  # Keep the old handler for backward compatibility
-  def handle_info({:postgres_packet, packet}, socket) do
-    # Only process if it's a packet with weather data for this callsign
-    has_weather_data =
-      not is_nil(packet.temperature) or not is_nil(packet.humidity) or
-        not is_nil(packet.pressure) or not is_nil(packet.wind_speed) or
-        not is_nil(packet.wind_direction) or not is_nil(packet.rain_1h)
-
-    if packet.sender == socket.assigns.callsign && has_weather_data do
-      handle_info({:weather_packet, packet}, socket)
-    else
-      {:noreply, socket}
-    end
-  end
-
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp should_update_weather?(nil, _new_packet), do: true

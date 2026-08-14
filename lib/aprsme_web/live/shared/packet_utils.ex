@@ -126,6 +126,14 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   end
 
   @doc """
+  Get received_at from packet (handles both atom-keyed and string-keyed maps).
+  """
+  @spec get_received_at(map()) :: DateTime.t() | NaiveDateTime.t() | String.t() | integer() | nil
+  def get_received_at(%{received_at: value}), do: value
+  def get_received_at(%{"received_at" => value}), do: value
+  def get_received_at(_packet), do: nil
+
+  @doc """
   Get packet field value with fallback and default.
   """
   @spec get_packet_field(map(), atom() | String.t(), any()) :: any()

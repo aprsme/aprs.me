@@ -7,13 +7,6 @@ defmodule Aprsme.CircuitBreakerTest do
 
   # Use unique service names per test to avoid cross-test interference
   # since CircuitBreaker is already started by the application.
-  # CircuitBreaker.call/3 uses Task.async internally, so errors in the
-  # called function produce EXIT signals. We trap exits in the test process.
-
-  setup do
-    Process.flag(:trap_exit, true)
-    :ok
-  end
 
   describe "state transitions" do
     test "starts in closed state for unknown service" do

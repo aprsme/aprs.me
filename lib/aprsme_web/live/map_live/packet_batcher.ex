@@ -6,6 +6,8 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
 
   use GenServer
 
+  alias AprsmeWeb.Live.Shared.PacketUtils
+
   @batch_size 10
   # milliseconds
   @batch_timeout 100
@@ -121,8 +123,8 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   end
 
   defp accept_packet(state, packet) do
-    sender = Map.get(packet, :sender)
-    received_at = Map.get(packet, :received_at)
+    sender = PacketUtils.get_packet_field(packet, :sender)
+    received_at = PacketUtils.get_packet_field(packet, :received_at)
 
     with true <- is_binary(sender),
          false <- is_nil(received_at),

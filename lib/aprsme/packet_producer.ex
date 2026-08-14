@@ -22,6 +22,17 @@ defmodule Aprsme.PacketProducer do
     GenStage.cast(__MODULE__, {:packet, packet_data})
   end
 
+  @doc """
+  Forces backpressure state to be re-synced with Is. `Is` is a long-lived
+  GenServer that survives TCP disconnect/reconnect (same pid, socket state
+  just resets), so the `:DOWN`-based reset in `handle_info/2` never fires on
+  reconnect. Call this whenever `Is` successfully reconnects so a stale
+  `backpressure_active: true` doesn't get stuck forever.
+  """
+  def reset_backpressure do
+    GenStage.cast(__MODULE__, :reset_backpressure)
+  end
+
   @buffer_depth_interval_ms 15_000
 
   @impl true
@@ -67,6 +78,14 @@ defmodule Aprsme.PacketProducer do
 
   def handle_cast({:packet, packet_data}, %{buffer_size: size, max_buffer_size: max_size} = state) do
     buffer_packet(size + 1 > max_size, packet_data, state)
+  end
+
+  def handle_cast(:reset_backpressure, state) do
+    if state.is_monitor_ref, do: Process.demonitor(state.is_monitor_ref, [:flush])
+
+    %{state | backpressure_active: false, is_monitor_ref: nil}
+    |> maybe_activate_backpressure()
+    |> reply_noemit()
   end
 
   # Buffer full: drop the oldest packet to make room, emit telemetry, and

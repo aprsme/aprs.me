@@ -93,25 +93,11 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
 
   @spec get_key(Plug.Conn.t(), key_type()) :: String.t()
   defp get_key(conn, :ip) do
-    # Check headers in order of preference
-    case {get_req_header(conn, "cf-connecting-ip"), get_req_header(conn, "x-forwarded-for"),
-          get_req_header(conn, "x-real-ip")} do
-      # Cloudflare header takes precedence
-      {[cf | _], _, _} ->
-        cf
-
-      # Then standard X-Forwarded-For header
-      {[], [forwarded | _], _} ->
-        forwarded |> String.split(",") |> List.first() |> String.trim()
-
-      # Then X-Real-IP header
-      {[], [], [real | _]} ->
-        real
-
-      # Fall back to remote_ip
-      {[], [], []} ->
-        conn.remote_ip |> :inet.ntoa() |> to_string()
-    end
+    # By the time this plug runs (mounted after AprsmeWeb.Plugs.RemoteIp in
+    # the router pipeline), conn.remote_ip is already the trusted-proxy-aware
+    # resolved client IP. Reading raw forwarded headers here would let an
+    # untrusted client spoof its rate-limit bucket.
+    conn.remote_ip |> :inet.ntoa() |> to_string()
   end
 
   defp get_key(conn, :user_agent) do

@@ -6,6 +6,16 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
   alias Aprsme.Accounts
 
+  setup do
+    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
+    :ok
+  end
+
   describe "Settings page" do
     setup %{conn: conn} do
       user = user_fixture()

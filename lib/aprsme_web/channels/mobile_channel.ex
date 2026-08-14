@@ -322,7 +322,8 @@ defmodule AprsmeWeb.MobileChannel do
   # allow or a {:reply, ..., socket} tuple that propagates straight out of the
   # with block to the channel reply path on deny.
   defp check_rate_limit(socket, op) do
-    key = "mobile_channel:#{op}:#{:erlang.phash2(self())}"
+    ip = Map.get(socket.assigns, :peer_ip, "unknown")
+    key = "mobile_channel:#{op}:#{ip}"
 
     case Aprsme.RateLimiter.hit(key, @expensive_op_scale, @expensive_op_limit) do
       {:allow, _count} ->

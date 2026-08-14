@@ -328,8 +328,7 @@ defmodule AprsmeWeb.UserSettingsLive do
     {:ok, socket}
   end
 
-  def handle_event("validate_email", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("validate_email", %{"current_password" => password, "user" => user_params}, socket) do
     email_changeset = Accounts.change_user_email(socket.assigns.current_user, user_params)
 
     socket =
@@ -341,8 +340,7 @@ defmodule AprsmeWeb.UserSettingsLive do
     {:noreply, socket}
   end
 
-  def handle_event("update_email", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("update_email", %{"current_password" => password, "user" => user_params}, socket) do
     user = socket.assigns.current_user
 
     case Accounts.apply_user_email(user, password, user_params) do
@@ -365,8 +363,7 @@ defmodule AprsmeWeb.UserSettingsLive do
     end
   end
 
-  def handle_event("validate_callsign", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("validate_callsign", %{"current_password" => password, "user" => user_params}, socket) do
     callsign_changeset = Accounts.change_user_callsign(socket.assigns.current_user, user_params)
 
     socket =
@@ -378,8 +375,7 @@ defmodule AprsmeWeb.UserSettingsLive do
     {:noreply, socket}
   end
 
-  def handle_event("update_callsign", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("update_callsign", %{"current_password" => password, "user" => user_params}, socket) do
     user = socket.assigns.current_user
 
     case Accounts.update_user_callsign(user, password, user_params) do
@@ -392,8 +388,7 @@ defmodule AprsmeWeb.UserSettingsLive do
     end
   end
 
-  def handle_event("validate_password", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("validate_password", %{"current_password" => password, "user" => user_params}, socket) do
     password_changeset = Accounts.change_user_password(socket.assigns.current_user, user_params)
 
     {:noreply,
@@ -402,8 +397,7 @@ defmodule AprsmeWeb.UserSettingsLive do
      |> assign(:current_password, password)}
   end
 
-  def handle_event("update_password", params, socket) do
-    %{"current_password" => password, "user" => user_params} = params
+  def handle_event("update_password", %{"current_password" => password, "user" => user_params}, socket) do
     user = socket.assigns.current_user
 
     case Accounts.update_user_password(user, password, user_params) do

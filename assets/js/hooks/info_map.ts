@@ -1,6 +1,6 @@
 // Simple map hook for displaying a single station on the info page
 
-import { isValidCoordinate } from "../map_helpers";
+import { escapeHtml, isValidCoordinate } from "../map_helpers";
 
 declare const L: typeof import("leaflet");
 
@@ -60,7 +60,7 @@ export const InfoMap = {
         this.marker.setLatLng([lat, lon]);
 
         this.marker.setPopupContent(
-          `<strong>${callsign}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
+          `<strong>${escapeHtml(callsign)}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
         );
 
         this.map!.panTo([lat, lon], { animate: true, duration: 1 });
@@ -142,7 +142,7 @@ function initializeMap(this: InfoMapContext) {
     this.marker = L.marker([lat, lon], { icon: markerIcon })
       .addTo(this.map)
       .bindPopup(
-        `<strong>${callsign}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
+        `<strong>${escapeHtml(callsign)}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
       );
 
     const map = this.map;

@@ -36,26 +36,24 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
 
   @impl true
   def init(opts) do
-    trusted_proxies =
-      Keyword.get(opts, :trusted_proxies) ||
-        Application.get_env(:aprsme, __MODULE__, [])[:trusted_proxies] ||
-        @default_trusted_proxies
-
     cidrs =
-      trusted_proxies
-      |> Enum.map(&InetCidr.parse_cidr/1)
-      |> Enum.filter(fn
-        {:ok, _cidr} ->
-          true
-
-        {:error, reason} ->
-          Logger.warning("Invalid CIDR in RemoteIp trusted_proxies: #{inspect(reason)}")
-          false
-      end)
-      |> Enum.map(fn {:ok, cidr} -> cidr end)
+      case Keyword.get(opts, :trusted_proxies) do
+        nil -> configured_cidrs()
+        trusted_proxies -> parse_cidrs(trusted_proxies)
+      end
 
     %{trusted_proxies: cidrs}
   end
+
+  @doc """
+  Returns whether `peer_ip` (an `:inet.ip_address()` tuple) is within the
+  configured trusted proxy CIDRs. Reads the same Application config used by
+  `init/1`'s default resolution — use this when deciding, outside the plug
+  pipeline (channels, other plugs), whether forwarded headers from a given
+  peer should be trusted.
+  """
+  @spec trusted_peer?(:inet.ip_address()) :: boolean()
+  def trusted_peer?(peer_ip), do: trusted_peer?(peer_ip, configured_cidrs())
 
   @impl true
   def call(conn, %{trusted_proxies: cidrs}) do
@@ -87,6 +85,27 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
 
   defp trusted_peer?(peer_ip, cidrs) do
     Enum.any?(cidrs, fn cidr -> InetCidr.contains?(cidr, peer_ip) end)
+  end
+
+  defp configured_cidrs do
+    :aprsme
+    |> Application.get_env(__MODULE__, [])
+    |> Keyword.get(:trusted_proxies, @default_trusted_proxies)
+    |> parse_cidrs()
+  end
+
+  defp parse_cidrs(trusted_proxies) do
+    trusted_proxies
+    |> Enum.map(&InetCidr.parse_cidr/1)
+    |> Enum.filter(fn
+      {:ok, _cidr} ->
+        true
+
+      {:error, reason} ->
+        Logger.warning("Invalid CIDR in RemoteIp trusted_proxies: #{inspect(reason)}")
+        false
+    end)
+    |> Enum.map(fn {:ok, cidr} -> cidr end)
   end
 
   defp get_client_ip(conn) do

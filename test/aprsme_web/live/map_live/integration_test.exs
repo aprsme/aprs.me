@@ -818,22 +818,50 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render_hook(view, "set_location", %{"lat" => %{"junk" => "shape"}, "lng" => :weird})
     end
 
-    test "back-to-back bounds_changed exercises schedule_bounds_update timer-cancel branch", %{conn: conn} do
+    test "back-to-back bounds_changed events debounce: second cancels first pending timer", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      # First bounds_changed schedules a timer.
+      # Consume the map_ready-forced initial bounds update (sent directly via
+      # send/2, not the debounce timer) so we start from a clean slate before
+      # observing the debounce timer below.
+      Process.sleep(100)
+
+      # First bounds_changed schedules a debounce timer via BoundsUpdater.schedule_bounds_update.
       render_hook(view, "bounds_changed", %{
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
-      # Second bounds_changed should hit the existing-timer Process.cancel_timer
-      # branch (lines 1968+).
+      %{socket: %{assigns: first_assigns}} = :sys.get_state(view.pid)
+      first_timer = first_assigns.bounds_update_timer
+      assert is_reference(first_timer)
+      assert first_assigns.pending_bounds == %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+
+      # Second bounds_changed, sent before the debounce window elapses, must
+      # cancel the first pending timer (schedule_bounds_update's
+      # Process.cancel_timer branch) and schedule a new one with the latest
+      # bounds, instead of processing both updates.
       render_hook(view, "bounds_changed", %{
         "bounds" => %{"north" => 35.0, "south" => 31.0, "east" => -94.0, "west" => -98.0}
       })
 
-      Process.sleep(50)
+      %{socket: %{assigns: second_assigns}} = :sys.get_state(view.pid)
+      second_timer = second_assigns.bounds_update_timer
+      assert is_reference(second_timer)
+      assert second_timer != first_timer
+      assert second_assigns.pending_bounds == %{north: 35.0, south: 31.0, east: -94.0, west: -98.0}
+
+      # The first pending update must never have been applied to map_bounds —
+      # proof the debounce actually discarded it rather than processing both.
+      assert second_assigns.map_bounds != %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+
+      # After the debounce window elapses, only the latest (second) bounds
+      # should have been applied.
+      Process.sleep(450)
+
+      %{socket: %{assigns: final_assigns}} = :sys.get_state(view.pid)
+      assert final_assigns.bounds_update_timer == nil
+      assert final_assigns.map_bounds == %{north: 35.0, south: 31.0, east: -94.0, west: -98.0}
       assert render(view) =~ "aprs-map"
     end
 

@@ -178,6 +178,18 @@ defmodule Aprsme.Cluster.LeaderElection do
   end
 
   @impl true
+  def handle_info(:demoted, state) do
+    if state.is_leader do
+      Logger.warning("Demoted by :global conflict resolution, stepping down immediately")
+      :persistent_term.put({__MODULE__, :is_leader}, false)
+      _ = notify_leadership_change(false)
+      {:noreply, %{state | is_leader: false, leader_node: nil}}
+    else
+      {:noreply, state}
+    end
+  end
+
+  @impl true
   def handle_info(msg, state) do
     Logger.debug("LeaderElection received unexpected message: #{inspect(msg)}")
     {:noreply, state}
@@ -271,11 +283,18 @@ defmodule Aprsme.Cluster.LeaderElection do
     Logger.info("Resolving leader conflict between #{node1} and #{node2}")
 
     # Choose based on node name ordering for deterministic results
-    if node1 <= node2 do
-      pid1
-    else
-      pid2
-    end
+    {winner, loser} =
+      if node1 <= node2 do
+        {pid1, pid2}
+      else
+        {pid2, pid1}
+      end
+
+    # Notify the losing process immediately instead of waiting for the next
+    # periodic check_leadership poll (up to check_interval() ms away).
+    send(loser, :demoted)
+
+    winner
   end
 
   defp cleanup_stale_registrations do

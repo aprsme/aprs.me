@@ -5,6 +5,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
+  alias AprsmeWeb.Live.Shared.PacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.HistoricalLoader
   alias Phoenix.LiveView
@@ -61,7 +62,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
       all_packets
       |> BoundsUtils.filter_packets_by_bounds(socket.assigns.map_bounds)
       |> Enum.uniq_by(fn packet ->
-        Map.get(packet, :id)
+        PacketUtils.get_packet_field(packet, :id)
       end)
 
     send_heat_map_for_packets(socket, filtered_packets)
@@ -174,7 +175,13 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp tracked_packet?(packet, callsign, threshold) do
-    sender = Map.get(packet, :sender)
+    sender = PacketUtils.get_packet_field(packet, :sender)
+    do_tracked_packet?(sender, packet, callsign, threshold)
+  end
+
+  defp do_tracked_packet?(nil, _packet, _callsign, _threshold), do: false
+
+  defp do_tracked_packet?(sender, packet, callsign, threshold) do
     received_at = packet_received_at(packet)
 
     String.upcase(sender) == String.upcase(callsign) &&
@@ -189,8 +196,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp trail_point(packet) do
-    lat = Map.get(packet, :lat)
-    lon = Map.get(packet, :lon)
+    lat = PacketUtils.get_packet_field(packet, :lat)
+    lon = PacketUtils.get_packet_field(packet, :lon)
     received_at = packet_received_at(packet)
 
     %{
@@ -201,7 +208,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp packet_received_at(packet) do
-    Map.get(packet, :received_at)
+    PacketUtils.get_packet_field(packet, :received_at)
   end
 
   defp packet_timestamp(packet) do
@@ -211,11 +218,11 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   defp trail_packet_key(packet) do
-    Map.get(packet, :id) ||
+    PacketUtils.get_packet_field(packet, :id) ||
       {
-        Map.get(packet, :sender),
-        Map.get(packet, :lat),
-        Map.get(packet, :lon),
+        PacketUtils.get_packet_field(packet, :sender),
+        PacketUtils.get_packet_field(packet, :lat),
+        PacketUtils.get_packet_field(packet, :lon),
         packet_received_at(packet)
       }
   end
