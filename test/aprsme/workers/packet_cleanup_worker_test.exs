@@ -10,14 +10,14 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
 
       old_time =
         DateTime.utc_now()
-        |> DateTime.add(-(retention_days + 10) * 86_400, :second)
+        |> DateTime.shift(day: -(retention_days + 10))
         |> DateTime.truncate(:microsecond)
 
       Repo.insert!(%BadPacket{raw_packet: "bad", error_message: "test", attempted_at: old_time})
 
       recent_time =
         DateTime.utc_now()
-        |> DateTime.add(-3600, :second)
+        |> DateTime.shift(hour: -1)
         |> DateTime.truncate(:microsecond)
 
       Repo.insert!(%BadPacket{raw_packet: "recent_bad", error_message: "test", attempted_at: recent_time})

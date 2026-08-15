@@ -24,61 +24,61 @@ defmodule AprsmeWeb.TimeHelpersTest do
 
     test "returns '1 minute ago' for times a minute ago" do
       # Test with a time that's exactly 61 seconds in the past from now
-      one_minute_ago = DateTime.add(DateTime.utc_now(), -61, :second)
+      one_minute_ago = DateTime.shift(DateTime.utc_now(), second: -61)
       result = TimeHelpers.time_ago_in_words(one_minute_ago)
       assert result in ["1 minute ago", "about 1 minute ago"]
     end
 
     test "returns 'X minutes ago' for times a few minutes ago" do
-      five_minutes_ago = DateTime.add(DateTime.utc_now(), -300, :second)
+      five_minutes_ago = DateTime.shift(DateTime.utc_now(), minute: -5)
       result = TimeHelpers.time_ago_in_words(five_minutes_ago)
       assert result in ["5 minutes ago", "about 5 minutes ago"]
     end
 
     test "returns '1 hour ago' for times an hour ago" do
-      one_hour_ago = DateTime.add(DateTime.utc_now(), -3601, :second)
+      one_hour_ago = DateTime.shift(DateTime.utc_now(), second: -3_601)
       result = TimeHelpers.time_ago_in_words(one_hour_ago)
       assert result in ["1 hour ago", "about 1 hour ago", "about an hour ago"]
     end
 
     test "returns 'X hours ago' for times a few hours ago" do
-      five_hours_ago = DateTime.add(DateTime.utc_now(), -18_000, :second)
+      five_hours_ago = DateTime.shift(DateTime.utc_now(), hour: -5)
       result = TimeHelpers.time_ago_in_words(five_hours_ago)
       assert result in ["5 hours ago", "about 5 hours ago"]
     end
 
     test "returns '1 day ago' for times a day ago" do
-      one_day_ago = DateTime.add(DateTime.utc_now(), -86_401, :second)
+      one_day_ago = DateTime.shift(DateTime.utc_now(), second: -86_401)
       result = TimeHelpers.time_ago_in_words(one_day_ago)
       assert result in ["1 day ago", "about 1 day ago", "yesterday"]
     end
 
     test "returns 'X days ago' for times a few days ago" do
-      five_days_ago = DateTime.add(DateTime.utc_now(), -432_000, :second)
+      five_days_ago = DateTime.shift(DateTime.utc_now(), day: -5)
       result = TimeHelpers.time_ago_in_words(five_days_ago)
       assert result in ["5 days ago", "about 5 days ago"]
     end
 
     test "returns '1 month ago' for times a month ago" do
-      one_month_ago = DateTime.add(DateTime.utc_now(), -2_592_001, :second)
+      one_month_ago = DateTime.shift(DateTime.utc_now(), second: -2_592_001)
       result = TimeHelpers.time_ago_in_words(one_month_ago)
       assert result in ["1 month ago", "about 1 month ago", "about a month ago"]
     end
 
     test "returns 'X months ago' for times a few months ago" do
-      five_months_ago = DateTime.add(DateTime.utc_now(), -12_960_000, :second)
+      five_months_ago = DateTime.shift(DateTime.utc_now(), day: -150)
       result = TimeHelpers.time_ago_in_words(five_months_ago)
       assert result =~ ~r/\d+ months? ago/
     end
 
     test "returns '1 year ago' for times a year ago" do
-      one_year_ago = DateTime.add(DateTime.utc_now(), -31_536_001, :second)
+      one_year_ago = DateTime.shift(DateTime.utc_now(), second: -31_536_001)
       result = TimeHelpers.time_ago_in_words(one_year_ago)
       assert result in ["1 year ago", "about 1 year ago", "about a year ago", "over 1 year ago"]
     end
 
     test "returns 'X years ago' for times a few years ago" do
-      two_years_ago = DateTime.add(DateTime.utc_now(), -63_072_002, :second)
+      two_years_ago = DateTime.shift(DateTime.utc_now(), second: -63_072_002)
       result = TimeHelpers.time_ago_in_words(two_years_ago)
       assert result =~ ~r/\d+ years? ago|over \d+ years? ago/
     end

@@ -71,6 +71,17 @@ defmodule Aprsme.SpatialPubSubTest do
       SpatialPubSub.unregister_client(client_id)
     end
 
+    test "update_viewport on an unbounded client returns error without crashing" do
+      bounds = %{north: 1.0, south: 0.0, east: 1.0, west: 0.0}
+      client_id = "test_unbounded_update_#{:rand.uniform(100_000)}"
+
+      assert {:ok, _topic} = SpatialPubSub.register_unbounded(client_id)
+      assert {:error, :unbounded_client} = SpatialPubSub.update_viewport(client_id, bounds)
+      assert Process.alive?(Process.whereis(SpatialPubSub))
+
+      SpatialPubSub.unregister_client(client_id)
+    end
+
     test "re-registering an existing client replaces the old viewport without inflating counts" do
       client_id = "test_reregister_#{:rand.uniform(100_000)}"
       bounds_1 = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
@@ -325,7 +336,6 @@ defmodule Aprsme.SpatialPubSubTest do
       assert {:error, :not_running} = SpatialPubSub.update_viewport("missing", bounds)
       assert :ok = SpatialPubSub.unregister_client("missing")
       assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5})
-      assert :ok = SpatialPubSub.start_telemetry_reporting()
 
       assert SpatialPubSub.get_stats() == %{
                total_broadcasts: 0,

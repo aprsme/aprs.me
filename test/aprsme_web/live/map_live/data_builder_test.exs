@@ -231,7 +231,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
           ssid: "1",
           lat: 33.1,
           lon: -96.5,
-          received_at: DateTime.add(now, -300, :second),
+          received_at: DateTime.shift(now, minute: -5),
           symbol_table_id: "/",
           symbol_code: "-",
           comment: "",
@@ -279,7 +279,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
 
     test "build_packet_data_list groups by object_name for objects" do
       now = DateTime.utc_now()
-      earlier = DateTime.add(now, -600, :second)
+      earlier = DateTime.shift(now, minute: -10)
 
       object_packet_1 = %{
         id: Ecto.UUID.generate(),

@@ -20,7 +20,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           lat: 40.7128,
           lon: -74.0060,
           # 30 minutes ago
-          received_at: DateTime.add(now, -30 * 60, :second),
+          received_at: DateTime.shift(now, minute: -30),
           comment: "Test station 1 in NYC"
         })
 
@@ -32,7 +32,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           lat: 40.7580,
           lon: -73.9855,
           # 15 minutes ago
-          received_at: DateTime.add(now, -15 * 60, :second),
+          received_at: DateTime.shift(now, minute: -15),
           comment: "Test station 2 in Times Square"
         })
 
@@ -45,7 +45,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           lat: 40.6892,
           lon: -74.0445,
           # 2 hours ago
-          received_at: DateTime.add(now, -2 * 60 * 60, :second),
+          received_at: DateTime.shift(now, hour: -2),
           comment: "Old test station"
         })
 
@@ -92,7 +92,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           lat: 40.7128,
           lon: -74.0060,
           # 3 hours ago
-          received_at: DateTime.add(now, -3 * 60 * 60, :second),
+          received_at: DateTime.shift(now, hour: -3),
           comment: "3-hour old station"
         })
 
@@ -134,7 +134,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           ssid: "9",
           lat: 32.7767,
           lon: -96.7970,
-          received_at: DateTime.add(now, -45 * 60, :second),
+          received_at: DateTime.shift(now, minute: -45),
           comment: "Mobile station in Dallas"
         })
 
@@ -146,7 +146,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
           ssid: "0",
           lat: 32.7500,
           lon: -96.8000,
-          received_at: DateTime.add(now, -30 * 60, :second),
+          received_at: DateTime.shift(now, minute: -30),
           comment: "Another station"
         })
 
@@ -230,7 +230,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
             ssid: "0",
             lat: 40.7 + i * 0.01,
             lon: -74.0 + i * 0.01,
-            received_at: DateTime.add(now, -(i * 5 * 60), :second),
+            received_at: DateTime.shift(now, second: -(i * 5 * 60)),
             comment: "Push test station #{i}"
           })
         end
@@ -276,7 +276,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         ssid: "0",
         lat: 40.7128,
         lon: -74.0060,
-        received_at: DateTime.add(DateTime.utc_now(), -30 * 60, :second),
+        received_at: DateTime.shift(DateTime.utc_now(), minute: -30),
         comment: "Test for invalid bounds"
       })
 

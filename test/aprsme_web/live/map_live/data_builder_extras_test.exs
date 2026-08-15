@@ -54,7 +54,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
           "id" => "wx1",
           "sender" => "WX-1",
           "callsign" => "WX-1",
-          "received_at" => DateTime.add(now, -100, :second),
+          "received_at" => DateTime.shift(now, second: -100),
           "lat" => 33.0,
           "lon" => -96.0,
           "temperature" => 70.0,
@@ -150,7 +150,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
             "sender" => "DUP-1",
             "callsign" => "DUP-1",
             "callsign_group" => "DUP-1",
-            "received_at" => DateTime.add(now, -i * 60, :second),
+            "received_at" => DateTime.shift(now, minute: -i),
             "lat" => 33.0 + i * 0.001,
             "lon" => -96.0 + i * 0.001
           }

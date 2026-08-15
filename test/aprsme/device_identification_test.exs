@@ -364,7 +364,7 @@ defmodule Aprsme.DeviceIdentificationTest do
       # 10 days ago.
       old_time =
         DateTime.utc_now()
-        |> DateTime.add(-10 * 24 * 3600, :second)
+        |> DateTime.shift(day: -10)
         |> DateTime.to_naive()
         |> NaiveDateTime.truncate(:second)
 

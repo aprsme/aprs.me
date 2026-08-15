@@ -104,7 +104,7 @@ defmodule AprsmeWeb.PageControllerTest do
         connected: true,
         server: "test",
         port: 14_580,
-        connected_at: DateTime.add(DateTime.utc_now(), -2 * 86_400, :second),
+        connected_at: DateTime.shift(DateTime.utc_now(), day: -2),
         uptime_seconds: 2 * 86_400 + 3 * 3600 + 15 * 60 + 5,
         login_id: "N0CALL",
         filter: "r/0/0/100",

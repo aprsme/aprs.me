@@ -623,7 +623,7 @@ defmodule Aprsme.PacketsTest do
 
     test "keyset cursor excludes rows at/before cursor when paginating get_recent_packets" do
       now = DateTime.truncate(DateTime.utc_now(), :microsecond)
-      older = DateTime.add(now, -3600, :second)
+      older = DateTime.shift(now, hour: -1)
 
       _newer_pk =
         PacketsFixtures.packet_fixture(%{
@@ -731,19 +731,19 @@ defmodule Aprsme.PacketsTest do
       packets = [
         PacketsFixtures.packet_fixture(%{
           sender: "OLD1",
-          received_at: DateTime.add(now, -48 * 3600, :second),
+          received_at: DateTime.shift(now, day: -2),
           lat: 39.8,
           lon: -98.5
         }),
         PacketsFixtures.packet_fixture(%{
           sender: "RECENT1",
-          received_at: DateTime.add(now, -12 * 3600, :second),
+          received_at: DateTime.shift(now, hour: -12),
           lat: 39.9,
           lon: -98.4
         }),
         PacketsFixtures.packet_fixture(%{
           sender: "RECENT2",
-          received_at: DateTime.add(now, -6 * 3600, :second),
+          received_at: DateTime.shift(now, hour: -6),
           lat: 40.0,
           lon: -98.3
         }),
@@ -835,7 +835,7 @@ defmodule Aprsme.PacketsTest do
 
       PacketsFixtures.packet_fixture(%{
         sender: "MAP1",
-        received_at: DateTime.add(now, -1800, :second),
+        received_at: DateTime.shift(now, minute: -30),
         lat: 39.8,
         lon: -98.5,
         comment: "test comment",
@@ -847,7 +847,7 @@ defmodule Aprsme.PacketsTest do
 
       PacketsFixtures.packet_fixture(%{
         sender: "MAP2",
-        received_at: DateTime.add(now, -3600, :second),
+        received_at: DateTime.shift(now, hour: -1),
         lat: 39.9,
         lon: -98.4,
         object_name: "TestObj"
@@ -855,7 +855,7 @@ defmodule Aprsme.PacketsTest do
 
       PacketsFixtures.packet_fixture(%{
         sender: "OLD_MAP",
-        received_at: DateTime.add(now, -48 * 3600, :second),
+        received_at: DateTime.shift(now, day: -2),
         lat: 40.0,
         lon: -98.3
       })
@@ -989,7 +989,7 @@ defmodule Aprsme.PacketsTest do
   describe "get_weather_packets/4" do
     setup do
       now = DateTime.utc_now()
-      start_time = DateTime.add(now, -24 * 3600, :second)
+      start_time = DateTime.shift(now, day: -1)
       end_time = now
 
       # Create weather packets
@@ -999,7 +999,7 @@ defmodule Aprsme.PacketsTest do
           temperature: 72.5,
           humidity: 65,
           wind_speed: 5,
-          received_at: DateTime.add(now, -12 * 3600, :second)
+          received_at: DateTime.shift(now, hour: -12)
         })
 
       weather_packet2 =
@@ -1008,7 +1008,7 @@ defmodule Aprsme.PacketsTest do
           temperature: 73.0,
           humidity: 60,
           wind_speed: 7,
-          received_at: DateTime.add(now, -6 * 3600, :second)
+          received_at: DateTime.shift(now, hour: -6)
         })
 
       # Create non-weather packet
@@ -1016,7 +1016,7 @@ defmodule Aprsme.PacketsTest do
         PacketsFixtures.packet_fixture(%{
           sender: "WX1",
           comment: "No weather data",
-          received_at: DateTime.add(now, -3 * 3600, :second)
+          received_at: DateTime.shift(now, hour: -3)
         })
 
       {:ok,
@@ -1039,7 +1039,7 @@ defmodule Aprsme.PacketsTest do
 
     test "respects time range", %{end_time: end_time} do
       # Query for only last 8 hours
-      start_time = DateTime.add(end_time, -8 * 3600, :second)
+      start_time = DateTime.shift(end_time, hour: -8)
       results = Packets.get_weather_packets("WX1", start_time, end_time)
 
       # Should only include the most recent weather packet
@@ -1067,7 +1067,7 @@ defmodule Aprsme.PacketsTest do
   describe "get_oldest_packet_timestamp/0" do
     test "returns timestamp of oldest packet" do
       now = DateTime.utc_now()
-      old_time = DateTime.add(now, -365 * 24 * 3600, :second)
+      old_time = DateTime.shift(now, day: -365)
 
       PacketsFixtures.packet_fixture(%{sender: "OLD", received_at: old_time})
       PacketsFixtures.packet_fixture(%{sender: "NEW", received_at: now})
@@ -1091,7 +1091,7 @@ defmodule Aprsme.PacketsTest do
       _old =
         PacketsFixtures.packet_fixture(%{
           sender: "TEST1",
-          received_at: DateTime.add(now, -3600, :second),
+          received_at: DateTime.shift(now, hour: -1),
           comment: "Old"
         })
 
@@ -1119,14 +1119,14 @@ defmodule Aprsme.PacketsTest do
       # Create non-weather packet
       PacketsFixtures.packet_fixture(%{
         sender: "WX1",
-        received_at: DateTime.add(now, -7200, :second),
+        received_at: DateTime.shift(now, hour: -2),
         comment: "Position only"
       })
 
       # Create old weather packet
       PacketsFixtures.packet_fixture(%{
         sender: "WX1",
-        received_at: DateTime.add(now, -3600, :second),
+        received_at: DateTime.shift(now, hour: -1),
         temperature: 70.0,
         humidity: 50
       })
@@ -1201,20 +1201,20 @@ defmodule Aprsme.PacketsTest do
         sender: "COUNT1",
         lat: 39.0,
         lon: -98.0,
-        received_at: DateTime.add(now, -3600, :second)
+        received_at: DateTime.shift(now, hour: -1)
       })
 
       PacketsFixtures.packet_fixture(%{
         sender: "COUNT2",
         lat: 39.1,
         lon: -98.1,
-        received_at: DateTime.add(now, -1800, :second)
+        received_at: DateTime.shift(now, minute: -30)
       })
 
       # Count all recent packets
       count =
         Packets.get_historical_packet_count(%{
-          start_time: DateTime.add(now, -7200, :second),
+          start_time: DateTime.shift(now, hour: -2),
           end_time: now
         })
 
@@ -1236,7 +1236,7 @@ defmodule Aprsme.PacketsTest do
         sender: "AE5PL",
         base_callsign: "AE5PL",
         ssid: "0",
-        received_at: DateTime.add(now, -1800, :second),
+        received_at: DateTime.shift(now, minute: -30),
         symbol_table_id: "/",
         symbol_code: "-"
       })
@@ -1245,7 +1245,7 @@ defmodule Aprsme.PacketsTest do
         sender: "AE5PL-1",
         base_callsign: "AE5PL",
         ssid: "1",
-        received_at: DateTime.add(now, -900, :second),
+        received_at: DateTime.shift(now, minute: -15),
         symbol_table_id: "/",
         symbol_code: ">"
       })
@@ -1254,7 +1254,7 @@ defmodule Aprsme.PacketsTest do
         sender: "AE5PL-15",
         base_callsign: "AE5PL",
         ssid: "15",
-        received_at: DateTime.add(now, -300, :second),
+        received_at: DateTime.shift(now, minute: -5),
         symbol_table_id: "/",
         symbol_code: "#"
       })
@@ -1275,14 +1275,14 @@ defmodule Aprsme.PacketsTest do
         sender: "W5ABC",
         base_callsign: "W5ABC",
         ssid: "0",
-        received_at: DateTime.add(now, -1800, :second)
+        received_at: DateTime.shift(now, minute: -30)
       })
 
       PacketsFixtures.packet_fixture(%{
         sender: "W5ABC-9",
         base_callsign: "W5ABC",
         ssid: "9",
-        received_at: DateTime.add(now, -900, :second)
+        received_at: DateTime.shift(now, minute: -15)
       })
 
       # Query from the -9 SSID should show the base callsign
@@ -1311,7 +1311,7 @@ defmodule Aprsme.PacketsTest do
         sender: "RECENT-1",
         base_callsign: "RECENT",
         ssid: "1",
-        received_at: DateTime.add(now, -300, :second)
+        received_at: DateTime.shift(now, minute: -5)
       })
 
       # Create an old packet (2 hours ago, outside 1-hour window)
@@ -1319,7 +1319,7 @@ defmodule Aprsme.PacketsTest do
         sender: "RECENT-2",
         base_callsign: "RECENT",
         ssid: "2",
-        received_at: DateTime.add(now, -7200, :second)
+        received_at: DateTime.shift(now, hour: -2)
       })
 
       results = Packets.get_other_ssids("RECENT")
@@ -1361,7 +1361,7 @@ defmodule Aprsme.PacketsTest do
       _recent =
         PacketsFixtures.packet_fixture(%{
           sender: "RECENT",
-          received_at: DateTime.add(now, -1800, :second),
+          received_at: DateTime.shift(now, minute: -30),
           lat: 39.0,
           lon: -98.0
         })
@@ -1370,7 +1370,7 @@ defmodule Aprsme.PacketsTest do
       _old =
         PacketsFixtures.packet_fixture(%{
           sender: "OLD",
-          received_at: DateTime.add(now, -7200, :second),
+          received_at: DateTime.shift(now, hour: -2),
           lat: 39.1,
           lon: -98.1
         })
@@ -1394,7 +1394,7 @@ defmodule Aprsme.PacketsTest do
       _old =
         PacketsFixtures.packet_fixture(%{
           sender: "POS1",
-          received_at: DateTime.add(DateTime.utc_now(), -7200, :second),
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -2),
           lat: 39.0,
           lon: -98.0,
           has_position: true
@@ -1403,7 +1403,7 @@ defmodule Aprsme.PacketsTest do
       _new =
         PacketsFixtures.packet_fixture(%{
           sender: "POS1",
-          received_at: DateTime.add(DateTime.utc_now(), -60, :second),
+          received_at: DateTime.shift(DateTime.utc_now(), minute: -1),
           lat: 39.5,
           lon: -98.5,
           has_position: true
@@ -1433,7 +1433,7 @@ defmodule Aprsme.PacketsTest do
       _ =
         PacketsFixtures.packet_fixture(%{
           sender: "LPFC1",
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       _ =

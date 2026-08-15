@@ -324,7 +324,7 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp get_heard_by_stations(callsign, locale) do
     # Get packets from the last month where this callsign was heard on RF
-    one_month_ago = DateTime.add(DateTime.utc_now(), -30, :day)
+    one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
 
     # Query to find stations that heard this callsign directly
     # In APRS, the first station with an asterisk (*) in the path is the one that heard the packet directly
@@ -433,7 +433,7 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp get_stations_heard_by(callsign, locale) do
     # Get packets from the last month where this callsign heard other stations on RF
-    one_month_ago = DateTime.add(DateTime.utc_now(), -30, :day)
+    one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
 
     # Optimized query to find stations that were heard directly by this callsign
     # Eliminates correlated subqueries and reduces redundant operations

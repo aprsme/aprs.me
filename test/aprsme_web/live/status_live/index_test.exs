@@ -24,13 +24,13 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         connected: true,
         server: "test.aprs.test",
         port: 14_580,
-        connected_at: DateTime.add(DateTime.utc_now(), -1000, :second),
+        connected_at: DateTime.shift(DateTime.utc_now(), second: -1_000),
         uptime_seconds: 1000,
         login_id: "N0CALL",
         filter: "r/33/-96/100",
         packet_stats: %{total_packets: 10, last_packet_at: DateTime.utc_now(), packets_per_second: 1},
         stored_packet_count: 50,
-        oldest_packet_timestamp: DateTime.add(DateTime.utc_now(), -3600, :second)
+        oldest_packet_timestamp: DateTime.shift(DateTime.utc_now(), hour: -1)
       }
 
       Aprsme.Cache.put(:query_cache, "aprs_status", status)
@@ -54,7 +54,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         connected: true,
         server: "test",
         port: 14_580,
-        connected_at: DateTime.add(DateTime.utc_now(), -10_000, :second),
+        connected_at: DateTime.shift(DateTime.utc_now(), second: -10_000),
         # Uptime 10,000s is between 3600 and 86_400 → score 4.
         uptime_seconds: 10_000,
         login_id: "N0CALL",
@@ -84,17 +84,17 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         connected: true,
         server: "cached.aprs.test",
         port: 14_580,
-        connected_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+        connected_at: DateTime.shift(DateTime.utc_now(), hour: -1),
         uptime_seconds: 3600,
         login_id: "N0CALL",
         filter: "r/33/-96/100",
         packet_stats: %{
           total_packets: 1234,
-          last_packet_at: DateTime.add(DateTime.utc_now(), -30, :second),
+          last_packet_at: DateTime.shift(DateTime.utc_now(), second: -30),
           packets_per_second: 5
         },
         stored_packet_count: 5000,
-        oldest_packet_timestamp: DateTime.add(DateTime.utc_now(), -86_400, :second)
+        oldest_packet_timestamp: DateTime.shift(DateTime.utc_now(), day: -1)
       }
 
       Aprsme.Cache.put(:query_cache, "aprs_status", status)
@@ -222,7 +222,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         connected: true,
         server: "clustered.aprs.test",
         port: 14_580,
-        connected_at: DateTime.add(DateTime.utc_now(), -60, :second),
+        connected_at: DateTime.shift(DateTime.utc_now(), minute: -1),
         uptime_seconds: 60,
         login_id: "N0CALL",
         filter: "r/33/-96/100",

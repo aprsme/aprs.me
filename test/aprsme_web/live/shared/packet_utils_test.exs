@@ -45,8 +45,8 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
 
     test "keeps the newest packets by received_at DateTime" do
       now = DateTime.utc_now()
-      older = DateTime.add(now, -3600, :second)
-      oldest = DateTime.add(now, -7200, :second)
+      older = DateTime.shift(now, hour: -1)
+      oldest = DateTime.shift(now, hour: -2)
 
       packets = %{
         "a" => %{received_at: now},
@@ -187,7 +187,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
   describe "packet_within_time_threshold?/2" do
     test "returns true when packet is after threshold" do
       now = DateTime.utc_now()
-      older = DateTime.add(now, -3600, :second)
+      older = DateTime.shift(now, hour: -1)
       assert PacketUtils.packet_within_time_threshold?(%{received_at: now}, older)
     end
 
@@ -198,7 +198,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
 
     test "returns false when packet is older than threshold" do
       now = DateTime.utc_now()
-      older = DateTime.add(now, -3600, :second)
+      older = DateTime.shift(now, hour: -1)
       refute PacketUtils.packet_within_time_threshold?(%{received_at: older}, now)
     end
 
@@ -214,7 +214,7 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
 
     test "accepts ISO8601 string threshold" do
       now = DateTime.utc_now()
-      older = now |> DateTime.add(-3600, :second) |> DateTime.to_iso8601()
+      older = now |> DateTime.shift(hour: -1) |> DateTime.to_iso8601()
       assert PacketUtils.packet_within_time_threshold?(%{received_at: now}, older)
     end
   end
@@ -315,8 +315,8 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
   describe "filter_packets_by_time_and_bounds/3" do
     test "filters by both predicates" do
       now = DateTime.utc_now()
-      older = DateTime.add(now, -3600, :second)
-      threshold = DateTime.add(now, -1800, :second)
+      older = DateTime.shift(now, hour: -1)
+      threshold = DateTime.shift(now, minute: -30)
       bounds = %{north: 50.0, south: 30.0, east: -90.0, west: -110.0}
 
       packets = %{

@@ -50,7 +50,7 @@ defmodule Aprsme.BadPacket do
   """
   @spec count_recent(pos_integer()) :: Ecto.Query.t()
   def count_recent(hours \\ 24) do
-    cutoff = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+    cutoff = DateTime.shift(DateTime.utc_now(), hour: -hours)
 
     from(b in __MODULE__,
       where: b.attempted_at > ^cutoff,

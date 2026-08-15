@@ -131,7 +131,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
           sender: "WXTRK-1",
           base_callsign: "WXTRK",
           ssid: "1",
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1),
           lat: Decimal.new("33.0"),
           lon: Decimal.new("-96.0"),
           has_weather: true,
@@ -167,7 +167,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
         packet_fixture(%{
           sender: callsign,
           base_callsign: String.replace(callsign, ~r/-\d+$/, ""),
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1),
           lat: Decimal.new("33.0"),
           lon: Decimal.new("-96.0"),
           has_weather: true,

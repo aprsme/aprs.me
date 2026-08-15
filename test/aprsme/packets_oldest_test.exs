@@ -19,11 +19,11 @@ defmodule Aprsme.PacketsOldestTest do
       # Create packets with different timestamps relative to now
       now = DateTime.utc_now()
       # 1 year ago
-      oldest_time = DateTime.add(now, -365 * 24 * 60 * 60, :second)
+      oldest_time = DateTime.shift(now, day: -365)
       # 6 months ago
-      middle_time = DateTime.add(now, -180 * 24 * 60 * 60, :second)
+      middle_time = DateTime.shift(now, day: -180)
       # 1 month ago
-      newest_time = DateTime.add(now, -30 * 24 * 60 * 60, :second)
+      newest_time = DateTime.shift(now, day: -30)
 
       # Insert packets with different timestamps
       {:ok, _} = create_test_packet("OLD-1", oldest_time)

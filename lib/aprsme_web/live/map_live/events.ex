@@ -206,7 +206,7 @@ defmodule AprsmeWeb.MapLive.Events do
     case check_event_rate(socket, "update_trail_duration", 20) do
       :ok ->
         hours = SharedPacketUtils.parse_trail_duration(duration)
-        new_threshold = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+        new_threshold = DateTime.shift(DateTime.utc_now(), hour: -hours)
 
         socket = assign(socket, trail_duration: duration, packet_age_threshold: new_threshold)
         socket = push_event(socket, "update_trail_duration", %{duration_hours: hours})

@@ -8,7 +8,7 @@ defmodule AprsmeWeb.TimeUtils do
   """
   @spec hours_ago(number()) :: DateTime.t()
   def hours_ago(hours) when is_number(hours) do
-    DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+    DateTime.shift(DateTime.utc_now(), hour: -hours)
   end
 
   @doc """
@@ -16,7 +16,7 @@ defmodule AprsmeWeb.TimeUtils do
   """
   @spec days_ago(number()) :: DateTime.t()
   def days_ago(days) when is_number(days) do
-    DateTime.add(DateTime.utc_now(), -days, :day)
+    DateTime.shift(DateTime.utc_now(), day: -days)
   end
 
   @type time_range_atom :: :last_hour | :last_day | :last_two_days | :last_week

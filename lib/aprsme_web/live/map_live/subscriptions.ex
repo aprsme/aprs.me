@@ -10,6 +10,8 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   alias Phoenix.LiveView.Socket
   alias Phoenix.PubSub
 
+  require Logger
+
   @doc """
   Set up spatial and PubSub subscriptions for a newly mounted socket.
   Only creates subscriptions when the socket is connected (LiveSocket).
@@ -37,7 +39,27 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   @spec update_viewport(Socket.t(), map()) :: :ok | nil
   def update_viewport(socket, map_bounds) do
     if socket.assigns[:spatial_client_id] do
-      Aprsme.SpatialPubSub.update_viewport(socket.assigns.spatial_client_id, map_bounds)
+      update_or_re_register(socket.assigns.spatial_client_id, map_bounds)
+    end
+  end
+
+  defp update_or_re_register(client_id, map_bounds) do
+    case Aprsme.SpatialPubSub.update_viewport(client_id, map_bounds) do
+      :ok ->
+        :ok
+
+      {:error, :not_registered} ->
+        re_register_viewport(client_id, map_bounds)
+
+      {:error, reason} ->
+        Logger.warning("Spatial viewport update failed: #{inspect(reason)}")
+    end
+  end
+
+  defp re_register_viewport(client_id, map_bounds) do
+    case Aprsme.SpatialPubSub.register_viewport(client_id, map_bounds) do
+      {:ok, _topic} -> :ok
+      {:error, reason} -> Logger.warning("Spatial re-register failed: #{inspect(reason)}")
     end
   end
 
@@ -55,7 +77,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
       |> assign(:connection_draining, true)
     else
       # Generate a unique client ID for this LiveView instance
-      client_id = "liveview_#{:erlang.phash2(self())}"
+      client_id = "liveview_#{System.unique_integer([:positive])}"
 
       # Register with connection monitor
       _ =
@@ -65,12 +87,6 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
           PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
         end
 
-      # Register the actual initial viewport.
-      {:ok, spatial_topic} = Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds)
-
-      # Subscribe to the spatial topic for this client
-      :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
-
       # Still subscribe to bad packets (they don't have location)
       :ok = PubSub.subscribe(Aprsme.PubSub, "bad_packets")
 
@@ -79,9 +95,19 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
 
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
-      socket
-      |> assign(:spatial_client_id, client_id)
-      |> assign(:connection_draining, false)
+      # Register the actual initial viewport.
+      socket =
+        case Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds) do
+          {:ok, spatial_topic} ->
+            :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+            assign(socket, :spatial_client_id, client_id)
+
+          {:error, reason} ->
+            Logger.warning("Spatial registration failed: #{inspect(reason)}")
+            socket
+        end
+
+      assign(socket, :connection_draining, false)
     end
   end
 

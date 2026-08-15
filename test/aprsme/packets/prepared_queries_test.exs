@@ -77,7 +77,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           ssid: "10",
           lat: Decimal.new("33.1000"),
           lon: Decimal.new("-96.6000"),
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       {:ok, _} =
@@ -102,7 +102,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
   describe "get_latest_packet_for_callsign/1" do
     test "prefers the latest positioned packet over a newer non-position packet" do
-      positioned_received_at = DateTime.utc_now() |> DateTime.add(-60, :second) |> DateTime.truncate(:second)
+      positioned_received_at = DateTime.utc_now() |> DateTime.shift(minute: -1) |> DateTime.truncate(:second)
       status_received_at = DateTime.truncate(DateTime.utc_now(), :second)
 
       {:ok, _} =
@@ -165,7 +165,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       # query should not return it, so partition pruning can skip those
       # partitions on the live table.
       retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-      ancient = DateTime.add(DateTime.utc_now(), -(retention_days + 30) * 86_400, :second)
+      ancient = DateTime.shift(DateTime.utc_now(), day: -(retention_days + 30))
 
       {:ok, _} =
         create_positioned_packet(%{
@@ -331,7 +331,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           ssid: "10",
           lat: Decimal.new("33.1000"),
           lon: Decimal.new("-96.6000"),
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       {:ok, _} =
@@ -375,7 +375,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station A",
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       # Station B: ~10 miles east, weather 2h ago (should be included)
@@ -392,7 +392,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station B",
-          received_at: DateTime.add(DateTime.utc_now(), -7200, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -2)
         })
 
       # Station C: ~50 miles south, weather 1h ago (should be excluded - outside radius)
@@ -408,7 +408,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station C",
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       # Station D: ~5 miles west, weather 8h ago (should be excluded - outside time window)
@@ -424,7 +424,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station D",
-          received_at: DateTime.add(DateTime.utc_now(), -28_800, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -8)
         })
 
       # Station E: ~5 miles southeast, no weather data (should be excluded)
@@ -438,7 +438,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "-",
           comment: "Regular Station",
-          received_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
         })
 
       # Duplicate SSID for Station B (should be deduplicated)
@@ -454,7 +454,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station B SSID 2",
-          received_at: DateTime.add(DateTime.utc_now(), -1800, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), minute: -30)
         })
 
       %{

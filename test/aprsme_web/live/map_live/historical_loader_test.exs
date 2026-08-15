@@ -637,7 +637,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
           {to_string(i),
            %{
              id: "old-#{i}",
-             received_at: DateTime.add(now, -i, :second),
+             received_at: DateTime.shift(now, second: -i),
              lat: 33.0,
              lon: -96.0
            }}
@@ -694,7 +694,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
             has_position: true,
             symbol_table_id: "/",
             symbol_code: ">",
-            received_at: DateTime.add(now, -i, :second),
+            received_at: DateTime.shift(now, second: -i),
             path: ""
           }
         end
@@ -758,7 +758,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
             has_position: true,
             symbol_table_id: "/",
             symbol_code: ">",
-            received_at: DateTime.add(now, -i, :second),
+            received_at: DateTime.shift(now, second: -i),
             path: ""
           }
         end

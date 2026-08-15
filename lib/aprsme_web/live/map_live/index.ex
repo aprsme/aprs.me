@@ -47,7 +47,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
     # Calculate packet age threshold based on trail duration
     hours = String.to_integer(trail_duration)
-    packet_age_threshold = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+    packet_age_threshold = DateTime.shift(DateTime.utc_now(), hour: -hours)
 
     # Setup defaults with parsed values
     socket = State.default(socket, packet_age_threshold)
@@ -210,7 +210,7 @@ defmodule AprsmeWeb.MapLive.Index do
         if trail_duration == socket.assigns.trail_duration do
           socket
         else
-          assign(socket, packet_age_threshold: DateTime.add(DateTime.utc_now(), -hours * 3600, :second))
+          assign(socket, packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -hours))
         end
 
       # If map is ready, update the client-side map and trail duration

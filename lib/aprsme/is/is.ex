@@ -386,6 +386,7 @@ defmodule Aprsme.Is do
   def handle_info({:backpressure, :deactivate}, state) do
     :inet.setopts(state.socket, active: true)
     cancel_safety_valve(state)
+    cancel_timer(state.timer)
     timer = create_timer(@aprs_timeout)
 
     Logger.info("Backpressure deactivated — socket resumed active mode")
@@ -405,6 +406,7 @@ defmodule Aprsme.Is do
   def handle_info(:backpressure_safety_valve, state) do
     Logger.warning("Backpressure safety valve triggered — forcing resume after timeout")
     :inet.setopts(state.socket, active: true)
+    cancel_timer(state.timer)
     timer = create_timer(@aprs_timeout)
 
     {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer}}
@@ -721,6 +723,7 @@ defmodule Aprsme.Is do
 
   # Reset the failure tracking on a successful connection.
   defp reset_failure(state) do
-    %{state | failure_started_at: nil}
+    Application.delete_env(:aprsme, :aprs_is_using_fallback)
+    %{state | failure_started_at: nil, server: initial_server()}
   end
 end

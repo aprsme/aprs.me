@@ -7,7 +7,7 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
   describe "tracked callsign shows last packet regardless of age" do
     test "displays old packet for tracked callsign", %{conn: conn} do
       # Create a packet that's 30 days old
-      thirty_days_ago = DateTime.add(DateTime.utc_now(), -30 * 24 * 60 * 60, :second)
+      thirty_days_ago = DateTime.shift(DateTime.utc_now(), day: -30)
 
       packet_fixture(%{
         sender: "TEST-OLD",
@@ -29,7 +29,7 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
 
     test "includes old packet even with 1-hour trail duration", %{conn: conn} do
       # Create a packet that's 48 hours old
-      two_days_ago = DateTime.add(DateTime.utc_now(), -48 * 60 * 60, :second)
+      two_days_ago = DateTime.shift(DateTime.utc_now(), day: -2)
 
       packet_fixture(%{
         sender: "OLD-STATION",
@@ -82,7 +82,7 @@ defmodule AprsmeWeb.MapLive.TrackedCallsignOldPacketTest do
         sender: "TEST-MSG",
         raw_packet: "TEST-MSG>APRS::W5ISP    :Hello there! This is a test message{001",
         # 1 hour old
-        received_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+        received_at: DateTime.shift(DateTime.utc_now(), hour: -1),
         has_position: false,
         lat: nil,
         lon: nil,

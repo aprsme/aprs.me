@@ -97,8 +97,8 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     test "loads historical packets with correct time range", %{conn: conn} do
       # Create mock historical packets from the last 2 hours
       now = DateTime.utc_now()
-      two_hours_ago = DateTime.add(now, -7200, :second)
-      one_hour_ago = DateTime.add(now, -3600, :second)
+      two_hours_ago = DateTime.shift(now, hour: -2)
+      one_hour_ago = DateTime.shift(now, hour: -1)
 
       mock_packets = [
         %{
@@ -139,7 +139,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         assert Map.has_key?(opts, :end_time)
 
         # The start_time should be 2 hours ago (historical_hours = "2")
-        expected_start = DateTime.add(now, -7200, :second)
+        expected_start = DateTime.shift(now, hour: -2)
         assert_in_delta DateTime.to_unix(opts.start_time), DateTime.to_unix(expected_start), 1
 
         mock_packets
@@ -411,7 +411,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         symbol_table_id: "/",
         symbol_code: ">",
         comment: "first",
-        received_at: DateTime.add(now, -120, :second),
+        received_at: DateTime.shift(now, minute: -2),
         path: ""
       }
 
@@ -747,7 +747,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
           sender: "TRACKME-9",
           base_callsign: "TRACKME",
           ssid: "9",
-          received_at: DateTime.add(now, -60, :second),
+          received_at: DateTime.shift(now, minute: -1),
           lat: Decimal.new("33.1"),
           lon: Decimal.new("-96.6"),
           has_position: true

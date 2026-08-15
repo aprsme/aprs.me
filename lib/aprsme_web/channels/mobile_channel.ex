@@ -66,11 +66,6 @@ defmodule AprsmeWeb.MobileChannel do
   @expensive_op_limit 30
   @expensive_op_scale 60_000
 
-  # Maximum number of spatial_packet messages buffered per socket before
-  # oldest packets are dropped. Prevents a single slow client from consuming
-  # unbounded memory.
-  @max_packet_queue 500
-
   # Payload size limits
   @max_query_length 20
   @max_callsign_length 20
@@ -85,7 +80,7 @@ defmodule AprsmeWeb.MobileChannel do
   @impl true
   def join("mobile:packets", _payload, socket) do
     Logger.info("Mobile client joined packets channel")
-    {:ok, %{message: "Connected to APRS mobile channel"}, assign(socket, :packet_queue, [])}
+    {:ok, %{message: "Connected to APRS mobile channel"}, socket}
   end
 
   @impl true
@@ -108,29 +103,8 @@ defmodule AprsmeWeb.MobileChannel do
 
       # Validate bounds
       case validate_bounds(bounds) do
-        :ok ->
-          # Generate unique client ID
-          client_id = "mobile_#{:erlang.phash2(self())}"
-
-          {:ok, topic} = Aprsme.SpatialPubSub.register_viewport(client_id, bounds)
-          :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
-
-          # Store client info in socket
-          socket =
-            socket
-            |> assign(:client_id, client_id)
-            |> assign(:bounds, bounds)
-            |> assign(:subscribed, true)
-
-          Logger.info("Mobile client #{client_id} subscribed to bounds: #{inspect(bounds)}")
-
-          # Load and send historical packets
-          socket = load_historical_packets(socket, bounds, payload)
-
-          {:reply, {:ok, %{bounds: bounds, message: "Subscribed to packet stream"}}, socket}
-
-        {:error, reason} ->
-          {:reply, {:error, %{message: reason}}, socket}
+        :ok -> subscribe_to_bounds(socket, bounds, payload)
+        {:error, reason} -> {:reply, {:error, %{message: reason}}, socket}
       end
     end
   end
@@ -172,6 +146,7 @@ defmodule AprsmeWeb.MobileChannel do
 
     if socket.assigns[:subscribed] && socket.assigns[:bounds] do
       Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
+      Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "spatial:subscriber:#{socket.assigns.client_id}")
 
       socket =
         socket
@@ -231,12 +206,7 @@ defmodule AprsmeWeb.MobileChannel do
         # Load historical packets for this callsign
         socket = load_callsign_history(socket, callsign, hours_back)
 
-        socket = ensure_callsign_subscription(socket)
-
-        # Store tracked callsign in socket
-        socket = assign(socket, :tracked_callsign, callsign)
-
-        {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+        track_callsign(socket, callsign)
       end
     end
   end
@@ -264,47 +234,92 @@ defmodule AprsmeWeb.MobileChannel do
   @impl true
   def handle_info({:spatial_packet, packet}, socket) do
     if should_queue_packet?(socket, packet) do
-      queue = Map.get(socket.assigns, :packet_queue, [])
-      queue = [packet | queue]
-
-      {queue, dropped} =
-        if length(queue) > @max_packet_queue do
-          [_dropped | kept] = Enum.reverse(queue)
-          {Enum.reverse(kept), 1}
-        else
-          {queue, 0}
-        end
-
-      if dropped > 0 do
-        :telemetry.execute(
-          [:aprsme, :mobile, :buffer_overflow],
-          %{dropped: dropped, queue_size: @max_packet_queue},
-          %{}
-        )
-      end
-
-      # Push immediately as single "packet" event (preserves existing protocol)
       packet_data = build_mobile_packet(packet)
       push(socket, "packet", packet_data)
-
-      {:noreply, assign(socket, :packet_queue, queue)}
-    else
-      {:noreply, socket}
     end
+
+    {:noreply, socket}
   end
 
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
 
+  defp release_previous_subscription(socket) do
+    if socket.assigns[:subscribed] && socket.assigns[:client_id] do
+      Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
+      Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "spatial:subscriber:#{socket.assigns.client_id}")
+    end
+
+    socket
+  end
+
+  defp subscribe_to_bounds(socket, bounds, payload) do
+    # Release any prior bounds subscription before re-registering so a
+    # client cannot accumulate duplicate spatial subscriptions.
+    socket = release_previous_subscription(socket)
+
+    # Generate a fresh unique client ID
+    client_id = "mobile_#{System.unique_integer([:positive])}"
+
+    case Aprsme.SpatialPubSub.register_viewport(client_id, bounds) do
+      {:ok, topic} ->
+        :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+        # Store client info in socket
+        socket =
+          socket
+          |> assign(:client_id, client_id)
+          |> assign(:bounds, bounds)
+          |> assign(:subscribed, true)
+
+        Logger.info("Mobile client #{client_id} subscribed to bounds: #{inspect(bounds)}")
+
+        # Load and send historical packets
+        socket = load_historical_packets(socket, bounds, payload)
+
+        {:reply, {:ok, %{bounds: bounds, message: "Subscribed to packet stream"}}, socket}
+
+      {:error, reason} ->
+        {:reply, {:error, %{message: "Failed to subscribe: #{reason}"}}, socket}
+    end
+  end
+
+  defp track_callsign(socket, callsign) do
+    case ensure_callsign_subscription(socket) do
+      {:ok, socket} ->
+        # Store tracked callsign in socket
+        socket = assign(socket, :tracked_callsign, callsign)
+
+        {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
+
+      {:error, reason, socket} ->
+        {:reply, {:error, %{message: reason}}, socket}
+    end
+  end
+
   defp should_queue_packet?(socket, packet) do
     if tracked_callsign = socket.assigns[:tracked_callsign] do
       packet_callsign = get_field(packet, :sender) || get_field(packet, :base_callsign) || ""
-      callsign_matches?(packet_callsign, tracked_callsign)
+      callsign_matches?(packet_callsign, tracked_callsign) or packet_in_bounds?(socket.assigns[:bounds], packet)
     else
-      # If not tracking a callsign, queue all packets (geographic filtering already applied)
       true
     end
+  end
+
+  defp packet_in_bounds?(nil, _packet), do: false
+
+  defp packet_in_bounds?(bounds, packet) do
+    {lat, lon, _} = CoordinateUtils.get_coordinates(packet)
+    lat = to_float(lat)
+    lon = to_float(lon)
+
+    is_number(lat) and is_number(lon) and lat >= bounds.south and lat <= bounds.north and
+      if bounds.west > bounds.east do
+        lon >= bounds.west or lon <= bounds.east
+      else
+        lon >= bounds.west and lon <= bounds.east
+      end
   end
 
   defp emit_payload_rejected(reason, meta) do
@@ -392,7 +407,7 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp bounds_area(north, south, east, west) do
-    width = abs(east - west)
+    width = if west > east, do: 360 - (west - east), else: east - west
     height = abs(north - south)
     width * height
   end
@@ -432,8 +447,10 @@ defmodule AprsmeWeb.MobileChannel do
     build_search_pattern_for(String.contains?(query, "*"), query)
   end
 
-  defp build_search_pattern_for(true, query), do: String.replace(query, "*", "%")
-  defp build_search_pattern_for(false, query), do: "#{query}%"
+  defp build_search_pattern_for(true, query), do: query |> escape_like() |> String.replace("*", "%")
+  defp build_search_pattern_for(false, query), do: "#{escape_like(query)}%"
+
+  defp escape_like(s), do: String.replace(s, ~r/([%_\\])/, "\\\\\\1")
 
   defp ensure_integer(value, _default) when is_integer(value), do: value
 
@@ -590,14 +607,14 @@ defmodule AprsmeWeb.MobileChannel do
     # Build pattern for callsign matching (supports wildcards)
     pattern =
       if String.contains?(callsign, "*") do
-        String.replace(callsign, "*", "%")
+        callsign |> escape_like() |> String.replace("*", "%")
       else
         # Exact callsign match
-        callsign
+        escape_like(callsign)
       end
 
     # Calculate time window
-    since = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
+    since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
     # Query historical packets
     packets =
@@ -642,9 +659,26 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp update_subscription_bounds(socket, bounds) do
-    # Unsubscribe from old bounds if they exist
-    if socket.assigns[:bounds] do
-      :ok = Aprsme.SpatialPubSub.update_viewport(socket.assigns.client_id, bounds)
+    client_id = socket.assigns.client_id
+
+    case Aprsme.SpatialPubSub.update_viewport(client_id, bounds) do
+      :ok ->
+        :ok
+
+      {:error, :not_registered} ->
+        # The SpatialPubSub server was restarted and lost our registration. Re-
+        # register without re-subscribing: our PubSub topic is derived from the
+        # client_id and the existing subscription survives a server restart.
+        case Aprsme.SpatialPubSub.register_viewport(client_id, bounds) do
+          {:ok, _topic} ->
+            :ok
+
+          {:error, reason} ->
+            Logger.warning("Failed to re-register viewport for #{client_id}: #{inspect(reason)}")
+        end
+
+      {:error, reason} ->
+        Logger.warning("Failed to update viewport for #{client_id}: #{inspect(reason)}")
     end
 
     socket = assign(socket, :bounds, bounds)
@@ -656,15 +690,22 @@ defmodule AprsmeWeb.MobileChannel do
 
   defp ensure_callsign_subscription(socket) do
     if callsign_subscription_active?(socket) do
-      socket
+      {:ok, socket}
     else
-      client_id = "mobile_callsign_#{:erlang.phash2(self())}"
-      {:ok, topic} = Aprsme.SpatialPubSub.register_unbounded(client_id)
-      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+      client_id = "mobile_callsign_#{System.unique_integer([:positive])}"
 
-      socket
-      |> assign(:callsign_client_id, client_id)
-      |> assign(:callsign_subscription_active, true)
+      case Aprsme.SpatialPubSub.register_unbounded(client_id) do
+        {:ok, topic} ->
+          :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+          {:ok,
+           socket
+           |> assign(:callsign_client_id, client_id)
+           |> assign(:callsign_subscription_active, true)}
+
+        {:error, reason} ->
+          {:error, "Failed to subscribe to callsign updates: #{reason}", socket}
+      end
     end
   end
 

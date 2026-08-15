@@ -84,15 +84,6 @@ defmodule Aprsme.SpatialPubSub do
     )
   end
 
-  @doc """
-  Start telemetry reporting for LiveDashboard integration.
-  """
-  def start_telemetry_reporting do
-    with_server(:ok, fn ->
-      GenServer.cast(__MODULE__, :start_telemetry_reporting)
-    end)
-  end
-
   # Server callbacks
 
   @impl true
@@ -173,6 +164,9 @@ defmodule Aprsme.SpatialPubSub do
     case Map.get(state.clients, client_id) do
       nil ->
         {:reply, {:error, :not_registered}, state}
+
+      %{bounds: :unbounded} ->
+        {:reply, {:error, :unbounded_client}, state}
 
       client_info ->
         # Remove old spatial index entries

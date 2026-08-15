@@ -71,7 +71,7 @@ defmodule AprsmeWeb.MobileChannelTest do
     test "successful join stamps the peer ip and has no other assigns", %{socket: socket, peer_ip: peer_ip} do
       assigns = Map.get(socket, :assigns)
       assert assigns.peer_ip == peer_ip
-      assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown", packet_queue: []}
+      assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown"}
       assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
       assert AprsmeWeb.MobileChannel.__info__(:functions) != []
     end
@@ -157,6 +157,20 @@ defmodule AprsmeWeb.MobileChannelTest do
         })
 
       assert_reply ref, :error, %{message: "All bounds must be numeric"}
+    end
+
+    test "accepts bounds spanning the antimeridian", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 10,
+          "south" => -10,
+          "east" => -170,
+          "west" => 170
+        })
+
+      assert_reply ref, :ok, %{bounds: bounds}
+      assert bounds.west == 170.0
+      assert bounds.east == -170.0
     end
   end
 
@@ -327,6 +341,19 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       assert_reply ref, :ok, %{results: _results, count: count}
       assert count >= 2
+    end
+
+    test "treats ILIKE metacharacters literally", %{socket: socket} do
+      # "%" must not act as a wildcard matching every sender.
+      ref = push(socket, "search_callsign", %{"query" => "%"})
+      assert_reply ref, :ok, %{results: results}
+      assert results == []
+
+      # "_" is a single-character wildcard in SQL LIKE; escaped it must match
+      # a literal underscore, which no seeded callsign contains.
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP_"})
+      assert_reply ref, :ok, %{results: results}
+      assert results == []
     end
   end
 
@@ -500,6 +527,65 @@ defmodule AprsmeWeb.MobileChannelTest do
         assert_push "packet", pushed_packet
         assert String.starts_with?(pushed_packet.callsign, "W5ISP")
       end
+    end
+
+    test "delivers an in-bounds packet even when it does not match the tracked callsign", %{socket: socket} do
+      # Subscribe to bounds
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      # Track a different callsign
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
+      assert_reply ref, :ok, _
+
+      # Packet within bounds but NOT matching the tracked callsign
+      packet = %{
+        sender: "K5GVL-10",
+        lat: Decimal.new("33.1"),
+        lon: Decimal.new("-96.1"),
+        received_at: DateTime.truncate(DateTime.utc_now(), :second)
+      }
+
+      send(socket.channel_pid, {:spatial_packet, packet})
+
+      assert_push "packet", pushed_packet
+      assert pushed_packet.callsign == "K5GVL-10"
+    end
+
+    test "subscribing to bounds twice delivers a streaming packet exactly once", %{socket: socket} do
+      bounds = %{
+        "north" => 33.2,
+        "south" => 33.0,
+        "east" => -96.0,
+        "west" => -96.2
+      }
+
+      ref = push(socket, "subscribe_bounds", bounds)
+      assert_reply ref, :ok, _
+
+      ref = push(socket, "subscribe_bounds", bounds)
+      assert_reply ref, :ok, _
+
+      packet = %{
+        sender: "DUP-1",
+        lat: Decimal.new("33.1"),
+        lon: Decimal.new("-96.1"),
+        received_at: DateTime.truncate(DateTime.utc_now(), :second)
+      }
+
+      send(socket.channel_pid, {:spatial_packet, packet})
+
+      assert_push "packet", pushed_packet
+      assert pushed_packet.callsign == "DUP-1"
+
+      refute_push "packet", _
     end
   end
 

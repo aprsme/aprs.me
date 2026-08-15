@@ -4,6 +4,7 @@ defmodule Aprsme.PacketConsumerTest do
   import Ecto.Query
   import ExUnit.CaptureLog
 
+  alias Aprs.Types.ParseError
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
   alias Aprsme.SpatialPubSub
@@ -858,6 +859,66 @@ defmodule Aprsme.PacketConsumerTest do
       packet_count = Repo.aggregate(Packet, :count)
       assert packet_count <= 100
     end
+
+    test "inserts a packet whose data_extended is a non-Access struct (ParseError)" do
+      parse_error = struct(ParseError, error_code: :parse_error, error_message: "bad packet", raw_data: "PARSEERR>APRS")
+
+      events = [
+        %{
+          sender: "PARSEERR",
+          base_callsign: "PARSEERR",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          # No top-level lat/lon and no position in data_extended; the
+          # ParseError struct does not implement Access, so it must not
+          # raise and must not discard the packet.
+          data_extended: parse_error,
+          information_field: "Parse error test",
+          raw_packet: "PARSEERR>APRS,WIDE1-1:Parse error test"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+
+      packets = Repo.all(Packet)
+      assert length(packets) == 1
+
+      packet = hd(packets)
+      assert packet.sender == "PARSEERR"
+      # Stored without a position because ParseError carries none.
+      assert packet.location == nil
+    end
+
+    test "inserts a packet with plain-map data_extended and position" do
+      events = [
+        %{
+          sender: "PLAINMAP",
+          base_callsign: "PLAINMAP",
+          ssid: "0",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          data_extended: %{latitude: 39.5, longitude: -104.5},
+          information_field: "Plain map test",
+          raw_packet: "PLAINMAP>APRS,WIDE1-1:Plain map test"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+
+      packets = Repo.all(Packet)
+      assert length(packets) == 1
+
+      packet = hd(packets)
+      assert packet.sender == "PLAINMAP"
+      assert packet.location
+    end
   end
 
   describe "batch insert resilience" do
@@ -985,7 +1046,7 @@ defmodule Aprsme.PacketConsumerTest do
 
     test "stores identical content received in different seconds as separate rows" do
       t1 = DateTime.truncate(DateTime.utc_now(), :second)
-      t2 = DateTime.add(t1, 1, :second)
+      t2 = DateTime.shift(t1, second: 1)
 
       packet1 = %{
         sender: "DUP2",

@@ -12,9 +12,9 @@ defmodule Aprsme.Integration.HistoricalPacketsTest do
     setup do
       # Create test packets with different timestamps
       now = DateTime.utc_now()
-      one_hour_ago = DateTime.add(now, -3600, :second)
-      thirty_minutes_ago = DateTime.add(now, -1800, :second)
-      ten_minutes_ago = DateTime.add(now, -600, :second)
+      one_hour_ago = DateTime.shift(now, hour: -1)
+      thirty_minutes_ago = DateTime.shift(now, minute: -30)
+      ten_minutes_ago = DateTime.shift(now, minute: -10)
 
       # Mock packet data for the same callsign at different times
       packet1 = %Aprsme.Packet{
@@ -92,7 +92,7 @@ defmodule Aprsme.Integration.HistoricalPacketsTest do
   describe "live packet updates with historical data" do
     setup do
       now = DateTime.utc_now()
-      thirty_minutes_ago = DateTime.add(now, -1800, :second)
+      thirty_minutes_ago = DateTime.shift(now, minute: -30)
 
       historical_packet = %Aprsme.Packet{
         id: 100,

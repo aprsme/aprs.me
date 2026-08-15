@@ -106,16 +106,16 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       _old =
         PacketsFixtures.packet_fixture(%{
           sender: "TR-OLD",
-          received_at: DateTime.add(now, -7200, :second)
+          received_at: DateTime.shift(now, hour: -2)
         })
 
       _recent =
         PacketsFixtures.packet_fixture(%{
           sender: "TR-RECENT",
-          received_at: DateTime.add(now, -60, :second)
+          received_at: DateTime.shift(now, minute: -1)
         })
 
-      start_time = DateTime.add(now, -3600, :second)
+      start_time = DateTime.shift(now, hour: -1)
       query = QueryBuilder.with_time_range(Packet, start_time: start_time)
       results = Aprsme.Repo.all(query)
       callsigns = Enum.map(results, & &1.sender)
@@ -130,13 +130,13 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       _future =
         PacketsFixtures.packet_fixture(%{
           sender: "TR-FUT",
-          received_at: DateTime.add(now, 3600, :second)
+          received_at: DateTime.shift(now, hour: 1)
         })
 
       _past =
         PacketsFixtures.packet_fixture(%{
           sender: "TR-PAST",
-          received_at: DateTime.add(now, -60, :second)
+          received_at: DateTime.shift(now, minute: -1)
         })
 
       query = QueryBuilder.with_time_range(Packet, end_time: now)
@@ -148,7 +148,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     end
 
     test "accepts options as keyword list or map" do
-      start_time = DateTime.add(DateTime.utc_now(), -3600, :second)
+      start_time = DateTime.shift(DateTime.utc_now(), hour: -1)
       q1 = QueryBuilder.with_time_range(Packet, start_time: start_time)
       q2 = QueryBuilder.with_time_range(Packet, %{start_time: start_time})
       # Both should produce semantically equivalent queries.
@@ -156,7 +156,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     end
 
     test "accepts string keys" do
-      start_time = DateTime.add(DateTime.utc_now(), -3600, :second)
+      start_time = DateTime.shift(DateTime.utc_now(), hour: -1)
       query = QueryBuilder.with_time_range(Packet, %{"start_time" => start_time})
       # Should run without raising.
       assert Aprsme.Repo.all(query)
@@ -212,7 +212,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       _a =
         PacketsFixtures.packet_fixture(%{
           sender: "ORDA-1",
-          received_at: DateTime.add(now, -600, :second)
+          received_at: DateTime.shift(now, minute: -10)
         })
 
       _b =

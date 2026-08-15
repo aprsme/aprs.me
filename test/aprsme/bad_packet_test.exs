@@ -70,13 +70,13 @@ defmodule Aprsme.BadPacketTest do
       old_packet =
         insert_bad_packet(%{
           raw_packet: "OLD>APRS:>Old packet",
-          attempted_at: DateTime.add(now, -3600, :second)
+          attempted_at: DateTime.shift(now, hour: -1)
         })
 
       recent_packet =
         insert_bad_packet(%{
           raw_packet: "RECENT>APRS:>Recent packet",
-          attempted_at: DateTime.add(now, -60, :second)
+          attempted_at: DateTime.shift(now, minute: -1)
         })
 
       newest_packet =
@@ -202,19 +202,19 @@ defmodule Aprsme.BadPacketTest do
       insert_bad_packet(%{
         raw_packet: "RECENT1>APRS:>Recent packet 1",
         # 30 minutes ago
-        attempted_at: DateTime.add(now, -30 * 60, :second)
+        attempted_at: DateTime.shift(now, minute: -30)
       })
 
       insert_bad_packet(%{
         raw_packet: "RECENT2>APRS:>Recent packet 2",
         # 2 hours ago
-        attempted_at: DateTime.add(now, -2 * 3600, :second)
+        attempted_at: DateTime.shift(now, hour: -2)
       })
 
       insert_bad_packet(%{
         raw_packet: "OLD>APRS:>Old packet",
         # 25 hours ago
-        attempted_at: DateTime.add(now, -25 * 3600, :second)
+        attempted_at: DateTime.shift(now, hour: -25)
       })
 
       count = 24 |> BadPacket.count_recent() |> Repo.one()
@@ -228,13 +228,13 @@ defmodule Aprsme.BadPacketTest do
       insert_bad_packet(%{
         raw_packet: "RECENT>APRS:>Recent packet",
         # 12 hours ago
-        attempted_at: DateTime.add(now, -12 * 3600, :second)
+        attempted_at: DateTime.shift(now, hour: -12)
       })
 
       insert_bad_packet(%{
         raw_packet: "OLD>APRS:>Old packet",
         # 25 hours ago
-        attempted_at: DateTime.add(now, -25 * 3600, :second)
+        attempted_at: DateTime.shift(now, hour: -25)
       })
 
       count = Repo.one(BadPacket.count_recent())
@@ -248,7 +248,7 @@ defmodule Aprsme.BadPacketTest do
       insert_bad_packet(%{
         raw_packet: "OLD>APRS:>Old packet",
         # 25 hours ago
-        attempted_at: DateTime.add(now, -25 * 3600, :second)
+        attempted_at: DateTime.shift(now, hour: -25)
       })
 
       count = 1 |> BadPacket.count_recent() |> Repo.one()
@@ -262,7 +262,7 @@ defmodule Aprsme.BadPacketTest do
       # Insert packet exactly 24 hours ago
       insert_bad_packet(%{
         raw_packet: "BOUNDARY>APRS:>Boundary packet",
-        attempted_at: DateTime.add(now, -24 * 3600, :second)
+        attempted_at: DateTime.shift(now, day: -1)
       })
 
       count = 24 |> BadPacket.count_recent() |> Repo.one()

@@ -43,7 +43,7 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   defp retention_cutoff do
     retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-    DateTime.add(DateTime.utc_now(), -retention_days * 86_400, :second)
+    DateTime.shift(DateTime.utc_now(), day: -retention_days)
   end
 
   @doc """
@@ -98,7 +98,7 @@ defmodule Aprsme.Packets.PreparedQueries do
   """
   @spec get_recent_packets_in_bounds(list(), integer()) :: [Packet.t()]
   def get_recent_packets_in_bounds([north, south, east, west] = _bounds, hours_back \\ 1) do
-    time_ago = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
+    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
     Repo.all(
       from(p in Packet,
@@ -176,7 +176,7 @@ defmodule Aprsme.Packets.PreparedQueries do
     limit = Map.get(opts, :limit, 10)
     hours_back = Map.get(opts, :hours_back, 1)
     max_radius_meters = Map.get(opts, :max_radius_km, 500) * 1000
-    cutoff_time = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
+    cutoff_time = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
     # Build point for KNN search
     point = %Geo.Point{coordinates: {lon, lat}, srid: 4326}
@@ -229,7 +229,7 @@ defmodule Aprsme.Packets.PreparedQueries do
   """
   @spec get_packet_count_in_area(list(), integer()) :: non_neg_integer()
   def get_packet_count_in_area([north, south, east, west], hours_back \\ 24) do
-    time_ago = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
+    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
     query =
       from(p in Packet,
@@ -291,7 +291,7 @@ defmodule Aprsme.Packets.PreparedQueries do
     cutoff_time =
       DateTime.utc_now()
       |> DateTime.truncate(:second)
-      |> DateTime.add(-hours * 3600, :second)
+      |> DateTime.shift(hour: -hours)
 
     # Build point for spatial query
     point = %Geo.Point{coordinates: {lon, lat}, srid: 4326}

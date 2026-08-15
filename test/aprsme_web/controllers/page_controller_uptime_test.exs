@@ -22,7 +22,7 @@ defmodule AprsmeWeb.PageControllerUptimeTest do
     @impl true
     def handle_call(:get_status, _from, uptime_seconds) do
       now = DateTime.utc_now()
-      connected_at = DateTime.add(now, -uptime_seconds, :second)
+      connected_at = DateTime.shift(now, second: -uptime_seconds)
 
       reply = %{
         connected: true,

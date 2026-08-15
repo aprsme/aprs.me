@@ -98,7 +98,7 @@ defmodule Aprsme.MigrationValidationTest do
             $2, $2, $2)
           ON CONFLICT DO NOTHING
           """,
-          ["#{i}", DateTime.add(now, -i * 60, :second)]
+          ["#{i}", DateTime.shift(now, minute: -i)]
         )
       end
 

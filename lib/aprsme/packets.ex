@@ -479,7 +479,7 @@ defmodule Aprsme.Packets do
   # and ordering/limit. The two public functions differ only in their select shape.
   defp build_recent_packets_query(opts) do
     hours_back = Map.get(opts, :hours_back, 24)
-    time_ago = DateTime.add(DateTime.utc_now(), -hours_back * 3600, :second)
+    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
     limit = Map.get(opts, :limit, 200)
 
     callsign = opts[:callsign]
@@ -695,7 +695,7 @@ defmodule Aprsme.Packets do
   @spec get_other_ssids(String.t()) :: list(map())
   def get_other_ssids(callsign) when is_binary(callsign) do
     base_callsign = Aprsme.Callsign.extract_base(callsign)
-    one_hour_ago = DateTime.add(DateTime.utc_now(), -3600, :second)
+    one_hour_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
 
     query =
       from p in Packet,

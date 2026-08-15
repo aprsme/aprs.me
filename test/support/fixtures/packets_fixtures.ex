@@ -90,7 +90,10 @@ defmodule Aprsme.PacketsFixtures do
         {base, ssid} = Callsign.extract_parts(sender)
 
         received_at =
-          DateTime.truncate(Map.get(base_attrs, :received_at) || DateTime.add(now, -rem(i, 60) * 60, :second), :second)
+          DateTime.truncate(
+            Map.get(base_attrs, :received_at) || DateTime.shift(now, second: -(rem(i, 60) * 60)),
+            :second
+          )
 
         %{
           sender: sender,

@@ -815,6 +815,36 @@ defmodule Aprsme.IsTest do
         Process.unregister(Aprsme.PacketProducer)
       end
     end
+
+    test "successful reconnect clears fallback latch and restores configured server", %{port: port} do
+      Application.put_env(:aprsme, :aprs_is_using_fallback, true)
+
+      on_exit(fn ->
+        Application.delete_env(:aprsme, :aprs_is_using_fallback)
+      end)
+
+      state =
+        build_state(%{
+          server: ~c"127.0.0.1",
+          port: port,
+          socket: nil,
+          timer: nil,
+          keepalive_timer: nil,
+          failure_started_at: DateTime.shift(DateTime.utc_now(), second: -301)
+        })
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
+
+        assert Application.get_env(:aprsme, :aprs_is_using_fallback) == nil
+        assert new_state.server == Application.get_env(:aprsme, :aprs_is_server)
+
+        # Cleanup
+        :gen_tcp.close(new_state.socket)
+        if new_state.timer, do: Process.cancel_timer(new_state.timer)
+        if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
+      end)
+    end
   end
 
   describe "init/1 with real TCP connection (not :test env)" do
@@ -958,6 +988,50 @@ defmodule Aprsme.IsTest do
         refute new_state.backpressure_active
         assert is_reference(new_state.timer)
         Process.cancel_timer(new_state.timer)
+      end)
+    end
+
+    test "deactivate cancels an orphaned no-message timer", %{socket: socket} do
+      orphan = Process.send_after(self(), :orphaned_timeout, 50)
+
+      state =
+        build_state(%{
+          socket: socket,
+          backpressure_active: true,
+          safety_valve_timer: nil,
+          timer: orphan
+        })
+
+      capture_log(fn ->
+        assert {:noreply, new_state} =
+                 Aprsme.Is.handle_info({:backpressure, :deactivate}, state)
+
+        refute new_state.timer == orphan
+        assert is_reference(new_state.timer)
+        Process.cancel_timer(new_state.timer)
+        refute_receive :orphaned_timeout, 100
+      end)
+    end
+
+    test "safety_valve cancels an orphaned no-message timer", %{socket: socket} do
+      orphan = Process.send_after(self(), :orphaned_timeout, 50)
+
+      state =
+        build_state(%{
+          socket: socket,
+          backpressure_active: true,
+          safety_valve_timer: nil,
+          timer: orphan
+        })
+
+      capture_log(fn ->
+        assert {:noreply, new_state} =
+                 Aprsme.Is.handle_info(:backpressure_safety_valve, state)
+
+        refute new_state.timer == orphan
+        assert is_reference(new_state.timer)
+        Process.cancel_timer(new_state.timer)
+        refute_receive :orphaned_timeout, 100
       end)
     end
 

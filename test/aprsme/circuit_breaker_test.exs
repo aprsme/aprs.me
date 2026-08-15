@@ -67,7 +67,7 @@ defmodule Aprsme.CircuitBreakerTest do
           Map.put(
             service_state,
             :last_failure_time,
-            DateTime.add(DateTime.utc_now(), -60, :second)
+            DateTime.shift(DateTime.utc_now(), minute: -1)
           )
 
         Map.put(services, :cb_test_persist_ho, updated)
@@ -97,7 +97,7 @@ defmodule Aprsme.CircuitBreakerTest do
           Map.put(
             service_state,
             :last_failure_time,
-            DateTime.add(DateTime.utc_now(), -60, :second)
+            DateTime.shift(DateTime.utc_now(), minute: -1)
           )
 
         Map.put(services, :cb_test_second_ho, updated)
@@ -147,7 +147,7 @@ defmodule Aprsme.CircuitBreakerTest do
           Map.put(
             service_state,
             :last_failure_time,
-            DateTime.add(DateTime.utc_now(), -60, :second)
+            DateTime.shift(DateTime.utc_now(), minute: -1)
           )
 
         Map.put(services, :cb_test_ho_call, updated)

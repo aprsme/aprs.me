@@ -14,7 +14,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           sender: "INT#{i}",
           base_callsign: "INT#{i}",
           ssid: "0",
-          received_at: DateTime.add(now, -i * 60, :second),
+          received_at: DateTime.shift(now, minute: -i),
           lat: Decimal.new("#{40 + i * 0.01}"),
           lon: Decimal.new("#{-74 - i * 0.01}"),
           has_position: true,
@@ -1092,7 +1092,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Seed visible_packets with one fresh and one stale packet.
       now = DateTime.utc_now()
-      old = DateTime.add(now, -3600, :second)
+      old = DateTime.shift(now, hour: -1)
 
       visible = %{
         "FRESH-0" => %{
@@ -1125,7 +1125,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
               | assigns:
                   assigns
                   |> Map.put(:visible_packets, visible)
-                  |> Map.put(:packet_age_threshold, DateTime.add(now, -1800, :second))
+                  |> Map.put(:packet_age_threshold, DateTime.shift(now, minute: -30))
             }
         }
       end)
@@ -1154,7 +1154,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           lat: 33.0,
           lon: -96.0,
           has_position: true,
-          received_at: DateTime.add(DateTime.utc_now(), -120, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), minute: -2)
         }
 
         %{
@@ -1191,7 +1191,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
           lat: nil,
           lon: nil,
           has_position: false,
-          received_at: DateTime.add(DateTime.utc_now(), -1000, :second)
+          received_at: DateTime.shift(DateTime.utc_now(), second: -1_000)
         }
 
         %{

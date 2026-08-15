@@ -52,7 +52,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
           sender: "OVERFLOW-1",
           base_callsign: "OVERFLOW",
           ssid: "1",
-          received_at: DateTime.add(DateTime.utc_now(), i, :second),
+          received_at: DateTime.shift(DateTime.utc_now(), second: i),
           data_type: :position,
           destination: "APRS",
           path: "",

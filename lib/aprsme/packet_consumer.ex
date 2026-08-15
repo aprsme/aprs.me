@@ -678,7 +678,19 @@ defmodule Aprsme.PacketConsumer do
 
   defp extract_standard_position(_), do: {nil, nil}
 
+  defp extract_position_from_data_extended_case(%{__struct__: module} = data_extended) do
+    if function_exported?(module, :fetch, 2) do
+      extract_position_from_access(data_extended)
+    else
+      {nil, nil}
+    end
+  end
+
   defp extract_position_from_data_extended_case(data_extended) do
+    extract_position_from_access(data_extended)
+  end
+
+  defp extract_position_from_access(data_extended) do
     lat = extract_lat_from_ext_map(data_extended)
     lon = extract_lon_from_ext_map(data_extended)
     {Aprsme.EncodingUtils.to_float(lat), Aprsme.EncodingUtils.to_float(lon)}

@@ -29,7 +29,7 @@ defmodule Aprsme.Workers.PacketCleanupWorker do
 
   defp cleanup_old_bad_packets do
     retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-    cutoff_time = DateTime.add(DateTime.utc_now(), -retention_days * 86_400, :second)
+    cutoff_time = DateTime.shift(DateTime.utc_now(), day: -retention_days)
 
     {deleted_count, _} =
       Repo.delete_all(from(b in BadPacket, where: b.attempted_at < ^cutoff_time))

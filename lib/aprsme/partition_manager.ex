@@ -86,7 +86,7 @@ defmodule Aprsme.PartitionManager do
   """
   @spec drop_old_partitions(pos_integer()) :: {:ok, [String.t()]}
   def drop_old_partitions(retention_days \\ 7) do
-    cutoff = DateTime.add(DateTime.utc_now(), -retention_days, :day)
+    cutoff = DateTime.shift(DateTime.utc_now(), day: -retention_days)
 
     dropped =
       list_partitions()

@@ -32,25 +32,25 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     end
 
     test "formats seconds" do
-      dt = DateTime.add(DateTime.utc_now(), -10, :second)
+      dt = DateTime.shift(DateTime.utc_now(), second: -10)
       result = Index.format_time_ago(dt)
       assert result =~ "seconds ago"
     end
 
     test "formats minutes" do
-      dt = DateTime.add(DateTime.utc_now(), -120, :second)
+      dt = DateTime.shift(DateTime.utc_now(), minute: -2)
       result = Index.format_time_ago(dt)
       assert result =~ "minutes ago"
     end
 
     test "formats hours" do
-      dt = DateTime.add(DateTime.utc_now(), -3 * 3600, :second)
+      dt = DateTime.shift(DateTime.utc_now(), hour: -3)
       result = Index.format_time_ago(dt)
       assert result =~ "hours ago"
     end
 
     test "formats days" do
-      dt = DateTime.add(DateTime.utc_now(), -3 * 86_400, :second)
+      dt = DateTime.shift(DateTime.utc_now(), day: -3)
       result = Index.format_time_ago(dt)
       assert result =~ "days ago"
     end

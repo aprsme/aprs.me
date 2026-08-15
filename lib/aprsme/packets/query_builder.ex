@@ -272,7 +272,7 @@ defmodule Aprsme.Packets.QueryBuilder do
   defp maybe_filter_hours_back(query, nil), do: query
 
   defp maybe_filter_hours_back(query, hours) when is_number(hours) do
-    start_time = DateTime.add(DateTime.utc_now(), -hours * 3600, :second)
+    start_time = DateTime.shift(DateTime.utc_now(), hour: -hours)
     from p in query, where: p.received_at >= ^start_time
   end
 end
