@@ -246,8 +246,10 @@ mkShell {
     export PGUSER="$USER"
     export DATABASE_URL="ecto://postgres:postgres@${pgHost}:${pgPort}/aprsme_dev"
 
-    # Development environment
-    export MIX_ENV=dev
+    # Development environment.
+    # MIX_ENV is deliberately NOT exported: Mix already defaults to :dev and
+    # sets :test for `mix test`. Exporting it pins every task to one env and
+    # makes a bare `mix test` boot the dev app against the dev database.
     export PHX_HOST=localhost
     export PORT=4000
 
