@@ -783,6 +783,84 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     end
   end
 
+  describe "heat map push on loading-finished exits at low zoom" do
+    defp with_push_capture(socket), do: %{socket | private: %{live_temp: %{}}}
+
+    defp pushed_events(socket) do
+      get_in(socket.private, [:live_temp, :push_events]) || []
+    end
+
+    test "pushes show_heat_map when the zoom packet cap ends loading at low zoom" do
+      # At zoom 5: batch_size 75, packet cap 100. Batch offset 2 means
+      # packets_so_far = 150 >= 100, so loading finishes via the cap branch.
+      # The accumulated historical packets must still reach the client.
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 5,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 5,
+          historical_packets: %{
+            "hp-1" => %{
+              id: "hp-1",
+              sender: "CAP-1",
+              lat: 33.5,
+              lon: -96.5,
+              has_position: true,
+              received_at: DateTime.utc_now()
+            }
+          }
+        })
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 2, nil)
+
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
+
+      assert Enum.any?(pushed_events(result), fn [name, _] -> name == "show_heat_map" end),
+             "expected show_heat_map to be pushed when the packet cap ends a low-zoom load"
+    end
+
+    test "pushes show_heat_map when an empty batch ends loading at low zoom" do
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 5,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 5
+        })
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      %{assigns: assigns} = result
+      refute assigns.historical_loading
+
+      assert Enum.any?(pushed_events(result), fn [name, _] -> name == "show_heat_map" end),
+             "expected show_heat_map to be pushed when an empty batch ends a low-zoom load"
+    end
+
+    test "does not push show_heat_map when the cap ends loading at marker zoom" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 4
+        })
+
+      # zoom 10: limit 1500, batch_size 500 — offset 3 exceeds the cap.
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 3, nil)
+
+      refute result.assigns.historical_loading
+      refute Enum.any?(pushed_events(result), fn [name, _] -> name == "show_heat_map" end)
+    end
+  end
+
   describe "max packets-for-zoom limit" do
     test "finishes loading when batch_offset * batch_size exceeds zoom limit" do
       # At zoom 10, limit=1500, batch_size=500. A batch_offset of 3 exceeds

@@ -462,7 +462,7 @@ defmodule Aprsme.PacketConsumer do
   # composite primary key (id, received_at); a stable id means a packet
   # re-received in the same second collides on that key and is skipped by
   # on_conflict: :nothing rather than inserted twice.
-  @spec derive_packet_id(binary()) :: binary()
+  @spec derive_packet_id(binary()) :: <<_::288>>
   defp derive_packet_id(raw_packet) when is_binary(raw_packet) do
     :sha256
     |> :crypto.hash(raw_packet)

@@ -681,7 +681,9 @@ let MapAPRSMap = {
     if (typeof window.OverlappingMarkerSpiderfier !== "undefined") {
       self.oms = new window.OverlappingMarkerSpiderfier(self.map, {
         keepSpiderfied: true,
-        nearbyDistance: 65,
+        // Only group markers that genuinely overlap; 65px pulled in visually
+        // distinct stations and produced spiders with far too many legs.
+        nearbyDistance: 20,
         circleSpiralSwitchover: 10,
         circleFootSeparation: 80,
         spiralFootSeparation: 50,
@@ -692,7 +694,8 @@ let MapAPRSMap = {
           usual: "#222",
           highlighted: "#f00",
         },
-        spiderfyDistanceMultiplier: 6,
+        // 6x fanned markers out ~500px with screen-crossing legs.
+        spiderfyDistanceMultiplier: 1.5,
       });
 
       // Add click handler for spiderfied markers
@@ -968,6 +971,14 @@ let MapAPRSMap = {
                 self.programmaticMoveTimeout = setTimeout(() => {
                   if (self.programmaticMoveId === moveId) {
                     self.programmaticMoveId = undefined;
+                    // moveend/zoomend were suppressed for this move, so the
+                    // server never learned the destination bounds. Report the
+                    // final state once or the server keeps filtering packets
+                    // against the pre-move viewport (e.g. no trail after
+                    // tracking a callsign from an open map).
+                    if (self.map && !self.isDestroyed && self.pushEvent) {
+                      saveMapState(self.map, self.pushEvent.bind(self));
+                    }
                   }
                 }, 1500);
 
@@ -2328,19 +2339,23 @@ let MapAPRSMap = {
     const self = this as unknown as LiveViewHookContext;
     if (!bounds || !self.markers) return;
 
+    // Hysteresis margin: only prune markers well outside the viewport so
+    // stations near the edge don't flicker during small pans. Without any
+    // pruning of most-recent markers, panning across the map accumulated
+    // hundreds of stale off-screen markers until the periodic cleanup.
+    const expanded = bounds.pad(0.5);
+
     const markersToRemove: string[] = [];
 
     self.markers!.forEach((marker: L.Marker, id: string) => {
-      // Check if this is a historical marker or the most recent marker for a callsign
+      // Preserve historical markers (trail dots) — they can legitimately
+      // extend beyond the viewport for a tracked station.
       const markerState = self.markerStates!.get(String(id));
       const isHistorical =
         (marker as APRSMarker)._isHistorical ||
         (markerState && markerState.historical);
-      const isMostRecent =
-        markerState && markerState.is_most_recent_for_callsign;
 
-      // Always preserve historical markers and the most recent marker for a callsign
-      if (isHistorical || isMostRecent) {
+      if (isHistorical) {
         return; // Skip this marker, don't remove it
       }
 
@@ -2349,19 +2364,20 @@ let MapAPRSMap = {
       const lng = position.lng;
 
       // Check latitude bounds (straightforward)
-      const latOutOfBounds = lat < bounds.getSouth() || lat > bounds.getNorth();
+      const latOutOfBounds =
+        lat < expanded.getSouth() || lat > expanded.getNorth();
 
       // Check longitude bounds (handle potential wrapping)
       let lngOutOfBounds: boolean;
-      if (bounds.getWest() <= bounds.getEast()) {
+      if (expanded.getWest() <= expanded.getEast()) {
         // Normal case: bounds don't cross antimeridian
-        lngOutOfBounds = lng < bounds.getWest() || lng > bounds.getEast();
+        lngOutOfBounds = lng < expanded.getWest() || lng > expanded.getEast();
       } else {
         // Bounds cross antimeridian (e.g., west=170, east=-170)
-        lngOutOfBounds = lng < bounds.getWest() && lng > bounds.getEast();
+        lngOutOfBounds = lng < expanded.getWest() && lng > expanded.getEast();
       }
 
-      // Check if marker is outside the current bounds
+      // Check if marker is outside the expanded bounds
       if (latOutOfBounds || lngOutOfBounds) {
         markersToRemove.push(id);
       }
@@ -2743,18 +2759,29 @@ function createSafeAprsSymbolHtml(
 ): string {
   const rawTable = data.symbol_table_id || "/";
   const isOverlay = /^[A-Z0-9]$/.test(rawTable);
-  const table = rawTable === "\\" ? "\\" : rawTable === "]" || isOverlay ? "]" : "/";
-  const code = getValidSymbolCode(data.symbol_code, table);
-  const tableId = table === "/" ? "0" : table === "\\" ? "1" : "2";
+  // Sprite sheets: 0 = primary table "/", 1 = alternate table "\" (also the
+  // base for overlay tables), 2 = overlay glyphs indexed by overlay character.
+  const baseTable = rawTable === "/" ? "/" : "\\";
+  const code = getValidSymbolCode(data.symbol_code, baseTable);
+  const tableId = baseTable === "/" ? "0" : "1";
   const index = Math.max(0, Math.min(93, code.charCodeAt(0) - 33));
   const position = `${-(index % 16) * 32}px ${-Math.floor(index / 16) * 32}px`;
-  const sprite = `/aprs-symbols/aprs-symbols-128-${tableId}@2x.png`;
   const title = escapeHtml(`${rawTable}${code}`);
   const label = includeLabel
     ? `<span class="aprs-callsign">${escapeHtml(data.callsign || "")}</span>`
     : "";
 
-  return `<div class="aprs-marker-symbol" title="${title}" style="width:32px;height:32px;background-image:url('${sprite}');background-position:${position};background-size:512px 192px;background-repeat:no-repeat;image-rendering:pixelated"></div>${label}`;
+  const spriteStyle = (pos: string, sheet: string) =>
+    `background-image:url('/aprs-symbols/aprs-symbols-128-${sheet}@2x.png');background-position:${pos};background-size:512px 192px;background-repeat:no-repeat;image-rendering:pixelated`;
+
+  let overlayHtml = "";
+  if (isOverlay) {
+    const overlayIndex = Math.max(0, Math.min(93, rawTable.charCodeAt(0) - 33));
+    const overlayPosition = `${-(overlayIndex % 16) * 32}px ${-Math.floor(overlayIndex / 16) * 32}px`;
+    overlayHtml = `<div style="position:absolute;top:0;left:0;width:32px;height:32px;${spriteStyle(overlayPosition, "2")}"></div>`;
+  }
+
+  return `<div class="aprs-marker-symbol" title="${title}" style="position:relative;width:32px;height:32px;${spriteStyle(position, tableId)}">${overlayHtml}</div>${label}`;
 }
 
 // Helper to validate and fallback symbol code per aprs.fi logic

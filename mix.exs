@@ -133,6 +133,9 @@ defmodule Aprsme.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "test.cover": ["cmd MIX_TEST_COVERAGE=1 mix test --cover"],
+      # Force MIX_ENV=test for the test step: the direnv dev shell exports
+      # MIX_ENV=dev, under which a bare `mix test` boots the dev app.
+      precommit: ["format --check-formatted", "credo --strict", "cmd env MIX_ENV=test mix test"],
       "assets.deploy": [
         "tailwind default --minify",
         "esbuild vendor_css",

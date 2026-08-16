@@ -152,7 +152,12 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     # Check if we've reached the zoom-based limit
     if packets_so_far >= max_packets_for_zoom do
-      finish_historical_loading(socket)
+      # This exit skips process_loaded_packets, whose final-batch branch is
+      # what pushes the heat map — push it here too, or dense low-zoom views
+      # (default landing page) never receive any heat data.
+      socket
+      |> maybe_push_final_heat_map()
+      |> finish_historical_loading()
     else
       # Adjust batch size if it would exceed the limit
       adjusted_batch_size = min(batch_size, max_packets_for_zoom - packets_so_far)
@@ -210,6 +215,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         socket =
           socket
           |> assign(:loading_batch, batch_offset + 1)
+          |> maybe_push_final_heat_map()
           |> update_loading_status(true)
 
         # Process any pending bounds update
@@ -447,6 +453,15 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   defp send_heat_map_for_current_bounds(socket) do
     DisplayManager.send_heat_map_for_current_bounds(socket)
   end
+
+  # Heat-map mode (zoom <= 8) relies on the final batch to push accumulated
+  # data; loading can also end via the packet cap or an empty batch, and those
+  # exits must push the heat map as well.
+  defp maybe_push_final_heat_map(%{assigns: %{map_zoom: zoom}} = socket) when zoom <= 8 do
+    send_heat_map_for_current_bounds(socket)
+  end
+
+  defp maybe_push_final_heat_map(socket), do: socket
 
   defp maybe_load_rf_path_stations(socket, batch_offset, historical_packets) do
     if socket.assigns.tracked_callsign != "" and batch_offset == 0 do

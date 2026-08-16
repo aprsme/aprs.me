@@ -41,6 +41,24 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   """
   @spec process_bounds_update(map(), Socket.t()) :: Socket.t()
   def process_bounds_update(map_bounds, socket) do
+    # map_ready, update_map_state and bounds_changed can each queue a
+    # {:process_bounds_update, bounds} message before the first one is
+    # processed, so send-time dedupe can't catch them. Drop repeats here
+    # instead of re-running the whole historical load for identical bounds.
+    if duplicate_bounds_update?(socket, map_bounds) do
+      socket
+    else
+      do_process_bounds_update(map_bounds, socket)
+    end
+  end
+
+  defp duplicate_bounds_update?(socket, map_bounds) do
+    not socket.assigns[:needs_initial_historical_load] and
+      socket.assigns[:initial_historical_completed] == true and
+      BoundsUtils.compare_bounds(map_bounds, socket.assigns.map_bounds)
+  end
+
+  defp do_process_bounds_update(map_bounds, socket) do
     Logger.debug("process_bounds_update called with bounds: #{inspect(map_bounds)}")
 
     Subscriptions.update_viewport(socket, map_bounds)

@@ -64,6 +64,17 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       assert visible == %{}
     end
 
+    test "returns nil marker data for a known no-GPS-fix default position" do
+      # Bounds covering the D-STAR default position 50.000, -3.000.
+      socket = build_socket(%{map_bounds: %{north: 51.0, south: 49.0, east: -2.0, west: -4.0}})
+      packet = build_packet(%{lat: 50.0, lon: -3.0})
+
+      {updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+
+      assert marker_data == nil
+      assert updated_socket.assigns.visible_packets == %{}
+    end
+
     test "returns nil marker data for packet with nil coordinates" do
       socket = build_socket()
       packet = build_packet(%{lat: nil, lon: nil})

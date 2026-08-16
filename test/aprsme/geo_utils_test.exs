@@ -6,6 +6,36 @@ defmodule Aprsme.GeoUtilsTest do
 
   doctest GeoUtils
 
+  describe "bogus_position?/2" do
+    test "flags the D-STAR/Fusion no-GPS-fix default position" do
+      assert GeoUtils.bogus_position?(50.0, -3.0)
+    end
+
+    test "flags null island" do
+      assert GeoUtils.bogus_position?(0.0, 0.0)
+    end
+
+    test "accepts Decimal coordinates" do
+      assert GeoUtils.bogus_position?(Decimal.new("50.0"), Decimal.new("-3.0"))
+    end
+
+    test "does not flag real positions, even nearby ones" do
+      refute GeoUtils.bogus_position?(50.001, -3.001)
+      refute GeoUtils.bogus_position?(33.17, -96.49)
+      refute GeoUtils.bogus_position?(0.0, -3.0)
+      refute GeoUtils.bogus_position?(50.0, 0.0)
+    end
+
+    test "honors additional positions from application config" do
+      on_exit(fn -> Application.delete_env(:aprsme, :bogus_positions) end)
+
+      Application.put_env(:aprsme, :bogus_positions, [{50.0, -3.0}, {0.0, 0.0}, {36.0, 138.0}])
+
+      assert GeoUtils.bogus_position?(36.0, 138.0)
+      assert GeoUtils.bogus_position?(50.0, -3.0)
+    end
+  end
+
   describe "haversine_distance/4" do
     test "calculates zero distance for same point" do
       assert GeoUtils.haversine_distance(33.16961, -96.4921, 33.16961, -96.4921) == 0.0

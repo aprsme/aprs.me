@@ -52,4 +52,37 @@ defmodule Aprsme.GeoUtils do
       distance -> distance > threshold_meters
     end
   end
+
+  # Known no-GPS-fix default positions: D-STAR/Fusion radios beacon exactly
+  # 50.000, -3.000; some trackers emit 0, 0. Hundreds of stations stack on
+  # these points, so map display paths skip them (the DB map query filters
+  # the same list via bogus_positions/0).
+  @default_bogus_positions [{50.0, -3.0}, {0.0, 0.0}]
+
+  @doc """
+  The list of `{lat, lon}` no-GPS-fix default positions excluded from map
+  display. Extend it via `config :aprsme, :bogus_positions, [...]`.
+  """
+  @spec bogus_positions() :: [{float(), float()}]
+  def bogus_positions do
+    Application.get_env(:aprsme, :bogus_positions) || @default_bogus_positions
+  end
+
+  @doc """
+  True when the coordinates are a known no-GPS-fix default position that
+  should not be displayed on the map. Accepts numbers or Decimals.
+  """
+  @spec bogus_position?(any(), any()) :: boolean()
+  def bogus_position?(lat, lon) do
+    case {to_number(lat), to_number(lon)} do
+      {nil, _} -> false
+      {_, nil} -> false
+      {lat_f, lon_f} -> {lat_f, lon_f} in bogus_positions()
+    end
+  end
+
+  defp to_number(%Decimal{} = value), do: Decimal.to_float(value)
+  defp to_number(value) when is_integer(value), do: value / 1
+  defp to_number(value) when is_float(value), do: value
+  defp to_number(_), do: nil
 end

@@ -9,6 +9,7 @@ defmodule Aprsme.Packets do
 
   alias Aprs.Types.MicE
   alias Aprsme.BadPacket
+  alias Aprsme.GeoUtils
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
   alias Aprsme.Packets.QueryBuilder
@@ -487,11 +488,11 @@ defmodule Aprsme.Packets do
 
     base_query =
       if normalized_callsign == "" do
-        # For general map view, only show packets with positions
-        from(p in Packet,
-          where: p.has_position == true,
-          where: p.received_at >= ^time_ago
-        )
+        # For general map view, only show packets with positions.
+        # Exclude known no-GPS-fix default positions (see
+        # GeoUtils.bogus_positions/0) — hundreds of stations stack on them
+        # and overwhelm marker spiderfying.
+        exclude_bogus_positions(from(p in Packet, where: p.has_position == true, where: p.received_at >= ^time_ago))
       else
         # When tracking a callsign, show all their packets regardless of position
         from(p in Packet,
@@ -508,6 +509,13 @@ defmodule Aprsme.Packets do
     |> maybe_apply_cursor(Map.get(opts, :cursor))
     |> order_by([p], desc: p.received_at, desc: p.id)
     |> limit(^limit)
+  end
+
+  # Exclude every configured no-GPS-fix default position from map queries.
+  defp exclude_bogus_positions(query) do
+    Enum.reduce(GeoUtils.bogus_positions(), query, fn {lat, lon}, q ->
+      from p in q, where: not (p.lat == ^lat and p.lon == ^lon)
+    end)
   end
 
   # Keyset pagination: only rows strictly older than the cursor in the

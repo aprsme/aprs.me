@@ -829,6 +829,55 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "get_recent_packets_for_map/1 bogus default positions" do
+    setup do
+      now = DateTime.utc_now()
+
+      # D-STAR/Fusion radios with no GPS fix beacon exactly 50.000, -3.000;
+      # 0, 0 is the null-island equivalent. Hundreds of stations stack there.
+      PacketsFixtures.packet_fixture(%{
+        sender: "NOFIX-1",
+        received_at: DateTime.shift(now, minute: -10),
+        lat: 50.0,
+        lon: -3.0
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "NULLISL-1",
+        received_at: DateTime.shift(now, minute: -10),
+        lat: 0.0,
+        lon: 0.0
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "REAL-1",
+        received_at: DateTime.shift(now, minute: -10),
+        lat: 50.001,
+        lon: -3.001
+      })
+
+      :ok
+    end
+
+    test "excludes known no-GPS-fix default positions from the general map query" do
+      senders = Enum.map(Packets.get_recent_packets_for_map(%{hours_back: 24}), & &1.sender)
+
+      assert "REAL-1" in senders
+      refute "NOFIX-1" in senders
+      refute "NULLISL-1" in senders
+    end
+
+    test "still returns bogus-position packets when tracking that callsign" do
+      senders =
+        Enum.map(
+          Packets.get_recent_packets_for_map(%{hours_back: 24, callsign: "NOFIX-1"}),
+          & &1.sender
+        )
+
+      assert "NOFIX-1" in senders
+    end
+  end
+
   describe "get_recent_packets_for_map/1" do
     setup do
       now = DateTime.utc_now()

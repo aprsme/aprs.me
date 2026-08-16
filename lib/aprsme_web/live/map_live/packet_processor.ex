@@ -57,9 +57,13 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   end
 
   defp visibility_action(packet, lat, lon, callsign_key, socket) when not is_nil(lat) and not is_nil(lon) do
-    in_bounds = within_bounds?(%{lat: lat, lon: lon}, socket.assigns.map_bounds)
-    has_marker = Map.has_key?(socket.assigns.visible_packets, callsign_key)
-    dispatch_visibility({in_bounds, has_marker}, packet, lat, lon, callsign_key, socket)
+    if GeoUtils.bogus_position?(lat, lon) do
+      socket
+    else
+      in_bounds = within_bounds?(%{lat: lat, lon: lon}, socket.assigns.map_bounds)
+      has_marker = Map.has_key?(socket.assigns.visible_packets, callsign_key)
+      dispatch_visibility({in_bounds, has_marker}, packet, lat, lon, callsign_key, socket)
+    end
   end
 
   defp visibility_action(_packet, _lat, _lon, _callsign_key, socket), do: socket
@@ -128,9 +132,13 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
   # Batch-mode visibility: same logic as visibility_action but returns
   # {socket, marker_data | nil, removed_id | nil} without pushing events
   defp batch_visibility_action(packet, lat, lon, callsign_key, socket) when not is_nil(lat) and not is_nil(lon) do
-    in_bounds = within_bounds?(%{lat: lat, lon: lon}, socket.assigns.map_bounds)
-    has_marker = Map.has_key?(socket.assigns.visible_packets, callsign_key)
-    batch_dispatch({in_bounds, has_marker}, packet, lat, lon, callsign_key, socket)
+    if GeoUtils.bogus_position?(lat, lon) do
+      {socket, nil, nil}
+    else
+      in_bounds = within_bounds?(%{lat: lat, lon: lon}, socket.assigns.map_bounds)
+      has_marker = Map.has_key?(socket.assigns.visible_packets, callsign_key)
+      batch_dispatch({in_bounds, has_marker}, packet, lat, lon, callsign_key, socket)
+    end
   end
 
   defp batch_visibility_action(_packet, _lat, _lon, _callsign_key, socket) do
