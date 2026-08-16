@@ -133,6 +133,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
     test "returns cluster-wide status when clustering is enabled" do
       Application.put_env(:aprsme, :cluster_enabled, true)
+      on_exit(fn -> Application.put_env(:aprsme, :cluster_enabled, false) end)
 
       # This will call get_cluster_wide_status which handles the cluster logic
       status = LeaderElection.get_cluster_aprs_status()
@@ -246,6 +247,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
   describe "cluster mode behavior" do
     setup do
       Application.put_env(:aprsme, :cluster_enabled, true)
+      on_exit(fn -> Application.put_env(:aprsme, :cluster_enabled, false) end)
       :ok
     end
 

@@ -13,6 +13,11 @@ defmodule Aprsme.MigrationValidationTest do
     ON CONFLICT (counter_type) DO NOTHING
     """)
 
+    # Ensure partitions (and their child GiST indexes) exist so the
+    # pg_inherits child-index assertion is not order-dependent on prior
+    # partition-dropping tests.
+    {:ok, _} = PartitionManager.ensure_partitions_exist()
+
     :ok
   end
 
@@ -216,12 +221,6 @@ defmodule Aprsme.MigrationValidationTest do
   # ── 3. Partition boundary cutoff ────────────────────────────────────────
 
   describe "partition boundary cutoff" do
-    setup do
-      # Ensure today's partition exists so raw INSERTs route correctly
-      {:ok, _} = PartitionManager.ensure_partitions_exist()
-      :ok
-    end
-
     test "FOR VALUES FROM ... TO ... uses strict < upper bound" do
       date = Date.utc_today()
       partition_name = PartitionManager.partition_name(date)

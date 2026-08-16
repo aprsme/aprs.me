@@ -314,15 +314,18 @@ defmodule Aprsme.SpatialPubSubTest do
 
   describe "when the server is not running" do
     setup do
-      pid = Process.whereis(SpatialPubSub)
-
-      if pid do
-        GenServer.stop(pid)
+      if Process.whereis(SpatialPubSub) do
+        # Stop the supervised child via its supervisor. terminate_child/2 leaves
+        # the child in a shutdown state the application supervisor will not
+        # auto-restart, so the "not running" condition holds for the whole test.
+        :ok = Supervisor.terminate_child(Aprsme.Supervisor, SpatialPubSub)
       end
 
       on_exit(fn ->
         if !Process.whereis(SpatialPubSub) do
-          start_supervised!({SpatialPubSub, []})
+          # on_exit runs outside the test process, so start_supervised!/2 is not
+          # available; revive the child through its supervisor instead.
+          {:ok, _pid} = Supervisor.restart_child(Aprsme.Supervisor, SpatialPubSub)
         end
       end)
 
