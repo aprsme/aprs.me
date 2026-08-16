@@ -310,6 +310,29 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
       packet = %{data_type: "position", sender: "K5ABC"}
       assert PacketUtils.map_label(packet) == "K5ABC"
     end
+
+    # The map query selects object_name/item_name but not data_type, so the
+    # label has to come from the name itself. Without this, every object a
+    # gateway beacons collapses onto the gateway's own callsign.
+    test "returns object_name when data_type was not selected" do
+      packet = %{object_name: "W5FC   B", sender: "W5FC-S"}
+      assert PacketUtils.map_label(packet) == "W5FC   B"
+    end
+
+    test "returns item_name when data_type was not selected" do
+      packet = %{item_name: "EVENT", sender: "K5ABC"}
+      assert PacketUtils.map_label(packet) == "EVENT"
+    end
+
+    test "trims padding from object names" do
+      packet = %{data_type: "object", object_name: "W5FC   B ", sender: "W5FC-S"}
+      assert PacketUtils.map_label(packet) == "W5FC   B"
+    end
+
+    test "falls back to sender when no name is present" do
+      packet = %{object_name: nil, item_name: nil, sender: "K5ABC"}
+      assert PacketUtils.map_label(packet) == "K5ABC"
+    end
   end
 
   describe "filter_packets_by_time_and_bounds/3" do

@@ -77,6 +77,17 @@ import {
 // for markers hidden inside cluster bubbles.
 const DISABLE_CLUSTERING_AT_ZOOM = 11;
 
+// Callsign label geometry. Stations close enough to share a screen position —
+// typically several SSIDs or objects of one site, e.g. CALL-N/-B/-S — draw
+// their icons and callsigns on top of each other. Each callsign drops to its
+// own row until it clears the ones already placed, so every one stays readable
+// without moving any marker away from the position it actually reported.
+const LABEL_BASE_TOP_PX = 16;
+const LABEL_ROW_HEIGHT_PX = 15;
+// Past this many rows a label is too far from its icon to read as belonging
+// to it, so the rest pile up on the last row instead.
+const MAX_LABEL_ROWS = 6;
+
 let MapAPRSMap = {
   mounted() {
     const self = this as unknown as LiveViewHookContext;
@@ -617,6 +628,9 @@ let MapAPRSMap = {
         }
 
         self.lastZoom = currentZoom;
+        // Stations that shared a screen position at the old zoom may not at
+        // the new one, and vice versa.
+        self.scheduleLabelRestack();
         // Save map state and update URL
         if (
           self.map &&
@@ -710,10 +724,14 @@ let MapAPRSMap = {
       // Style the spider legs
       self.oms.addListener("spiderfy", function (markers: Marker[]) {
         self.map.closePopup();
+        // Spiderfied markers no longer share a position, so each label
+        // belongs back on its own icon.
+        self.scheduleLabelRestack();
       });
 
       self.oms.addListener("unspiderfy", function (markers: Marker[]) {
-        // Markers return to normal positions
+        // Markers return to normal positions, so they stack again.
+        self.scheduleLabelRestack();
       });
     }
   },
@@ -2094,6 +2112,10 @@ let MapAPRSMap = {
       ids.add(data.id);
     }
 
+    if (data.is_most_recent_for_callsign) {
+      self.scheduleLabelRestack();
+    }
+
     // Initialize trail for new marker - always add to trail for line drawing
     if (self.trailManager) {
       const isHistoricalDot =
@@ -2200,6 +2222,11 @@ let MapAPRSMap = {
       } catch (e) {
         console.debug("Error removing marker from OMS:", e);
       }
+    }
+
+    // Close the gap this marker left in any label stack it belonged to.
+    if (markerState?.is_most_recent_for_callsign) {
+      self.scheduleLabelRestack();
     }
   },
 
@@ -2403,6 +2430,98 @@ let MapAPRSMap = {
     }
   },
 
+  // Coalesce restacks so a burst of marker updates costs one pass per frame.
+  scheduleLabelRestack() {
+    const self = this as unknown as LiveViewHookContext;
+    if (self.labelRestackScheduled) return;
+    self.labelRestackScheduled = true;
+    requestAnimationFrame(() => {
+      self.labelRestackScheduled = false;
+      if (!self.isDestroyed) self.restackOverlappingLabels();
+    });
+  },
+
+  // Move each callsign down a row until it no longer covers one already
+  // placed. Markers keep their true coordinates; only the label moves.
+  restackOverlappingLabels() {
+    const self = this as unknown as LiveViewHookContext;
+    if (!self.map || !self.markers || !self.markerStates) return;
+
+    const labels: HTMLElement[] = [];
+    self.markerStates.forEach((state, id) => {
+      // Only the most recent packet per callsign carries a label.
+      if (!state.is_most_recent_for_callsign) return;
+      const marker = self.markers!.get(id);
+      const el = marker && marker.getElement ? marker.getElement() : null;
+      if (!el) return;
+      const label = el.querySelector(
+        ".aprs-marker-label",
+      ) as HTMLElement | null;
+      if (label) labels.push(label);
+    });
+    if (labels.length === 0) return;
+
+    // Reset first so the boxes we measure are all at the base row, then read
+    // them in one batch to keep this to a single layout pass.
+    for (const label of labels) label.style.top = `${LABEL_BASE_TOP_PX}px`;
+    const boxes = labels.map((label) => {
+      const rect = label.getBoundingClientRect();
+      return {
+        label,
+        text: label.textContent || "",
+        x: rect.x,
+        y: rect.y,
+        w: rect.width,
+      };
+    });
+
+    // Place in callsign order so a station keeps the same row from pass to
+    // pass rather than shuffling as packets arrive.
+    boxes.sort((a, b) => a.text.localeCompare(b.text));
+
+    // Placed boxes are bucketed into bands one row tall, so a candidate only
+    // has to be compared against the three bands it can possibly touch.
+    const bands = new Map<number, { x: number; y: number; w: number }[]>();
+    const collides = (x: number, y: number, w: number) => {
+      const band = Math.floor(y / LABEL_ROW_HEIGHT_PX);
+      for (let b = band - 1; b <= band + 1; b++) {
+        const placed = bands.get(b);
+        if (!placed) continue;
+        for (const other of placed) {
+          if (
+            x < other.x + other.w &&
+            other.x < x + w &&
+            Math.abs(y - other.y) < LABEL_ROW_HEIGHT_PX
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    for (const box of boxes) {
+      let row = 0;
+      while (
+        row < MAX_LABEL_ROWS - 1 &&
+        collides(box.x, box.y + row * LABEL_ROW_HEIGHT_PX, box.w)
+      ) {
+        row++;
+      }
+      const y = box.y + row * LABEL_ROW_HEIGHT_PX;
+      const band = Math.floor(y / LABEL_ROW_HEIGHT_PX);
+      const placed = bands.get(band);
+      if (placed) {
+        placed.push({ x: box.x, y, w: box.w });
+      } else {
+        bands.set(band, [{ x: box.x, y, w: box.w }]);
+      }
+      if (row > 0) {
+        box.label.style.top = `${LABEL_BASE_TOP_PX + row * LABEL_ROW_HEIGHT_PX}px`;
+      }
+    }
+  },
+
   removeMarkerWithoutTrail(id: string) {
     const self = this as unknown as LiveViewHookContext;
     // Ensure id is a string
@@ -2487,6 +2606,7 @@ let MapAPRSMap = {
       // Use server-generated symbol HTML if available
       if (data.symbol_table_id || data.symbol_code) {
         return createDivIcon(createSafeAprsSymbolHtml(data, true), {
+          className: "aprs-station-marker",
           iconSize: [120, 32], // Increased width to accommodate callsign label
           iconAnchor: [16, 16],
         });
@@ -2768,7 +2888,7 @@ function createSafeAprsSymbolHtml(
   const position = `${-(index % 16) * 32}px ${-Math.floor(index / 16) * 32}px`;
   const title = escapeHtml(`${rawTable}${code}`);
   const label = includeLabel
-    ? `<span class="aprs-callsign">${escapeHtml(data.callsign || "")}</span>`
+    ? `<span class="aprs-marker-label">${escapeHtml(data.callsign || "")}</span>`
     : "";
 
   const spriteStyle = (pos: string, sheet: string) =>
@@ -2784,7 +2904,7 @@ function createSafeAprsSymbolHtml(
   return `<div class="aprs-marker-symbol" title="${title}" style="position:relative;width:32px;height:32px;${spriteStyle(position, tableId)}">${overlayHtml}</div>${label}`;
 }
 
-// Helper to validate and fallback symbol code per aprs.fi logic
+// Helper to validate and fall back to a default symbol code
 function getValidSymbolCode(
   symbolCode: string | undefined,
   symbolTableId: string | undefined,

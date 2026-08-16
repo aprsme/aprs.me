@@ -120,6 +120,44 @@
     z-index: 1000 !important;
 }
 
+/*
+ * Station markers are a 120x32 box so the callsign has room to the right of
+ * the 32px symbol, but only the symbol itself should take clicks — otherwise
+ * each station's invisible box swallows clicks meant for its neighbours.
+ */
+/* Outranks Leaflet's own .leaflet-marker-icon.leaflet-interactive rule. */
+.leaflet-marker-icon.aprs-station-marker.leaflet-interactive,
+.aprs-station-marker {
+    pointer-events: none;
+}
+
+.aprs-station-marker .aprs-marker-symbol {
+    pointer-events: auto;
+    /* Paint above the label so a neighbour's chip never covers the symbol. */
+    z-index: 1;
+}
+
+/*
+ * The callsign tucks under the symbol's lower-right corner (its left padding
+ * hides behind the symbol) so the pair reads as one unit and takes up less
+ * room. The translucent chip keeps the topmost callsign legible where stations
+ * pile up, which plain text on the tiles does not.
+ */
+.aprs-station-marker .aprs-marker-label {
+    position: absolute;
+    left: 26px;
+    top: 16px;
+    padding: 0 3px 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 15px;
+    color: #111;
+    background-color: rgba(255, 255, 255, 0.7);
+    border-radius: 2px;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
 /* High-DPI support for APRS symbols */
 @media (-webkit-min-device-pixel-ratio: 2),
 (min-resolution: 192dpi) {

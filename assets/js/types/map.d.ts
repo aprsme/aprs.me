@@ -42,6 +42,7 @@ export interface LiveViewHookContext {
   cleanupTimeouts?: ReturnType<typeof setTimeout>[];
   pendingMarkers?: MarkerData[];
   initializationTimeout?: ReturnType<typeof setTimeout>;
+  labelRestackScheduled?: boolean;
 }
 
 export interface MarkerData {

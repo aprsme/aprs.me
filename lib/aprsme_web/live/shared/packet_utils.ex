@@ -260,25 +260,14 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   the repeater name, not the station that's reporting it.
 
   For position packets, show the sender callsign.
+
+  Keyed off the name fields rather than `data_type`: the map query selects
+  `object_name`/`item_name` but not `data_type`, and falling back to the
+  sender there would label every object a gateway beacons with the gateway's
+  own callsign, stacking them all on one label.
   """
   @spec map_label(map()) :: String.t()
-  def map_label(packet) do
-    map_label_for(get_packet_field(packet, :data_type, ""), packet)
-  end
-
-  defp map_label_for("object", packet) do
-    prefer_name(get_packet_field(packet, :object_name, ""), packet)
-  end
-
-  defp map_label_for("item", packet) do
-    prefer_name(get_packet_field(packet, :item_name, ""), packet)
-  end
-
-  defp map_label_for(_data_type, packet), do: get_packet_field(packet, :sender, "")
-
-  # Use `name` when non-empty, otherwise fall back to the packet sender.
-  defp prefer_name("", packet), do: get_packet_field(packet, :sender, "")
-  defp prefer_name(name, _packet), do: name
+  def map_label(packet), do: display_name(packet)
 
   defp non_empty_string?(value) when is_binary(value), do: String.trim(value) != ""
   defp non_empty_string?(_), do: false
