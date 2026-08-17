@@ -205,7 +205,7 @@ defmodule Aprsme.PartitionManager do
     retry_with_backoff(fn ->
       Repo.transaction(fn ->
         _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
-        %{rows: [[partition_count]]} = Repo.query!("SELECT COUNT(*) FROM #{quoted_name}")
+        partition_count = exact_partition_row_count(name)
 
         _ =
           Repo.query!(
@@ -224,6 +224,12 @@ defmodule Aprsme.PartitionManager do
 
     Logger.debug("Dropped partition #{name}")
     name
+  end
+
+  defp exact_partition_row_count(name) do
+    validate_partition_name!(name)
+    %{rows: [[count]]} = Repo.query!("SELECT COUNT(*) FROM #{quote_identifier(name)}")
+    count
   end
 
   @max_retries 3

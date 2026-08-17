@@ -822,9 +822,16 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      # Consume the map_ready-forced initial bounds update (sent directly via
-      # send/2, not the debounce timer) so we start from a clean slate before
-      # observing the debounce timer below.
+      # The optimized startup path sends the initial bounds through the
+      # update_map_state payload instead of a separate bounds_changed event.
+      # Consume that forced initial bounds update so the debounce assertions
+      # below start from the post-initial-load state.
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 10,
+        "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
+      })
+
       Process.sleep(100)
 
       # First bounds_changed schedules a debounce timer via BoundsUpdater.schedule_bounds_update.

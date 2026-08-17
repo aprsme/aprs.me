@@ -56,6 +56,32 @@ if config_env() == :prod do
   # Configure clustering based on environment
   cluster_enabled = System.get_env("CLUSTER_ENABLED", "false") == "true"
 
+  db_telemetry_truthy? = fn value ->
+    String.downcase(value) in ~w(1 true yes on)
+  end
+
+  db_telemetry_bool = fn name, default ->
+    case System.get_env(name) do
+      nil -> default
+      value -> db_telemetry_truthy?.(value)
+    end
+  end
+
+  db_telemetry_interval = fn name, default ->
+    case System.get_env(name) do
+      nil ->
+        default
+
+      value ->
+        case Integer.parse(value) do
+          {interval, ""} when interval > 0 -> interval
+          _ -> default
+        end
+    end
+  end
+
+  db_telemetry_enabled = db_telemetry_bool.("DB_TELEMETRY_ENABLED", false)
+
   # ## Configuring the mailer
   #
   config :aprsme, Aprsme.Mailer,
@@ -120,6 +146,12 @@ if config_env() == :prod do
     ]
 
   config :aprsme, :cluster_enabled, cluster_enabled
+
+  config :aprsme, :database_metrics,
+    pool_metrics_enabled: db_telemetry_bool.("DB_TELEMETRY_POOL_ENABLED", true),
+    postgres_metrics_enabled: db_telemetry_bool.("DB_TELEMETRY_POSTGRES_ENABLED", db_telemetry_enabled),
+    pgbouncer_metrics_enabled: db_telemetry_bool.("DB_TELEMETRY_PGBOUNCER_ENABLED", db_telemetry_enabled),
+    poll_interval_ms: db_telemetry_interval.("DB_TELEMETRY_INTERVAL_MS", 300_000)
 
   # Optional: Set the default "from" email address
   config :aprsme,

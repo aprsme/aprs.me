@@ -123,12 +123,8 @@ defmodule Aprsme.Packets.PreparedQueries do
 
     query =
       from(p in Packet,
-        where: fragment("upper(?)", p.sender) == ^normalized,
-        where:
-          not is_nil(p.temperature) or
-            not is_nil(p.humidity) or
-            not is_nil(p.pressure) or
-            not is_nil(p.wind_speed),
+        where: p.has_weather == true,
+        where: p.sender == ^normalized,
         limit: 1,
         select: true
       )
@@ -160,8 +156,8 @@ defmodule Aprsme.Packets.PreparedQueries do
   end
 
   @doc """
-  Get nearby stations using KNN (K-nearest neighbors) search.
-  Uses the <-> operator for efficient spatial queries.
+  Get nearby stations using spatial index prefiltering.
+  Deduplicates to the latest packet per base callsign before distance sorting.
 
   Options:
     * `:limit` - max number of stations to return (default 10)
@@ -203,11 +199,12 @@ defmodule Aprsme.Packets.PreparedQueries do
         base_query
       end
 
-    # Subquery to get most recent packet per callsign, then order by distance
-    subquery =
+    # First get the most recent packet per base callsign, then compute the
+    # expensive geography distance once per deduplicated station. The final
+    # query orders by that computed value instead of calculating one expression
+    # for sorting and another for the returned distance.
+    with_distance =
       from(p in subquery(query),
-        order_by: fragment("? <-> ?", p.location, ^point),
-        limit: ^limit,
         select: %{
           callsign: p.sender,
           base_callsign: p.base_callsign,
@@ -221,7 +218,24 @@ defmodule Aprsme.Packets.PreparedQueries do
         }
       )
 
-    Repo.all(subquery)
+    final_query =
+      from(station in subquery(with_distance),
+        order_by: [asc: station.distance],
+        limit: ^limit,
+        select: %{
+          callsign: station.callsign,
+          base_callsign: station.base_callsign,
+          lat: station.lat,
+          lon: station.lon,
+          distance: station.distance,
+          received_at: station.received_at,
+          symbol_table_id: station.symbol_table_id,
+          symbol_code: station.symbol_code,
+          comment: station.comment
+        }
+      )
+
+    Repo.all(final_query)
   end
 
   @doc """

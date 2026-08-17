@@ -635,6 +635,108 @@ defmodule Aprsme.Packets do
   end
 
   @doc """
+  Searches recent callsigns by sender prefix or wildcard pattern.
+
+  Returns maps with the same shape used by mobile channel search:
+  `%{callsign, base_callsign, last_seen, lat, lon}`.
+  """
+  @spec search_callsigns(String.t(), pos_integer()) :: [map()]
+  def search_callsigns(query, limit) when is_binary(query) and is_integer(limit) do
+    pattern =
+      query
+      |> String.upcase()
+      |> build_search_pattern()
+
+    Repo.all(
+      from(p in Packet,
+        where: ilike(p.sender, ^pattern),
+        group_by: [p.sender, p.base_callsign],
+        order_by: [desc: max(p.received_at)],
+        limit: ^limit,
+        select: %{
+          callsign: p.sender,
+          base_callsign: p.base_callsign,
+          last_seen: max(p.received_at),
+          lat: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lat, p.received_at),
+          lon: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lon, p.received_at)
+        }
+      )
+    )
+  end
+
+  @doc """
+  Gets historical packets for a callsign or wildcard callsign pattern.
+
+  Results are raw `Packet` structs ordered ascending by `received_at`.
+  """
+  @spec get_callsign_history(String.t(), integer(), pos_integer()) :: [Packet.t()]
+  def get_callsign_history(callsign, hours_back, limit \\ 1000)
+      when is_binary(callsign) and is_integer(hours_back) and is_integer(limit) do
+    pattern = callsign_history_pattern(callsign)
+    since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
+
+    Repo.all(
+      from p in Packet,
+        where: p.received_at >= ^since,
+        where: ilike(p.sender, ^pattern) or ilike(p.base_callsign, ^pattern),
+        order_by: [asc: p.received_at],
+        limit: ^limit
+    )
+  end
+
+  @doc """
+  Gets the latest raw packets for a single callsign.
+
+  Matches the sender exactly after trimming and uppercasing the input callsign.
+  """
+  @spec get_packets_for_callsign(String.t(), pos_integer()) :: [Packet.t()]
+  def get_packets_for_callsign(callsign, limit) when is_binary(callsign) and is_integer(limit) do
+    normalized_callsign = String.upcase(String.trim(callsign))
+
+    Repo.all(
+      from p in Packet,
+        where: fragment("upper(?)", p.sender) == ^normalized_callsign,
+        order_by: [desc: p.received_at],
+        limit: ^limit
+    )
+  end
+
+  @doc """
+  Gets the most recent positioned packet for a callsign.
+  """
+  @spec get_latest_position_packet(String.t()) :: Packet.t() | nil
+  def get_latest_position_packet(callsign) when is_binary(callsign) do
+    normalized_callsign = String.upcase(String.trim(callsign))
+
+    Repo.one(
+      from p in Packet,
+        where: fragment("upper(?)", p.sender) == ^normalized_callsign,
+        where: not is_nil(p.lat) and not is_nil(p.lon),
+        order_by: [desc: p.received_at],
+        limit: 1,
+        select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
+    )
+  end
+
+  defp build_search_pattern(query) do
+    if String.contains?(query, "*") do
+      query |> escape_like() |> String.replace("*", "%")
+    else
+      "#{escape_like(query)}%"
+    end
+  end
+
+  defp callsign_history_pattern(callsign) do
+    if String.contains?(callsign, "*") do
+      callsign |> escape_like() |> String.replace("*", "%")
+    else
+      escape_like(callsign)
+    end
+  end
+
+  defp escape_like(value), do: String.replace(value, ~r/([%_\\])/, "\\\\\\1")
+
+  @doc """
   Gets the most recent packet for a callsign regardless of type or age.
   This is used for API endpoints that need the latest packet from a source.
   """

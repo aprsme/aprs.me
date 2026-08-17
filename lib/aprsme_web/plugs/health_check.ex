@@ -1,34 +1,49 @@
 defmodule AprsmeWeb.Plugs.HealthCheck do
   @moduledoc """
   Health check plug that returns appropriate status based on application state.
-  Used by Kubernetes liveness and readiness probes.
+
+  `/live` and `/startup` are cheap VM/application probes and intentionally do
+  not touch the database. `/health` keeps the historical full readiness behavior
+  for compatibility, including database and PubSub checks.
   """
 
   import Plug.Conn
 
   alias Ecto.Adapters.SQL
 
+  @probe_paths %{
+    "/health" => :readiness,
+    "/health/db" => :readiness,
+    "/live" => :liveness,
+    "/startup" => :liveness
+  }
+
   def init(opts), do: opts
 
-  def call(%{request_path: "/health"} = conn, opts) do
-    probe_type = opts[:probe_type] || :readiness
+  def call(%{request_path: path} = conn, opts) do
+    case Map.fetch(@probe_paths, path) do
+      {:ok, default_probe_type} ->
+        probe_type = opts[:probe_type] || default_probe_type
+        respond(conn, check_health(probe_type))
 
-    case check_health(probe_type) do
-      {:ok, message} ->
+      :error ->
         conn
-        |> put_resp_content_type("text/plain")
-        |> send_resp(200, message)
-        |> halt()
-
-      {:error, message} ->
-        conn
-        |> put_resp_content_type("text/plain")
-        |> send_resp(503, message)
-        |> halt()
     end
   end
 
-  def call(conn, _opts), do: conn
+  defp respond(conn, {:ok, message}) do
+    conn
+    |> put_resp_content_type("text/plain")
+    |> send_resp(200, message)
+    |> halt()
+  end
+
+  defp respond(conn, {:error, message}) do
+    conn
+    |> put_resp_content_type("text/plain")
+    |> send_resp(503, message)
+    |> halt()
+  end
 
   defp check_health(:liveness) do
     # Liveness probe - only fails if the application is truly broken
@@ -40,7 +55,8 @@ defmodule AprsmeWeb.Plugs.HealthCheck do
   end
 
   defp check_health(:readiness) do
-    # Readiness probe - fails when shutting down to stop new traffic.
+    # Compatibility readiness probe - fails when shutting down to stop new traffic.
+    # Kubernetes uses the cheaper /ready route so routine probes do not touch the DB.
     health_status = Application.get_env(:aprsme, :health_status, :healthy)
     readiness_status(health_status, shutting_down?())
   end

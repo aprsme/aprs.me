@@ -6,9 +6,9 @@
 
 ## Memory and GC tuning for 1GB container
 ## Run full sweep less frequently to reduce GC overhead
+## Leave scheduler count unpinned so the VM follows available CPU/quota at runtime.
 +e 65536
 +hms 46422
 +hmbs 46422
-+S 2:2
 +stbt s
 +zdbbl 32768

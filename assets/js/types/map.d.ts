@@ -63,6 +63,23 @@ export interface MarkerData {
   symbol_html?: string;
   openPopup?: boolean;
   path?: string;
+  weather_link?: boolean;
+  weather?: boolean;
+  temperature?: number | string;
+  temp_unit?: string;
+  humidity?: number | string;
+  wind_direction?: number | string;
+  wind_speed?: number | string;
+  wind_unit?: string;
+  wind_gust?: number | string;
+  gust_unit?: string;
+  pressure?: number | string;
+  rain_1h?: number | string;
+  rain_24h?: number | string;
+  rain_since_midnight?: number | string;
+  rain_1h_unit?: string;
+  rain_24h_unit?: string;
+  rain_since_midnight_unit?: string;
 }
 
 export interface BoundsData {

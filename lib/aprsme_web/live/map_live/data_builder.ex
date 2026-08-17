@@ -112,7 +112,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       raw_comment = get_packet_field(packet, :comment, "")
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
 
-      %{
+      packet_data = %{
         "id" => if(is_most_recent, do: "current_#{get_packet_id(packet)}", else: "hist_#{get_packet_id(packet)}"),
         "lat" => to_float(lat),
         "lng" => to_float(lon),
@@ -124,9 +124,14 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
         "timestamp" => get_packet_timestamp_unix(packet),
         "historical" => !is_most_recent,
         "is_most_recent_for_callsign" => is_most_recent,
-        "path" => get_packet_field(packet, :path, ""),
-        "popup" => build_simple_popup(packet, has_weather)
+        "path" => get_packet_field(packet, :path, "")
       }
+
+      if is_most_recent do
+        Map.put(packet_data, "popup", build_simple_popup(packet, has_weather))
+      else
+        Map.merge(packet_data, build_lazy_popup_data(packet, has_weather))
+      end
     else
       # Log invalid coordinates for debugging
       Logger.debug("Invalid coordinates in packet #{get_packet_id(packet)}: lat=#{inspect(lat)}, lon=#{inspect(lon)}")
@@ -206,6 +211,37 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     |> render_popup()
   end
 
+  defp build_lazy_popup_data(packet, has_weather) do
+    is_weather = SharedPacketUtils.has_weather_data?(packet)
+
+    popup_data = %{
+      "weather" => is_weather,
+      "weather_link" => has_weather || is_weather
+    }
+
+    if is_weather do
+      Map.merge(popup_data, %{
+        "temperature" => get_weather_field(packet, :temperature),
+        "temp_unit" => "°F",
+        "humidity" => get_weather_field(packet, :humidity),
+        "wind_direction" => get_weather_field(packet, :wind_direction),
+        "wind_speed" => get_weather_field(packet, :wind_speed),
+        "wind_unit" => "mph",
+        "wind_gust" => get_weather_field(packet, :wind_gust),
+        "gust_unit" => "mph",
+        "pressure" => get_weather_field(packet, :pressure),
+        "rain_1h" => get_weather_field(packet, :rain_1h),
+        "rain_24h" => get_weather_field(packet, :rain_24h),
+        "rain_since_midnight" => get_weather_field(packet, :rain_since_midnight),
+        "rain_1h_unit" => "in",
+        "rain_24h_unit" => "in",
+        "rain_since_midnight_unit" => "in"
+      })
+    else
+      popup_data
+    end
+  end
+
   defp build_simple_popup_data(packet) do
     is_weather = SharedPacketUtils.has_weather_data?(packet)
 
@@ -246,9 +282,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
-  # credo:disable-for-next-line
-  # TODO: Consider lazy popup generation (render on marker click via client-side
-  # template) to avoid building 5000+ popup HTML strings on initial historical load.
   defp render_popup(data) do
     data
     |> PopupComponent.popup()

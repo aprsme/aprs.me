@@ -138,6 +138,10 @@ spec:
               value: "25"
             - name: PACKET_RETENTION_DAYS
               value: "1"
+            - name: DB_TELEMETRY_ENABLED
+              value: "false"
+            - name: DB_TELEMETRY_INTERVAL_MS
+              value: "300000"
             - name: APRS_CALLSIGN
               value: "w5isp-1"
             - name: APRS_PORT
@@ -176,7 +180,7 @@ spec:
               cpu: "2000m"
           startupProbe:
             httpGet:
-              path: /health
+              path: /startup
               port: 4000
             initialDelaySeconds: 10
             periodSeconds: 5
@@ -184,14 +188,14 @@ spec:
             failureThreshold: 12
           livenessProbe:
             httpGet:
-              path: /health
+              path: /live
               port: 4000
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 4000
             initialDelaySeconds: 5
             periodSeconds: 5

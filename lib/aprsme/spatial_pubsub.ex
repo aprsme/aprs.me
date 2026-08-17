@@ -94,6 +94,11 @@ defmodule Aprsme.SpatialPubSub do
     state = %{
       # client_id => %{bounds: bounds, topic: topic, pid: pid}
       clients: %{},
+      # client_id => topic, kept separately to avoid full client map lookups
+      # when broadcasting to matched client ids.
+      client_topics: %{},
+      # monitor_ref => client_id for DOWN cleanup without scanning clients.
+      clients_by_ref: %{},
       # grid_key => MapSet of client_ids
       spatial_index: %{},
       # Clients receiving every positioned packet
@@ -130,9 +135,9 @@ defmodule Aprsme.SpatialPubSub do
 
       new_state =
         state
-        |> put_in([:clients, client_id], client_info)
+        |> put_client(client_id, client_info)
         |> update_spatial_index(client_id, client_info.bounds)
-        |> update_in([:stats, :clients_count], &(&1 + 1))
+        |> increment_clients_count()
 
       {:reply, {:ok, topic}, new_state}
     end
@@ -151,9 +156,9 @@ defmodule Aprsme.SpatialPubSub do
 
       new_state =
         state
-        |> put_in([:clients, client_id], client_info)
-        |> update_in([:unbounded_clients], &MapSet.put(&1, client_id))
-        |> update_in([:stats, :clients_count], &(&1 + 1))
+        |> put_client(client_id, client_info)
+        |> update_unbounded_clients(client_id)
+        |> increment_clients_count()
 
       {:reply, {:ok, topic}, new_state}
     end
@@ -205,29 +210,14 @@ defmodule Aprsme.SpatialPubSub do
 
   @impl true
   def handle_cast({:broadcast_packet, packet}, state) do
-    state = update_in(state, [:stats, :total_packets], &(&1 + 1))
+    state = increment_total_packets(state)
 
     case extract_location(packet) do
       {lat, lon} when is_number(lat) and is_number(lon) ->
-        # Find all clients whose viewports contain this location
-        spatial_matches = find_clients_for_location(state, lat, lon)
-
-        client_ids =
-          if MapSet.size(state.unbounded_clients) == 0 do
-            spatial_matches
-          else
-            spatial_matches
-            |> MapSet.new()
-            |> MapSet.union(state.unbounded_clients)
-            |> MapSet.to_list()
-          end
-
-        topics =
-          client_ids
-          |> Enum.map(fn client_id -> Map.get(state.clients, client_id) end)
-          |> Enum.reject(&is_nil/1)
-          |> Enum.map(& &1.topic)
-          |> Enum.uniq()
+        # Find all clients whose viewports contain this location and translate
+        # through the topic cache, avoiding a second client-info lookup and
+        # Enum.uniq on every packet. Client ids remain the source of ordering.
+        {topics, recipient_count} = topics_for_location(state, lat, lon)
 
         # PubSub broadcast is local message dispatch and does not warrant a
         # nested task per packet. Keeping it here also preserves packet order.
@@ -237,9 +227,11 @@ defmodule Aprsme.SpatialPubSub do
 
         # Update statistics (immediately return control to GenServer)
         state =
-          state
-          |> update_in([:stats, :total_broadcasts], &(&1 + length(client_ids)))
-          |> update_in([:stats, :filtered_broadcasts], &(&1 + max(0, map_size(state.clients) - length(client_ids))))
+          update_broadcast_stats(
+            state,
+            recipient_count,
+            max(0, state.stats.clients_count - recipient_count)
+          )
 
         {:noreply, state}
 
@@ -250,12 +242,9 @@ defmodule Aprsme.SpatialPubSub do
   end
 
   @impl true
-  def handle_info({:DOWN, _ref, :process, pid, _reason}, state) do
-    # Find and remove the client associated with this pid
-    client_id =
-      Enum.find_value(state.clients, fn {id, %{pid: client_pid}} ->
-        if client_pid == pid, do: id
-      end)
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, state) do
+    # Find and remove the client associated with this monitor ref
+    client_id = Map.get(state.clients_by_ref, ref)
 
     new_state =
       if client_id do
@@ -308,43 +297,89 @@ defmodule Aprsme.SpatialPubSub do
   defp ensure_float(val) when is_float(val), do: val
   defp ensure_float(_), do: 0.0
 
+  defp put_client(state, client_id, %{topic: topic} = client_info) do
+    %{
+      state
+      | clients: Map.put(state.clients, client_id, client_info),
+        client_topics: Map.put(state.client_topics, client_id, topic),
+        clients_by_ref: put_client_ref(state.clients_by_ref, client_info, client_id)
+    }
+  end
+
+  defp put_client_ref(clients_by_ref, %{monitor_ref: ref}, client_id) do
+    Map.put(clients_by_ref, ref, client_id)
+  end
+
+  defp put_client_ref(clients_by_ref, _client_info, _client_id), do: clients_by_ref
+
+  defp update_unbounded_clients(state, client_id) do
+    %{state | unbounded_clients: MapSet.put(state.unbounded_clients, client_id)}
+  end
+
+  defp increment_clients_count(state) do
+    %{state | stats: %{state.stats | clients_count: state.stats.clients_count + 1}}
+  end
+
+  defp decrement_clients_count(state) do
+    %{state | stats: %{state.stats | clients_count: max(0, state.stats.clients_count - 1)}}
+  end
+
+  defp increment_total_packets(state) do
+    %{state | stats: %{state.stats | total_packets: state.stats.total_packets + 1}}
+  end
+
+  defp update_broadcast_stats(state, recipient_count, filtered_count) do
+    %{
+      state
+      | stats: %{
+          state.stats
+          | total_broadcasts: state.stats.total_broadcasts + recipient_count,
+            filtered_broadcasts: state.stats.filtered_broadcasts + filtered_count
+        }
+    }
+  end
+
   defp update_spatial_index(state, client_id, bounds) do
     # Get all grid cells that intersect with the bounds
     grid_cells = get_intersecting_grid_cells(bounds)
 
     # Add client to each grid cell
-    Enum.reduce(grid_cells, state, fn grid_key, acc_state ->
-      update_in(acc_state, [:spatial_index, grid_key], fn
-        nil -> MapSet.new([client_id])
-        set -> MapSet.put(set, client_id)
+    spatial_index =
+      Enum.reduce(grid_cells, state.spatial_index, fn grid_key, index ->
+        Map.update(index, grid_key, MapSet.new([client_id]), &MapSet.put(&1, client_id))
       end)
-    end)
+
+    %{state | spatial_index: spatial_index}
   end
 
   defp remove_from_spatial_index(state, client_id, bounds) do
     grid_cells = get_intersecting_grid_cells(bounds)
 
-    Enum.reduce(grid_cells, state, fn grid_key, acc_state ->
-      remove_client_from_grid_cell(acc_state, grid_key, client_id)
-    end)
+    spatial_index =
+      Enum.reduce(grid_cells, state.spatial_index, fn grid_key, index ->
+        remove_client_from_grid_cell(index, grid_key, client_id)
+      end)
+
+    %{state | spatial_index: spatial_index}
   end
 
-  defp remove_client_from_grid_cell(state, grid_key, client_id) do
-    case Map.get(state.spatial_index, grid_key) do
+  defp remove_client_from_grid_cell(spatial_index, grid_key, client_id) do
+    case Map.get(spatial_index, grid_key) do
       nil ->
-        state
+        spatial_index
 
       set ->
-        new_set = MapSet.delete(set, client_id)
-        update_grid_cell_after_removal(state, grid_key, new_set)
+        set
+        |> MapSet.delete(client_id)
+        |> update_grid_cell_after_removal(spatial_index, grid_key)
     end
   end
 
-  defp update_grid_cell_after_removal(state, grid_key, new_set) do
+  defp update_grid_cell_after_removal(new_set, spatial_index, grid_key) do
     if MapSet.size(new_set) == 0 do
-      update_in(state, [:spatial_index], &Map.delete(&1, grid_key))
+      Map.delete(spatial_index, grid_key)
     else
-      put_in(state, [:spatial_index, grid_key], new_set)
+      Map.put(spatial_index, grid_key, new_set)
     end
   end
 
@@ -367,6 +402,31 @@ defmodule Aprsme.SpatialPubSub do
         lon_cell <- lon_cells do
       {lat_cell, lon_cell}
     end
+  end
+
+  defp topics_for_location(state, lat, lon) do
+    spatial_matches = find_clients_for_location(state, lat, lon)
+
+    client_ids =
+      if MapSet.size(state.unbounded_clients) == 0 do
+        spatial_matches
+      else
+        spatial_matches
+        |> MapSet.new()
+        |> MapSet.union(state.unbounded_clients)
+        |> MapSet.to_list()
+      end
+
+    {topics_for_client_ids(state.client_topics, client_ids), length(client_ids)}
+  end
+
+  defp topics_for_client_ids(client_topics, client_ids) do
+    Enum.flat_map(client_ids, fn client_id ->
+      case Map.fetch(client_topics, client_id) do
+        {:ok, topic} -> [topic]
+        :error -> []
+      end
+    end)
   end
 
   defp find_clients_for_location(state, lat, lon) do
@@ -425,29 +485,40 @@ defmodule Aprsme.SpatialPubSub do
       nil ->
         state
 
-      %{bounds: :unbounded, monitor_ref: ref} ->
-        Process.demonitor(ref, [:flush])
+      %{bounds: :unbounded} = client_info ->
+        demonitor_client(client_info)
 
         state
-        |> update_in([:unbounded_clients], &MapSet.delete(&1, client_id))
-        |> update_in([:clients], &Map.delete(&1, client_id))
-        |> update_in([:stats, :clients_count], &max(0, &1 - 1))
+        |> remove_unbounded_client(client_id)
+        |> remove_client_from_state(client_id, client_info)
 
-      %{bounds: bounds, monitor_ref: ref} ->
-        Process.demonitor(ref, [:flush])
+      %{bounds: bounds} = client_info ->
+        demonitor_client(client_info)
 
-        state
-        |> remove_from_spatial_index(client_id, bounds)
-        |> update_in([:clients], &Map.delete(&1, client_id))
-        |> update_in([:stats, :clients_count], &max(0, &1 - 1))
-
-      %{bounds: bounds} ->
         state
         |> remove_from_spatial_index(client_id, bounds)
-        |> update_in([:clients], &Map.delete(&1, client_id))
-        |> update_in([:stats, :clients_count], &max(0, &1 - 1))
+        |> remove_client_from_state(client_id, client_info)
     end
   end
+
+  defp demonitor_client(%{monitor_ref: ref}), do: Process.demonitor(ref, [:flush])
+  defp demonitor_client(_client_info), do: :ok
+
+  defp remove_unbounded_client(state, client_id) do
+    %{state | unbounded_clients: MapSet.delete(state.unbounded_clients, client_id)}
+  end
+
+  defp remove_client_from_state(state, client_id, client_info) do
+    decrement_clients_count(%{
+      state
+      | clients: Map.delete(state.clients, client_id),
+        client_topics: Map.delete(state.client_topics, client_id),
+        clients_by_ref: remove_client_ref(state.clients_by_ref, client_info)
+    })
+  end
+
+  defp remove_client_ref(clients_by_ref, %{monitor_ref: ref}), do: Map.delete(clients_by_ref, ref)
+  defp remove_client_ref(clients_by_ref, _client_info), do: clients_by_ref
 
   defp replace_existing_client(state, client_id) do
     case Map.get(state.clients, client_id) do

@@ -53,9 +53,8 @@ defmodule AprsmeWeb.MobileChannel do
   """
   use AprsmeWeb, :channel
 
-  import Ecto.Query
-
   alias Aprsme.ApiMetrics
+  alias Aprsme.Packets
   alias Aprsme.PlausibleAnalytics
   alias AprsmeWeb.Live.Shared.CoordinateUtils
 
@@ -71,10 +70,9 @@ defmodule AprsmeWeb.MobileChannel do
   @max_callsign_length 20
 
   # Maximum search results returned to mobile clients
-  @max_search_results 200
-
   # Reject bounds viewports larger than this (square degrees); prevents
   # clients from subscribing to "global" feeds.
+  @max_search_results 200
   @max_bounds_area_deg 1000
 
   @impl true
@@ -83,6 +81,7 @@ defmodule AprsmeWeb.MobileChannel do
     {:ok, %{message: "Connected to APRS mobile channel"}, socket}
   end
 
+  # Validate bounds
   @impl true
   def handle_in(
         "subscribe_bounds",
@@ -101,7 +100,6 @@ defmodule AprsmeWeb.MobileChannel do
         west: ensure_float(west)
       }
 
-      # Validate bounds
       case validate_bounds(bounds) do
         :ok -> subscribe_to_bounds(socket, bounds, payload)
         {:error, reason} -> {:reply, {:error, %{message: reason}}, socket}
@@ -109,6 +107,8 @@ defmodule AprsmeWeb.MobileChannel do
     end
   end
 
+  # Check if subscribed
+  # Validate bounds
   @impl true
   def handle_in(
         "update_bounds",
@@ -124,9 +124,7 @@ defmodule AprsmeWeb.MobileChannel do
       west: ensure_float(west)
     }
 
-    # Check if subscribed
     if Map.get(socket.assigns, :subscribed, false) do
-      # Validate bounds
       case validate_bounds(bounds) do
         :ok ->
           track_event(socket, "ws_update_bounds")
@@ -381,13 +379,12 @@ defmodule AprsmeWeb.MobileChannel do
     :ok
   end
 
-  # Private functions
-
   defp validate_bounds(%{north: north, south: south, east: east, west: west}) do
     cond do
       not all_numeric?(north, south, east, west) ->
         {:error, "All bounds must be numeric"}
 
+      # Private functions
       not valid_latitudes?(north, south) ->
         {:error, "Latitude must be between -90 and 90"}
 
@@ -439,18 +436,6 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp ensure_float(_value), do: nil
-
-  # Dispatch on wildcard presence. `*` is the user-facing wildcard; SQL LIKE
-  # uses `%`. Without a wildcard, match callsigns that start with the query
-  # so SSID searches like "K5ABC" match "K5ABC-9".
-  defp build_search_pattern(query) do
-    build_search_pattern_for(String.contains?(query, "*"), query)
-  end
-
-  defp build_search_pattern_for(true, query), do: query |> escape_like() |> String.replace("*", "%")
-  defp build_search_pattern_for(false, query), do: "#{escape_like(query)}%"
-
-  defp escape_like(s), do: String.replace(s, ~r/([%_\\])/, "\\\\\\1")
 
   defp ensure_integer(value, _default) when is_integer(value), do: value
 
@@ -545,7 +530,7 @@ defmodule AprsmeWeb.MobileChannel do
 
     packets =
       try do
-        Aprsme.Packets.get_recent_packets(params)
+        Packets.get_recent_packets(params)
       rescue
         error ->
           Logger.error("Error loading historical packets for mobile client: #{inspect(error)}")
@@ -563,35 +548,13 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp search_callsign(query, limit) do
-    # Normalize query to uppercase
-    query = String.upcase(query)
+    normalized_query = String.upcase(query)
 
-    Logger.info("Searching for callsign: #{query}")
+    Logger.info("Searching for callsign: #{normalized_query}")
 
-    pattern = build_search_pattern(query)
-    Logger.info("Search pattern: #{pattern}")
-
-    # Query for matching callsigns - optimized version
-    # Use a subquery to get only the most recent packet per sender
     results =
       try do
-        subquery =
-          from p in Aprsme.Packet,
-            where: ilike(p.sender, ^pattern),
-            distinct: p.sender,
-            select: %{
-              callsign: p.sender,
-              base_callsign: p.base_callsign,
-              last_seen: max(p.received_at),
-              # Use first_value for lat/lon from most recent packet
-              lat: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lat, p.received_at),
-              lon: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lon, p.received_at)
-            },
-            group_by: [p.sender, p.base_callsign],
-            order_by: [desc: max(p.received_at)],
-            limit: ^limit
-
-        results = Aprsme.Repo.all(subquery)
+        results = Packets.search_callsigns(normalized_query, limit)
         Logger.info("Search returned #{length(results)} results: #{inspect(results)}")
         results
       rescue
@@ -604,28 +567,9 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp load_callsign_history(socket, callsign, hours_back) do
-    # Build pattern for callsign matching (supports wildcards)
-    pattern =
-      if String.contains?(callsign, "*") do
-        callsign |> escape_like() |> String.replace("*", "%")
-      else
-        # Exact callsign match
-        escape_like(callsign)
-      end
-
-    # Calculate time window
-    since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
-
-    # Query historical packets
     packets =
       try do
-        Aprsme.Repo.all(
-          from p in Aprsme.Packet,
-            where: p.received_at >= ^since,
-            where: ilike(p.sender, ^pattern) or ilike(p.base_callsign, ^pattern),
-            order_by: [asc: p.received_at],
-            limit: 1000
-        )
+        Packets.get_callsign_history(callsign, hours_back, 1000)
       rescue
         error ->
           Logger.error("Error loading callsign history: #{inspect(error)}")

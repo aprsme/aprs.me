@@ -7,6 +7,7 @@ import type {
   MarkerState,
   MapEventData,
 } from "./types/map";
+import type * as Leaflet from "leaflet";
 import type {
   Map as LeafletMap,
   Marker,
@@ -24,9 +25,10 @@ import type {
   HeatLayer,
   MarkerClusterGroup,
   OverlappingMarkerSpiderfier,
-  MarkerClusterGroupOptions,
+  OverlappingMarkerSpiderfierStatic,
   HeatLayerOptions,
   MarkerCluster,
+  MarkerClusterGroupOptions,
   HeatLatLng,
 } from "./types/leaflet-plugins";
 import type { APRSMarker } from "./types/marker-extensions";
@@ -40,7 +42,8 @@ import type { BaseEventPayload } from "./types/events";
 // The OverlappingMarkerSpiderfier is attached to window by the UMD module
 declare global {
   interface Window {
-    OverlappingMarkerSpiderfier: any;
+    L: typeof Leaflet;
+    OverlappingMarkerSpiderfier: OverlappingMarkerSpiderfierStatic;
   }
 }
 
@@ -312,7 +315,7 @@ let MapAPRSMap = {
 
       // Add event handler for tile errors with retry logic
       let retryCount = new Map<string, number>();
-      tileLayer.on("tileerror", function (error: any) {
+      tileLayer.on("tileerror", function (error: { tile: HTMLImageElement }) {
         const src = error.tile.src;
         const count = retryCount.get(src) || 0;
 
@@ -476,14 +479,6 @@ let MapAPRSMap = {
         }
         if (self.map) {
           saveMapState(self.map, self.pushEvent.bind(self));
-          self.sendBoundsToServer();
-
-          // Send map state update after a delay
-          setTimeout(() => {
-            if (self.map && self.pushEvent && !self.isDestroyed) {
-              saveMapState(self.map, self.pushEvent.bind(self));
-            }
-          }, 500);
         }
       } else if (retryCount < 3) {
         // Retry up to 3 times
@@ -577,7 +572,8 @@ let MapAPRSMap = {
           // Preserve spiderfied state before clearing OMS
           const spiderfiedMarkers: Marker[] = [];
           self.markers.forEach((marker) => {
-            if ((marker as any)._omsData) {
+            const aprsMarker = marker as APRSMarker;
+            if (aprsMarker._omsData) {
               spiderfiedMarkers.push(marker);
             }
           });
@@ -718,6 +714,7 @@ let MapAPRSMap = {
         if (aprsMarker._markerId) {
           self.userOpenedPopupMarkerId = aprsMarker._markerId;
         }
+        ensureMarkerPopup(marker as APRSMarker);
         if (marker.openPopup) marker.openPopup();
       });
 
@@ -803,6 +800,7 @@ let MapAPRSMap = {
         if (aprsMarker._markerId) {
           self.userOpenedPopupMarkerId = aprsMarker._markerId;
         }
+        ensureMarkerPopup(nearestMarker as APRSMarker);
         nearestMarker.openPopup();
       }
     };
@@ -927,7 +925,7 @@ let MapAPRSMap = {
 
     // Remove markers in batch
     self.handleEvent("remove_markers_batch", (data: { ids: string[] }) => {
-      data.ids.forEach((id) => self.removeMarker(id));
+      data.ids.forEach((id) => self.removeMarkerByIdOrCallsign(id));
     });
 
     // Clear all markers
@@ -1330,6 +1328,7 @@ let MapAPRSMap = {
       // Try to open popup directly first if marker exists
       const marker = self.markers.get(data.id);
       if (marker && marker.openPopup) {
+        ensureMarkerPopup(marker as APRSMarker);
         marker.openPopup();
       } else {
         // Fallback: re-add marker with openPopup flag if it doesn't exist
@@ -1734,7 +1733,7 @@ let MapAPRSMap = {
       );
 
       // Access Leaflet from window
-      const L = (window as any).L;
+      const L = window.L;
 
       // Create polyline
       self.trailLine = L.polyline(latlngs, {
@@ -1767,47 +1766,6 @@ let MapAPRSMap = {
     });
   },
 
-  sendBoundsToServer() {
-    const self = this as unknown as LiveViewHookContext;
-    console.debug(
-      "sendBoundsToServer called, map:",
-      !!self.map,
-      "isDestroyed:",
-      self.isDestroyed,
-    );
-    if (!self.map || self.isDestroyed) return;
-
-    try {
-      const bounds = self.map!.getBounds();
-      const center = self.map!.getCenter();
-      const zoom = self.map!.getZoom();
-
-      // We're no longer removing markers outside bounds during normal panning/zooming
-      // to preserve historical positions and the current marker
-      // self.removeMarkersOutsideBounds(bounds);
-
-      // Use direct pushEvent call with proper context
-      if (self.pushEvent && typeof self.pushEvent === "function") {
-        const boundsData = {
-          bounds: {
-            north: bounds.getNorth(),
-            south: bounds.getSouth(),
-            east: bounds.getEast(),
-            west: bounds.getWest(),
-          },
-          center: {
-            lat: center.lat,
-            lng: center.lng,
-          },
-          zoom: zoom,
-        };
-        console.debug("Sending bounds_changed event:", boundsData);
-        self.pushEvent("bounds_changed", boundsData);
-      }
-    } catch (error) {
-      console.error("Error sending bounds to server:", error);
-    }
-  },
 
   addMarker(data: MarkerData & { openPopup?: boolean }) {
     const self = this as unknown as LiveViewHookContext;
@@ -1898,6 +1856,7 @@ let MapAPRSMap = {
         // No changes needed, skip update
         // But if openPopup is requested and no user popup is locked, open it
         if (data.openPopup && existingMarker.openPopup && !self.userOpenedPopupMarkerId) {
+          ensureMarkerPopup(existingMarker as APRSMarker);
           existingMarker.openPopup();
         }
         return;
@@ -1952,41 +1911,42 @@ let MapAPRSMap = {
       icon: self.createMarkerIcon(data),
     });
     (marker as APRSMarker)._markerId = data.id;
+    (marker as APRSMarker)._popupData = data;
 
-    // Add popup if content provided
     if (data.popup) {
       marker.bindPopup(data.popup, { autoPan: false });
-
-      // Handle popup close events - check if hook is still connected
-      marker.on("popupclose", () => {
-        if (self.userOpenedPopupMarkerId === data.id) {
-          self.userOpenedPopupMarkerId = null;
-        }
-        if (
-          !self.isDestroyed &&
-          self.pushEvent &&
-          typeof self.pushEvent === "function"
-        ) {
-          try {
-            self.pushEvent("popup_closed", {});
-          } catch (e) {
-            console.debug("Unable to send popup_closed event:", e);
-          }
-        }
-      });
     }
 
+    marker.on("popupclose", () => {
+      if (self.userOpenedPopupMarkerId === data.id) {
+        self.userOpenedPopupMarkerId = null;
+      }
+      if (
+        !self.isDestroyed &&
+        self.pushEvent &&
+        typeof self.pushEvent === "function"
+      ) {
+        try {
+          self.pushEvent("popup_closed", {});
+        } catch (e) {
+          console.debug("Unable to send popup_closed event:", e);
+        }
+      }
+    });
+
     // Handle marker click
-    marker.on("click", (e: any) => {
+    marker.on("click", () => {
       // Don't open popup if the marker is managed by OMS and there are nearby markers
       // The OMS will handle the click and open the popup after spiderfying
       if (self.oms && marker._oms && marker._omsData) {
         // Marker is currently spiderfied, allow normal popup
         self.userOpenedPopupMarkerId = data.id;
+        ensureMarkerPopup(marker as APRSMarker);
         if (marker.openPopup) marker.openPopup();
       } else if (!self.oms || !marker._oms) {
         // Normal marker not managed by OMS
         self.userOpenedPopupMarkerId = data.id;
+        ensureMarkerPopup(marker as APRSMarker);
         if (marker.openPopup) marker.openPopup();
       }
       // If marker._oms is true but no _omsData, let OMS handle it (will spiderfy)
@@ -2136,6 +2096,7 @@ let MapAPRSMap = {
 
     // Open popup if requested and no user popup is locked
     if (data.openPopup && marker.openPopup && !self.userOpenedPopupMarkerId) {
+      ensureMarkerPopup(marker as APRSMarker);
       marker.openPopup();
     }
 
@@ -2580,6 +2541,27 @@ let MapAPRSMap = {
     }
   },
 
+  removeMarkerByIdOrCallsign(idOrCallsign: string) {
+    const self = this as unknown as LiveViewHookContext;
+    const key = String(idOrCallsign);
+
+    if (self.markers?.has(key)) {
+      self.removeMarkerWithoutTrail(key);
+      return;
+    }
+
+    const markerIds = self.callsignIndex?.get(key);
+    if (!markerIds) return;
+
+    for (const markerId of Array.from(markerIds)) {
+      const markerState = self.markerStates?.get(markerId);
+      const isHistoricalTrailDot = markerState?.historical && !markerState.is_most_recent_for_callsign;
+      if (!isHistoricalTrailDot) {
+        self.removeMarkerWithoutTrail(markerId);
+      }
+    }
+  },
+
   createMarkerIcon(data: MarkerData): L.DivIcon {
     const self = this as unknown as LiveViewHookContext;
     const L = window.L;
@@ -2827,8 +2809,90 @@ function stripCacheBuster(popupHtml: string | undefined): string {
   return popupHtml.replace(/\sdata-timestamp="\d+"/, "");
 }
 
+function ensureMarkerPopup(marker: APRSMarker): void {
+  const markerWithPopup = marker as APRSMarker & { getPopup?: () => unknown };
+  if (markerWithPopup.getPopup && markerWithPopup.getPopup()) return;
+
+  const data = marker._popupData;
+  if (!data) return;
+
+  const popupHtml = data.popup || buildLazyPopupHtml(data);
+  if (popupHtml) {
+    marker.bindPopup(popupHtml, { autoPan: false });
+  }
+}
+
+function buildLazyPopupHtml(data: MarkerData): string {
+  const callsign = data.callsign || data.callsign_group || "";
+  const encodedCallsign = encodeURIComponent(callsign);
+  const timestampHtml = buildTimestampHtml(data.timestamp);
+  const weatherLink = data.weather_link
+    ? `<a href="/weather/${encodedCallsign}" class="aprs-info-link aprs-lv-link">weather charts</a>`
+    : "";
+  const commentHtml =
+    !data.weather && data.comment
+      ? `<div class="aprs-comment">${escapeHtml(String(data.comment))}</div>`
+      : "";
+  const weatherHtml = data.weather ? buildWeatherPopupHtml(data) : "";
+
+  return `<div class="aprs-popup" data-timestamp="${Date.now()}">
+      <div class="aprs-callsign">
+        <strong><a href="/?call=${encodedCallsign}" class="aprs-lv-link">${escapeHtml(callsign)}</a></strong>
+        <a href="/info/${encodedCallsign}" class="aprs-info-link aprs-lv-link">info</a>
+        ${weatherLink}
+      </div>
+      ${data.weather ? '<div class="aprs-comment">Weather Report</div>' : commentHtml}
+      ${timestampHtml}
+      ${weatherHtml}
+    </div>`;
+}
+
+function buildTimestampHtml(timestamp: MarkerData["timestamp"]): string {
+  if (!timestamp) return "";
+
+  const timestampMs = parseTimestamp(timestamp);
+  const date = new Date(timestampMs);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const utcTimestamp = date.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
+  return `<div class="aprs-timestamp">
+      <div>${escapeHtml(timeAgo(timestampMs))}</div>
+      <div class="text-slate-400">${escapeHtml(utcTimestamp)}</div>
+    </div>`;
+}
+
+function timeAgo(timestampMs: number): string {
+  const seconds = Math.max(0, Math.floor((Date.now() - timestampMs) / 1000));
+  if (seconds < 60) return "less than a minute ago";
+
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
+}
+
+function buildWeatherPopupHtml(data: MarkerData): string {
+  return `<hr style="margin-top: 4px; margin-bottom: 4px;" />
+        Temperature: ${popupValue(data.temperature)}${popupValue(data.temp_unit)}<br />
+        Humidity: ${popupValue(data.humidity)}%<br />
+        Wind: ${popupValue(data.wind_direction)}° at ${popupValue(data.wind_speed)} ${popupValue(data.wind_unit)}, gusts to ${popupValue(data.wind_gust)} ${popupValue(data.gust_unit)}<br />
+        Pressure: ${popupValue(data.pressure)} hPa<br />
+        Rain (1h): ${popupValue(data.rain_1h)} ${popupValue(data.rain_1h_unit)}<br />
+        Rain (24h): ${popupValue(data.rain_24h)} ${popupValue(data.rain_24h_unit)}<br />
+        Rain (since midnight): ${popupValue(data.rain_since_midnight)} ${popupValue(data.rain_since_midnight_unit)}<br />`;
+}
+
+function popupValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "N/A";
+  return escapeHtml(String(value));
+}
+
 // Helper to extract coordinate from various formats (number, string, or nested array)
-function extractCoordinate(value: any): number {
+function extractCoordinate(value: unknown): number {
   // Handle null/undefined
   if (value === null || value === undefined) {
     return NaN;

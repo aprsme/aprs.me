@@ -42,6 +42,14 @@ config :aprsme, :cleanup_scheduler,
   # 6 hours in milliseconds
   interval: 6 * 60 * 60 * 1000
 
+# Database telemetry collector controls. Metric definitions remain registered;
+# these options only control periodic collectors that query database statistics.
+config :aprsme, :database_metrics,
+  pool_metrics_enabled: true,
+  postgres_metrics_enabled: true,
+  pgbouncer_metrics_enabled: false,
+  poll_interval_ms: 60_000
+
 # Plausible Analytics server-side tracking
 config :aprsme, :plausible_analytics,
   endpoint: "https://a.w5isp.com/api/event",

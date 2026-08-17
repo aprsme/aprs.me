@@ -72,7 +72,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
       socket
       |> DisplayManager.remove_markers_batch(packets_to_remove)
       |> maybe_clear_historical_packets(bounds_state)
-      |> push_event("filter_markers_by_bounds", %{bounds: map_bounds})
       |> assign(map_bounds: map_bounds, visible_packets: new_visible_packets)
       |> assign(needs_initial_historical_load: false)
 

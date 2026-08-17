@@ -17,7 +17,10 @@ defmodule Aprsme.PacketConsumer do
             batch_size: 100,
             batch_timeout: 1000,
             max_batch_size: 1000,
-            timer: nil
+            timer: nil,
+            pipeline_batch_size: 100,
+            cluster_enabled: false,
+            test_env: false
 
   @type t :: %__MODULE__{
           batch: [map()],
@@ -25,7 +28,10 @@ defmodule Aprsme.PacketConsumer do
           batch_size: pos_integer(),
           batch_timeout: pos_integer(),
           max_batch_size: pos_integer(),
-          timer: reference() | nil
+          timer: reference() | nil,
+          pipeline_batch_size: pos_integer(),
+          cluster_enabled: boolean(),
+          test_env: boolean()
         }
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -42,11 +48,17 @@ defmodule Aprsme.PacketConsumer do
 
   @impl true
   def init(opts) do
+    pipeline_config = opts[:packet_pipeline] || Application.get_env(:aprsme, :packet_pipeline, [])
     batch_size = opts[:batch_size] || 100
     batch_timeout = opts[:batch_timeout] || 1000
     # Maximum batch size to prevent unbounded memory growth
     max_batch_size = opts[:max_batch_size] || 1000
+    pipeline_batch_size = opts[:pipeline_batch_size] || pipeline_config[:batch_size] || batch_size
 
+    cluster_enabled =
+      Keyword.get(opts, :cluster_enabled, Application.get_env(:aprsme, :cluster_enabled, false))
+
+    test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
     # Start a timer for batch processing
     timer = Process.send_after(self(), :process_batch, batch_timeout)
 
@@ -60,7 +72,10 @@ defmodule Aprsme.PacketConsumer do
        batch_size: batch_size,
        batch_timeout: batch_timeout,
        max_batch_size: max_batch_size,
-       timer: timer
+       timer: timer,
+       pipeline_batch_size: pipeline_batch_size,
+       cluster_enabled: cluster_enabled,
+       test_env: test_env
      }, subscribe_to: subscribe_to}
   end
 
@@ -101,7 +116,7 @@ defmodule Aprsme.PacketConsumer do
     reversed_batch = Enum.reverse(batch)
     {process_now, remainder} = Enum.split(reversed_batch, max_size)
 
-    process_batch(process_now)
+    process_batch(process_now, state)
 
     # Keep the remainder queued. Internal batch is stored reversed
     # (newest-at-head) so re-reverse the leftover arrival-order slice.
@@ -126,7 +141,7 @@ defmodule Aprsme.PacketConsumer do
   # Handle full batch
   defp handle_full_batch(batch, state) do
     # Reverse once for processing
-    process_batch(Enum.reverse(batch))
+    process_batch(Enum.reverse(batch), state)
 
     new_state = reset_batch_timer(state)
     {:noreply, [], new_state}
@@ -163,7 +178,7 @@ defmodule Aprsme.PacketConsumer do
   def handle_info(:process_batch, %{batch: batch, batch_length: batch_length} = state) when is_list(batch) do
     check_batch_utilization(batch_length, state.max_batch_size)
     # Remember to reverse the batch since we keep it in reverse order
-    process_batch(Enum.reverse(batch))
+    process_batch(Enum.reverse(batch), state)
 
     new_state = start_batch_timer(%{state | batch: [], batch_length: 0})
     {:noreply, [], new_state}
@@ -191,22 +206,19 @@ defmodule Aprsme.PacketConsumer do
 
   defp check_batch_utilization(_batch_length, _max_size), do: :ok
 
-  @spec process_batch(list(map())) :: :ok
-  defp process_batch(packets) do
+  @spec process_batch(list(map()), t() | map()) :: :ok
+  defp process_batch(packets, state) do
+    {chunk_size, cluster_enabled, test_env} = process_config(state)
     # Monitor memory usage before processing (only this process)
     {:memory, memory_before} = Process.info(self(), :memory)
     start_time = System.monotonic_time(:millisecond)
-
-    # Chunk size optimized for PostgreSQL work_mem=16MB
-    # Using smaller batches to reduce memory pressure
-    chunk_size = Application.get_env(:aprsme, :packet_pipeline)[:batch_size] || 100
 
     # Use Stream for memory-efficient processing
     # Process and reduce in one pass to avoid materializing the entire list
     {success_count, error_count} =
       packets
       |> Stream.chunk_every(chunk_size)
-      |> Stream.map(&process_chunk/1)
+      |> Stream.map(&process_chunk(&1, cluster_enabled, test_env))
       |> Enum.reduce({0, 0}, fn {success, error}, {total_success, total_error} ->
         {total_success + success, total_error + error}
       end)
@@ -257,8 +269,20 @@ defmodule Aprsme.PacketConsumer do
     )
   end
 
-  @spec process_chunk(list(map())) :: {non_neg_integer(), non_neg_integer()}
-  defp process_chunk(packets) do
+  defp process_config(%{pipeline_batch_size: chunk_size, cluster_enabled: cluster_enabled, test_env: test_env}) do
+    {chunk_size, cluster_enabled, test_env}
+  end
+
+  defp process_config(state) do
+    {
+      Map.get(state, :batch_size, 100),
+      Application.get_env(:aprsme, :cluster_enabled, false),
+      Application.get_env(:aprsme, :env) == :test
+    }
+  end
+
+  @spec process_chunk(list(map()), boolean(), boolean()) :: {non_neg_integer(), non_neg_integer()}
+  defp process_chunk(packets, cluster_enabled, test_env) do
     # Use Stream for memory-efficient packet preparation.
     # prepare_packet_for_insert returns {insert_attrs, broadcast_info} or nil
     packet_stream =
@@ -294,7 +318,7 @@ defmodule Aprsme.PacketConsumer do
     try do
       {inserted_count, _} = Repo.insert_all(Aprsme.Packet, valid_inserts, insert_opts)
 
-      _ = broadcast_packets_async(valid_bcasts)
+      _ = broadcast_packets_async(valid_bcasts, cluster_enabled, test_env)
 
       {inserted_count, invalid_count}
     rescue
@@ -308,7 +332,7 @@ defmodule Aprsme.PacketConsumer do
         # Broadcast whatever was successfully inserted
         _ =
           if fallback_bcasts != [] do
-            broadcast_packets_async(fallback_bcasts)
+            broadcast_packets_async(fallback_bcasts, cluster_enabled, test_env)
           end
 
         {fallback_inserted, invalid_count + length(valid_inserts) - fallback_inserted}
@@ -342,10 +366,8 @@ defmodule Aprsme.PacketConsumer do
   # Failures here were previously silent — the Task died, the broadcast never
   # reached subscribers, and there was no log trail. Rescue and log so
   # operational issues (PubSub down, serialization bugs) are observable.
-  defp broadcast_packets_async(bcasts) do
+  defp broadcast_packets_async(bcasts, cluster_enabled, test_env) do
     fun = fn ->
-      cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
-
       Enum.each(bcasts, fn bcast ->
         try do
           broadcast_single_packet(bcast, cluster_enabled)
@@ -362,7 +384,7 @@ defmodule Aprsme.PacketConsumer do
       end)
     end
 
-    if test_env?() do
+    if test_env do
       fun.()
       {:ok, self()}
     else
@@ -400,10 +422,6 @@ defmodule Aprsme.PacketConsumer do
     :ok
   end
 
-  defp test_env? do
-    Application.get_env(:aprsme, :env) == :test
-  end
-
   defp prepare_packet_for_insert(packet_data) do
     # received_at is stamped at second precision in Is.dispatch.
     current_time = Map.get(packet_data, :received_at) || DateTime.truncate(DateTime.utc_now(), :second)
@@ -423,10 +441,10 @@ defmodule Aprsme.PacketConsumer do
     attrs = normalize_data_type(attrs)
 
     # Apply the same processing as the original store_packet function.
-    # `enriched` holds everything needed for both insert and broadcast;
-    # we pre-build the broadcast payload once so the async broadcast path
-    # doesn't have to Map.drop/Map.merge/pick-identifier per packet.
-    enriched =
+    # `base_attrs` holds the fields shared by insert and broadcast payloads.
+    # Insert-only fields are added after building the broadcast payload to avoid
+    # Map.drop/put churn on every packet.
+    base_attrs =
       attrs
       |> convert_coordinate_field_names()
       |> convert_field_names()
@@ -440,16 +458,20 @@ defmodule Aprsme.PacketConsumer do
       |> then(fn attrs ->
         Map.put(attrs, :device_identifier, Aprsme.DeviceParser.extract_device_identifier(attrs))
       end)
-      |> Map.delete(:data_extended)
+      |> Map.drop([:data_extended, "id"])
+      |> normalize_numeric_types()
+
+    packet_id = derive_packet_id(raw_packet)
+
+    insert_attrs =
+      base_attrs
       |> create_location_geometry()
       |> Map.put(:inserted_at, current_time)
       |> Map.put(:updated_at, current_time)
-      |> Map.put(:id, derive_packet_id(raw_packet))
-      |> Map.delete("id")
-      |> normalize_numeric_types()
+      |> Map.put(:id, packet_id)
+      |> remove_non_schema_fields()
 
-    insert_attrs = remove_non_schema_fields(enriched)
-    bcast_info = build_broadcast_info(enriched)
+    bcast_info = build_broadcast_info(base_attrs, packet_id)
 
     {insert_attrs, bcast_info}
   rescue
@@ -473,18 +495,18 @@ defmodule Aprsme.PacketConsumer do
   # Pre-build the broadcast payload and routing info once per packet.
   # `:sender` is replaced with the display identifier (object/item name)
   # while `routing_callsign` preserves the original sender for topic routing.
-  defp build_broadcast_info(enriched) do
+  defp build_broadcast_info(attrs, packet_id) do
     identifier =
-      enriched[:object_name] || enriched[:item_name] || enriched[:sender]
+      attrs[:object_name] || attrs[:item_name] || attrs[:sender]
 
     payload =
-      enriched
-      |> Map.drop([:location, :inserted_at, :updated_at])
+      attrs
+      |> Map.put(:id, packet_id)
       |> Map.put(:sender, identifier)
-      |> Map.put(:latitude, enriched[:lat])
-      |> Map.put(:longitude, enriched[:lon])
+      |> Map.put(:latitude, attrs[:lat])
+      |> Map.put(:longitude, attrs[:lon])
 
-    original_sender = enriched[:sender] || enriched[:base_callsign]
+    original_sender = attrs[:sender] || attrs[:base_callsign]
 
     routing_callsign =
       if is_binary(original_sender) and original_sender != "" do
@@ -494,7 +516,7 @@ defmodule Aprsme.PacketConsumer do
     %{
       payload: payload,
       routing_callsign: routing_callsign,
-      has_weather: enriched[:has_weather] == true
+      has_weather: attrs[:has_weather] == true
     }
   end
 

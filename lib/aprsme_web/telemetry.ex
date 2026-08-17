@@ -12,9 +12,14 @@ defmodule AprsmeWeb.Telemetry do
 
   @impl true
   def init(_arg) do
-    children = [
-      {:telemetry_poller, measurements: periodic_measurements(), period: 60_000}
-    ]
+    measurements = periodic_measurements()
+
+    children =
+      if measurements == [] do
+        []
+      else
+        [{:telemetry_poller, measurements: measurements, period: poll_interval_ms()}]
+      end
 
     Supervisor.init(children, strategy: :one_for_one)
   end
@@ -149,13 +154,27 @@ defmodule AprsmeWeb.Telemetry do
   end
 
   defp periodic_measurements do
-    [
-      # A module, function and arguments to be invoked periodically.
-      # This function must call :telemetry.execute/3 and a metric must be added above.
-      # {AprsmeWeb, :count_users, []}
-      {DatabaseMetrics, :collect_db_pool_metrics, []},
-      {DatabaseMetrics, :collect_postgres_metrics, []},
-      {DatabaseMetrics, :collect_pgbouncer_metrics, []}
-    ]
+    Enum.reject(
+      [
+        enabled_measurement(:pool_metrics_enabled, {DatabaseMetrics, :collect_db_pool_metrics, []}),
+        enabled_measurement(:postgres_metrics_enabled, {DatabaseMetrics, :collect_postgres_metrics, []}),
+        enabled_measurement(:pgbouncer_metrics_enabled, {DatabaseMetrics, :collect_pgbouncer_metrics, []})
+      ],
+      &is_nil/1
+    )
+  end
+
+  defp enabled_measurement(config_key, measurement) do
+    if database_metrics_config(config_key), do: measurement
+  end
+
+  defp poll_interval_ms do
+    database_metrics_config(:poll_interval_ms)
+  end
+
+  defp database_metrics_config(key) do
+    :aprsme
+    |> Application.get_env(:database_metrics, [])
+    |> Keyword.fetch!(key)
   end
 end

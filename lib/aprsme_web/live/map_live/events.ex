@@ -99,14 +99,6 @@ defmodule AprsmeWeb.MapLive.Events do
         socket
       end
 
-    socket =
-      if socket.assigns.needs_initial_historical_load and socket.assigns.map_bounds do
-        send(self(), {:process_bounds_update, socket.assigns.map_bounds})
-        socket
-      else
-        socket
-      end
-
     {:noreply, socket}
   end
 
@@ -298,14 +290,17 @@ defmodule AprsmeWeb.MapLive.Events do
     zoom = clamp_zoom(zoom)
     map_center = %{lat: lat, lng: lng}
 
-    if map_center != socket.assigns.map_center or zoom != socket.assigns.map_zoom do
-      socket = update_map_state(socket, map_center, zoom)
-      socket = handle_url_update(socket, lat, lng, zoom)
-      socket = process_bounds_from_params(socket, params)
-      {:noreply, socket}
-    else
-      {:noreply, socket}
-    end
+    socket =
+      if map_center != socket.assigns.map_center or zoom != socket.assigns.map_zoom do
+        socket
+        |> update_map_state(map_center, zoom)
+        |> handle_url_update(lat, lng, zoom)
+      else
+        socket
+      end
+
+    socket = process_bounds_from_params(socket, params)
+    {:noreply, socket}
   end
 
   @spec handle_error_boundary_triggered(String.t(), String.t(), String.t(), Socket.t()) :: {:noreply, Socket.t()}

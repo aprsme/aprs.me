@@ -2,13 +2,10 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   @moduledoc false
   use AprsmeWeb, :live_view
 
-  import Ecto.Query
-
   alias Aprsme.Callsign
   alias Aprsme.DeviceParser
   alias Aprsme.EncodingUtils
-  alias Aprsme.Packet
-  alias Aprsme.Repo
+  alias Aprsme.Packets
   alias AprsmeWeb.Live.SharedPacketHandler
 
   @flush_interval_ms 150
@@ -123,22 +120,9 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
 
   defp resolve_canonical_identifier(identifier), do: identifier
 
-  # Get recent packets for this callsign from the database (all packets, not just position)
-  # Returns the latest packets regardless of age, filtered by callsign
   defp get_stored_packets(callsign, limit) do
-    # Create query for all packets (not just position packets) for this callsign
-    query =
-      from p in Packet,
-        order_by: [desc: p.received_at],
-        limit: ^limit
-
-    # Apply callsign filter using sender field for exact matching
-    # Use functional index on upper(sender) for performance
-    normalized_callsign = String.upcase(String.trim(callsign))
-    filtered_query = from p in query, where: fragment("upper(?)", p.sender) == ^normalized_callsign
-
-    filtered_query
-    |> Repo.all()
+    callsign
+    |> Packets.get_packets_for_callsign(limit)
     |> Enum.map(&EncodingUtils.sanitize_packet/1)
     |> SharedPacketHandler.enrich_packets_with_device_info()
   rescue

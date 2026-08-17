@@ -115,15 +115,27 @@ defmodule AprsmeWeb.PageController do
   end
 
   def ready(conn, _params) do
-    # Simple readiness check without database dependency
-    # This is faster for startup health checks
+    # Cheap readiness check without database dependency. Unlike liveness,
+    # readiness must still observe drain/shutdown so Kubernetes stops sending
+    # new traffic before graceful termination.
     version = :aprsme |> Application.spec(:vsn) |> List.to_string()
+    respond_ready(conn, version, Application.get_env(:aprsme, :health_status, :healthy))
+  end
 
-    json(conn, %{
-      status: "ready",
-      version: version,
-      timestamp: DateTime.utc_now()
-    })
+  defp respond_ready(conn, version, :draining) do
+    health_error(conn, version, "draining", "Application is draining connections")
+  end
+
+  defp respond_ready(conn, version, _status) do
+    if Aprsme.ShutdownHandler.shutting_down?() do
+      health_error(conn, version, "shutting_down", "Application is shutting down")
+    else
+      json(conn, %{
+        status: "ready",
+        version: version,
+        timestamp: DateTime.utc_now()
+      })
+    end
   end
 
   def status_json(conn, _params) do

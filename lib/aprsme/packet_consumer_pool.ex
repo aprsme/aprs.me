@@ -11,10 +11,17 @@ defmodule Aprsme.PacketConsumerPool do
 
   @impl true
   def init(opts) do
-    config = Application.get_env(:aprsme, :packet_pipeline, [])
+    config = opts[:packet_pipeline] || Application.get_env(:aprsme, :packet_pipeline, [])
 
     # Number of parallel consumers (default to 3 for better throughput)
     num_consumers = opts[:num_consumers] || config[:num_consumers] || 3
+    batch_size = config[:batch_size] || 100
+    batch_timeout = config[:batch_timeout] || 1000
+
+    cluster_enabled =
+      Keyword.get(opts, :cluster_enabled, Application.get_env(:aprsme, :cluster_enabled, false))
+
+    test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
 
     # Each consumer gets a portion of the max demand
     max_demand_per_consumer = div(config[:max_demand] || 250, num_consumers)
@@ -27,8 +34,12 @@ defmodule Aprsme.PacketConsumerPool do
             {Aprsme.PacketConsumer, :start_link,
              [
                [
-                 batch_size: config[:batch_size] || 100,
-                 batch_timeout: config[:batch_timeout] || 1000,
+                 batch_size: batch_size,
+                 batch_timeout: batch_timeout,
+                 pipeline_batch_size: batch_size,
+                 packet_pipeline: config,
+                 cluster_enabled: cluster_enabled,
+                 test_env: test_env,
                  max_demand: max_demand_per_consumer,
                  subscribe_to: [{Aprsme.PacketProducer, max_demand: max_demand_per_consumer}]
                ]
