@@ -1,4 +1,56 @@
-This is a web application written using the Phoenix web framework.
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+aprs.me is an APRS packet visualization and tracking platform built with Phoenix 1.8 + LiveView, backed by PostgreSQL with PostGIS. It ingests a live packet stream from APRS-IS, stores it in a daily-partitioned `packets` table, and streams packets in real time to web and mobile clients filtered by map viewport.
+
+Detailed docs live in `docs/` (see `docs/README.md` for the index — architecture, contexts, web layer, infrastructure).
+
+## Commands
+
+```bash
+mix setup                    # deps.get + create/migrate DB + seeds (needs Postgres w/ PostGIS)
+mix phx.server               # run locally (or: iex -S mix phx.server)
+mix test                     # full suite (auto-creates/migrates the test DB)
+mix test test/path/to/file_test.exs        # single file
+mix test test/path/to/file_test.exs:42     # single test by line
+mix test.watch               # rerun on file change
+mix test.cover               # coverage (87% threshold enforced)
+mix precommit                # format --check-formatted + credo --strict + test (mirrors CI)
+mix format                   # required after any Elixir change (Styler plugin, 120-char lines)
+mix credo --strict
+mix dialyzer
+```
+
+A Nix dev shell is available (`flake.nix` / `shell.nix`). Deployment is Kubernetes via ArgoCD (`k8s/`); image tags are picked up automatically, no manifest commits needed.
+
+## Architecture
+
+### Packet ingestion pipeline (the core data flow)
+
+1. **`Aprsme.Is`** (`lib/aprsme/is/`) — GenServer holding the TCP connection to APRS-IS. Parsing is done by the external `aprs` library (github `aprsme/aprs`, tracked on `main`).
+2. **GenStage pipeline** (`Aprsme.PacketPipelineSupervisor`) — `PacketProducer` buffers parsed packets with backpressure; `PacketConsumerPool` runs multiple `PacketConsumer`s that batch-insert into Postgres (batches of ~100, 1s timeout).
+3. **Storage** — `packets` is partitioned by day (`packets_YYYYMMDD`). `Aprsme.PartitionManager` creates future partitions and drops expired ones; `Aprsme.CleanupScheduler` handles periodic cleanup. The `Aprsme.Packets` context (with `Packets.QueryBuilder` / `PreparedQueries`) is the query layer.
+4. **Broadcast** — `Aprsme.SpatialPubSub` maintains a 1°-grid spatial index of client viewports and broadcasts each positioned packet only to clients whose bounds contain it (plus "unbounded" subscribers like callsign filters). This is the fan-out layer for both LiveView and mobile.
+
+### Optional clustering
+
+When `cluster_enabled` is set, libcluster + `Aprsme.Cluster.LeaderElection` ensure only the leader node connects to APRS-IS; `Cluster.PacketDistributor` forwards packets to other nodes. When clustering is off, `Aprsme.Is.IsSupervisor` is started directly (dev/prod only, and skipped when `disable_aprs_connection` is set).
+
+### Web layer
+
+- **Map** — `lib/aprsme_web/live/map_live/` is the main LiveView, deliberately split into focused modules (`state`, `events`, `subscriptions`, `historical_loader`, `packet_batcher`, `bounds_updater`, etc.) rather than one large module; follow that structure when changing it.
+- **Other LiveViews** — packets, weather, status, info, bad packets, auth pages under `lib/aprsme_web/live/`.
+- **REST API** — `lib/aprsme_web/controllers/api/v1/`.
+- **Frontend** — TypeScript in `assets/js/` (LiveView hooks in `assets/js/hooks`, camelCase naming). Assets build as several esbuild bundles (`core_js`, `map_js`, `chart_js`) plus Tailwind.
+
+### Startup behaviors worth knowing
+
+- Migrations run automatically at app boot (skipped in cluster mode — see `Aprsme.Application.migrate/0`).
+- Public named ETS tables are created in `Application.start/2` (`:query_cache`, `:device_cache`, `:symbol_cache`, `:weather_cache`, `:aprsme`) and used directly by caches like `Aprsme.DeviceCache` and `Aprsme.WeatherCache`.
+- In `:test`, `PartitionManager` and `PacketPipelineSupervisor` are not started (Ecto sandbox ownership); tests exercise those modules directly.
 
 ## Mobile API
 
@@ -76,6 +128,12 @@ The application provides a real-time WebSocket API for mobile clients (iOS/Andro
 - Use `Task.async_stream(collection, callback, options)` for concurrent enumeration with back-pressure. The majority of times you will want to pass `timeout: :infinity` as option
 - **Always run mix format after changing any Elixir files**
 
+## Testing guidelines
+
+- ExUnit with database sandboxing; async-friendly tests should use `async: true`
+- Property-based tests use `StreamData` and live alongside unit tests
+- Mocks use `Mox` (see `Aprsme.PacketsBehaviour` for the mockable packets contract)
+
 ## Browser / UI Verification
 
 - **Always use Tidewave's `browser_eval` tool** for browser interactions and UI verification
@@ -87,3 +145,4 @@ The application provides a real-time WebSocket API for mobile clients (iOS/Andro
 - **Never** add "Co-Authored-By: Claude" or similar AI co-authorship tags to commits
 - Commits should appear as authored solely by the user (Graham)
 - Keep commit messages clear and concise, describing what changed and why
+- Short, imperative subjects with optional Conventional Commit prefixes (`fix:`, `perf:`, `refactor:`)
