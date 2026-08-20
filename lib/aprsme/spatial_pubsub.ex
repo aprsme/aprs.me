@@ -310,8 +310,6 @@ defmodule Aprsme.SpatialPubSub do
     Map.put(clients_by_ref, ref, client_id)
   end
 
-  defp put_client_ref(clients_by_ref, _client_info, _client_id), do: clients_by_ref
-
   defp update_unbounded_clients(state, client_id) do
     %{state | unbounded_clients: MapSet.put(state.unbounded_clients, client_id)}
   end
