@@ -186,6 +186,15 @@ let
         pass_filenames = false;
       };
 
+      # Dialyzer type checking
+      dialyzer = {
+        enable = true;
+        name = "dialyzer";
+        entry = "mix dialyzer";
+        files = "\\.(ex|exs)$";
+        pass_filenames = false;
+      };
+
       # Nix formatting
       nixfmt = {
         enable = true;
