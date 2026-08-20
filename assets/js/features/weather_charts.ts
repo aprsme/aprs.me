@@ -62,7 +62,12 @@ const parseWeatherHistory = (
     return [];
   }
   try {
-    return JSON.parse(dataStr);
+    const parsed: unknown = JSON.parse(dataStr);
+    if (!Array.isArray(parsed)) {
+      console.error("Weather history data must be an array");
+      return [];
+    }
+    return parsed as WeatherHistoryDatum[];
   } catch (error) {
     console.error("Failed to parse weather history data:", error);
     return [];

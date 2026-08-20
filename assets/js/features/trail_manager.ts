@@ -92,6 +92,12 @@ export class TrailManager {
   setShowTrails(show: boolean) {
     this.showTrails = show;
     if (!show) {
+      if (this.trailUpdateRafId !== null) {
+        cancelAnimationFrame(this.trailUpdateRafId);
+        this.trailUpdateRafId = null;
+      }
+      this.pendingTrailUpdates.clear();
+
       // When hiding trails, just remove them from the layer but keep the data
       this.trails.forEach((trailState) => {
         if (trailState.trail) {
@@ -127,8 +133,12 @@ export class TrailManager {
         return posTimestamp >= cutoffTime;
       });
 
-      // Update trail visualization
-      this.updateTrailVisualization(baseCallsign, trailState, true);
+      trailState.center = undefined;
+      this.rebuildPositionKeys(baseCallsign, trailState.positions);
+
+      if (this.showTrails) {
+        this.updateTrailVisualization(baseCallsign, trailState, true);
+      }
     });
   }
 
@@ -140,8 +150,6 @@ export class TrailManager {
     isHistoricalDot: boolean = false,
     path?: string,
   ) {
-    if (!this.showTrails) return;
-
     if (!isValidCoordinate(lat, lng)) {
       console.warn("Invalid coordinates provided to addPosition:", {
         markerId,
@@ -170,7 +178,8 @@ export class TrailManager {
     }
 
     // O(1) duplicate detection via position key set
-    const posKey = `${Math.round(lat * 100000)},${Math.round(lng * 100000)},${Math.floor(timestamp / 1000)}`;
+    const position = { lat, lng, timestamp, path };
+    const posKey = this.positionKey(position);
     let keys = this.positionKeys.get(baseCallsign);
     if (!keys) {
       keys = new Set<string>();
@@ -180,21 +189,29 @@ export class TrailManager {
 
     if (!isDuplicate) {
       keys.add(posKey);
-      // Add new position
-      trailState.positions.push({ lat, lng, timestamp, path });
+      // Insert in timestamp order. Historical batches can arrive out of order,
+      // so sorting the entire trail after every point is avoidable work.
+      let low = 0;
+      let high = trailState.positions.length;
+      while (low < high) {
+        const mid = (low + high) >>> 1;
+        if (trailState.positions[mid].timestamp <= timestamp) low = mid + 1;
+        else high = mid;
+      }
+      trailState.positions.splice(low, 0, position);
       // Invalidate cached center on position change
       trailState.center = undefined;
-      // Sort positions by timestamp to maintain chronological order
-      trailState.positions.sort((a, b) => a.timestamp - b.timestamp);
       // Limit the number of positions per trail
       if (trailState.positions.length > this.maxPositionsPerTrail) {
         trailState.positions = trailState.positions.slice(-this.maxPositionsPerTrail);
+        this.rebuildPositionKeys(baseCallsign, trailState.positions);
       }
     }
 
     // For historical dots, keep all positions. For live positions, filter by time.
     if (!isHistoricalDot) {
       const cutoffTime = Date.now() - this.trailDuration;
+      const originalLength = trailState.positions.length;
       trailState.positions = trailState.positions.filter((pos) => {
         // Ensure timestamp is a number for comparison
         const posTimestamp =
@@ -203,10 +220,30 @@ export class TrailManager {
             : pos.timestamp;
         return posTimestamp >= cutoffTime;
       });
+      if (trailState.positions.length !== originalLength) {
+        trailState.center = undefined;
+        this.rebuildPositionKeys(baseCallsign, trailState.positions);
+      }
     }
 
     // Defer trail visualization to batch multiple updates into one frame
-    this.scheduleTrailUpdate(baseCallsign, isHistoricalDot);
+    if (this.showTrails) {
+      this.scheduleTrailUpdate(baseCallsign, isHistoricalDot);
+    }
+  }
+
+  private positionKey(position: PositionHistory): string {
+    return `${Math.round(position.lat * 100000)},${Math.round(position.lng * 100000)},${Math.floor(position.timestamp / 1000)}`;
+  }
+
+  private rebuildPositionKeys(
+    baseCallsign: string,
+    positions: PositionHistory[],
+  ) {
+    this.positionKeys.set(
+      baseCallsign,
+      new Set(positions.map((position) => this.positionKey(position))),
+    );
   }
 
   private scheduleTrailUpdate(baseCallsign: string, isHistorical: boolean) {
@@ -592,7 +629,11 @@ export class TrailManager {
       if (trailState.positions.length === 0) {
         this.removeTrail(markerId);
       } else if (trailState.positions.length !== originalLength) {
-        this.updateTrailVisualization(markerId, trailState);
+        trailState.center = undefined;
+        this.rebuildPositionKeys(markerId, trailState.positions);
+        if (this.showTrails) {
+          this.updateTrailVisualization(markerId, trailState);
+        }
       }
     });
   }
