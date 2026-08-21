@@ -1,5 +1,7 @@
 defmodule Aprsme.SignalHandlerTest do
-  use ExUnit.Case, async: true
+  # SIGTERM handling mutates the application-wide ShutdownHandler state and
+  # :aprsme, :health_status, so these tests must not overlap health checks.
+  use ExUnit.Case, async: false
 
   alias Aprsme.SignalHandler
 
