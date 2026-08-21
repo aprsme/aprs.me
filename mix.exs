@@ -78,7 +78,7 @@ defmodule Aprsme.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
-      {:tidewave, "~> 0.8", only: [:dev]},
+      {:tidewave, "~> 0.9", only: [:dev]},
       {:error_tracker, "~> 0.9"},
       {:bcrypt_elixir, "~> 3.0"},
       {:decimal, "~> 2.0 or ~> 3.0", override: true},
@@ -113,7 +113,7 @@ defmodule Aprsme.MixProject do
       {:mox, "~> 1.2", only: :test},
       {:styler, "~> 1.10", only: [:dev, :test], runtime: false},
       {:hammer, "~> 7.0"},
-      {:jump_credo_checks, "~> 0.4", only: [:dev, :test], runtime: false},
+      {:jump_credo_checks, "~> 0.5", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
       {:inet_cidr, "~> 1.0"}
     ]
