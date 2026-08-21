@@ -9,6 +9,14 @@ defmodule Aprsme.IsTest do
 
   alias Ecto.Adapters.SQL.Sandbox
 
+  setup do
+    # dispatch/1 stores parse failures in the shared broadcast task pool. Some
+    # inputs used by otherwise unrelated dispatch tests can take that branch,
+    # so always drain the pool before DataCase releases this test's DB owner.
+    on_exit(&wait_for_broadcast_tasks/0)
+    :ok
+  end
+
   # Helper to build a default GenServer state for direct callback testing
   defp build_state(overrides \\ %{}) do
     timer = Process.send_after(self(), :noop_timer, to_timeout(minute: 5))
