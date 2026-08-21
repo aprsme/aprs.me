@@ -609,11 +609,10 @@ export class TrailManager {
   }
 
   cleanupOldPositions() {
-    // Don't clean up historical positions - only clean up very old live positions
-    // Use trailDuration as the cleanup window, with a 24h minimum floor
-    // to prevent unbounded memory growth from very long durations
-    const cleanupWindow = Math.min(this.trailDuration, 24 * 60 * 60 * 1000);
-    const veryOldCutoff = Date.now() - cleanupWindow;
+    // Honor the selected trail duration. Longer options (48h and 168h) must not
+    // be silently truncated by periodic cleanup; maxPositionsPerTrail bounds
+    // memory independently of the duration.
+    const veryOldCutoff = Date.now() - this.trailDuration;
     this.trails.forEach((trailState, markerId) => {
       const originalLength = trailState.positions.length;
       trailState.positions = trailState.positions.filter((pos) => {
