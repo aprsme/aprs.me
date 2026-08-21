@@ -11,6 +11,7 @@ defmodule AprsmeWeb.PageControllerTest do
     end
 
     original = Application.get_env(:aprsme, :health_status)
+    Application.put_env(:aprsme, :health_status, :healthy)
     on_exit(fn -> Application.put_env(:aprsme, :health_status, original || :healthy) end)
     :ok
   end

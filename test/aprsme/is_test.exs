@@ -137,6 +137,7 @@ defmodule Aprsme.IsTest do
         end)
 
       Logger.configure(level: :warning)
+      wait_for_broadcast_tasks()
 
       # Should not crash — the function handles errors gracefully
       assert log =~ "PARSE ERROR"
@@ -1403,6 +1404,7 @@ defmodule Aprsme.IsTest do
         end)
 
       Logger.configure(level: :warning)
+      wait_for_broadcast_tasks()
 
       assert log =~ "PARSE ERROR"
     end
@@ -1422,9 +1424,10 @@ defmodule Aprsme.IsTest do
 
       assert log =~ "PARSE ERROR"
 
-      # store_bad_packet is fired via Aprsme.BroadcastTaskSupervisor.async_execute/1
-      # rather than inline, so give the task a beat to land before asserting.
-      Process.sleep(100)
+      # store_bad_packet is fired via Aprsme.BroadcastTaskSupervisor.async_execute/1.
+      # Wait for it explicitly so the sandbox owner cannot exit while the task
+      # still holds its database connection.
+      wait_for_broadcast_tasks()
 
       bad_packet = Repo.get_by(Aprsme.BadPacket, raw_packet: raw)
       assert %Aprsme.BadPacket{raw_packet: ^raw} = bad_packet
@@ -1446,6 +1449,20 @@ defmodule Aprsme.IsTest do
       result = Aprsme.Is.dispatch("#   ")
       assert result == :ok
     end
+  end
+
+  defp wait_for_broadcast_tasks do
+    :broadcast_task_pool
+    |> Task.Supervisor.children()
+    |> Enum.each(fn pid ->
+      ref = Process.monitor(pid)
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, _reason} -> :ok
+      after
+        1_000 -> flunk("broadcast task did not finish")
+      end
+    end)
   end
 
   describe "handle_info({:tcp_closed, ...}) with nil timers" do
