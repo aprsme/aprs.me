@@ -10,6 +10,7 @@ defmodule AprsmeWeb.UserAuth do
   # Make the remember me cookie valid for 60 days.
   # If you want bump or reduce this value, also change
   # the token expiry itself in UserToken.
+  alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
 
   @max_age 60 * 60 * 24 * 60
@@ -172,8 +173,16 @@ defmodule AprsmeWeb.UserAuth do
       nil ->
         socket =
           socket
-          |> Phoenix.LiveView.put_flash(:error, "You must log in to access this page.")
-          |> Phoenix.LiveView.redirect(to: ~p"/users/log_in")
+          |> LiveView.put_flash(:error, "You must log in to access this page.")
+          |> LiveView.redirect(to: ~p"/users/log_in")
+
+        {:halt, socket}
+
+      %{confirmed_at: nil} ->
+        socket =
+          socket
+          |> LiveView.put_flash(:error, "You must confirm your email before continuing.")
+          |> LiveView.redirect(to: ~p"/users/confirm")
 
         {:halt, socket}
 
@@ -192,8 +201,8 @@ defmodule AprsmeWeb.UserAuth do
       _ ->
         socket =
           socket
-          |> Phoenix.LiveView.put_flash(:error, "Administrator access is required.")
-          |> Phoenix.LiveView.redirect(to: ~p"/")
+          |> LiveView.put_flash(:error, "Administrator access is required.")
+          |> LiveView.redirect(to: ~p"/")
 
         {:halt, socket}
     end
@@ -204,7 +213,7 @@ defmodule AprsmeWeb.UserAuth do
 
     case socket.assigns.current_user do
       nil -> {:cont, socket}
-      _user -> {:halt, Phoenix.LiveView.redirect(socket, to: signed_in_path(socket))}
+      _user -> {:halt, LiveView.redirect(socket, to: signed_in_path(socket))}
     end
   end
 
@@ -251,6 +260,12 @@ defmodule AprsmeWeb.UserAuth do
         |> put_flash(:error, "You must log in to access this page.")
         |> maybe_store_return_to()
         |> redirect(to: ~p"/users/log_in")
+        |> halt()
+
+      %{confirmed_at: nil} ->
+        conn
+        |> put_flash(:error, "You must confirm your email before continuing.")
+        |> redirect(to: ~p"/users/confirm")
         |> halt()
 
       _user ->

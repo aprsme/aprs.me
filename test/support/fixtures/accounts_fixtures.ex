@@ -3,8 +3,10 @@ defmodule Aprsme.AccountsFixtures do
   Test helpers for creating user entities via the `Aprsme.Accounts` context.
   """
 
+  alias Aprsme.Accounts.User
+
   def unique_user_email, do: "user#{System.unique_integer()}@example.com"
-  def valid_user_password, do: "hello world!"
+  def valid_user_password, do: "Hello world!123"
 
   def unique_user_callsign do
     num = rem(System.unique_integer([:positive]), 99) + 1
@@ -20,6 +22,16 @@ defmodule Aprsme.AccountsFixtures do
   end
 
   def user_fixture(attrs \\ %{}) do
+    attrs
+    |> valid_user_attributes()
+    |> unconfirmed_user_fixture()
+    |> then(fn user ->
+      {:ok, user} = Aprsme.Repo.update(User.confirm_changeset(user))
+      user
+    end)
+  end
+
+  def unconfirmed_user_fixture(attrs \\ %{}) do
     {:ok, user} =
       attrs
       |> valid_user_attributes()

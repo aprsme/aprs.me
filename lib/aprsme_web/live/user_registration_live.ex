@@ -34,9 +34,6 @@ defmodule AprsmeWeb.UserRegistrationLive do
             for={@changeset}
             phx-submit="save"
             phx-change="validate"
-            phx-trigger-action={@trigger_submit}
-            action={~p"/users/log_in?_action=registered"}
-            method="post"
             as={:user}
           >
             <div :if={@changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
@@ -141,32 +138,34 @@ defmodule AprsmeWeb.UserRegistrationLive do
 
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{})
-    socket = assign(socket, changeset: changeset, trigger_submit: false)
-    {:ok, socket, temporary_assigns: [changeset: nil]}
+    {:ok, assign(socket, changeset: changeset), temporary_assigns: [changeset: nil]}
   end
 
   def handle_event("save", %{"user" => user_params}, socket) do
     case Accounts.register_user(user_params) do
       {:ok, user} ->
-        case Accounts.deliver_user_confirmation_instructions(
-               user,
-               &url(~p"/users/confirm/#{&1}")
-             ) do
-          {:ok, _} ->
-            changeset = Accounts.change_user_registration(user)
-            {:noreply, assign(socket, trigger_submit: true, changeset: changeset)}
-
-          {:error, _reason} ->
-            {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
-        end
+        _ = Accounts.deliver_user_confirmation_instructions(user, &url(~p"/users/confirm/#{&1}"))
+        {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :changeset, changeset)}
+        if Accounts.registration_conflict?(changeset) do
+          # A taken email/callsign returns the same generic response as a fresh
+          # registration, so the form is not an account-existence oracle.
+          {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
+        else
+          {:noreply, assign(socket, :changeset, changeset)}
+        end
     end
   end
 
   def handle_event("validate", %{"user" => user_params}, socket) do
     changeset = Accounts.change_user_registration(%User{}, user_params)
     {:noreply, assign(socket, changeset: Map.put(changeset, :action, :validate))}
+  end
+
+  defp registration_notice do
+    gettext(
+      "If this email or callsign is already registered, you will receive further instructions. Otherwise, check your inbox to confirm your account."
+    )
   end
 end

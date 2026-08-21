@@ -170,6 +170,22 @@ defmodule AprsmeWeb.UserAuthTest do
 
       assert updated_socket.assigns.current_user == nil
     end
+
+    test "redirects unconfirmed users to the confirmation page", %{conn: conn} do
+      user = unconfirmed_user_fixture()
+      user_token = Accounts.generate_user_session_token(user)
+      session = conn |> put_session(:user_token, user_token) |> get_session()
+
+      socket = %LiveView.Socket{
+        endpoint: AprsmeWeb.Endpoint,
+        assigns: %{__changed__: %{}, flash: %{}}
+      }
+
+      {:halt, updated_socket} =
+        UserAuth.on_mount(:ensure_authenticated, %{}, session, socket)
+
+      assert updated_socket.assigns.current_user.id == user.id
+    end
   end
 
   describe "on_mount :redirect_if_user_is_authenticated" do
@@ -242,6 +258,15 @@ defmodule AprsmeWeb.UserAuthTest do
       conn = conn |> assign(:current_user, user) |> UserAuth.require_authenticated_user([])
       refute conn.halted
       refute conn.status
+    end
+
+    test "redirects unconfirmed users to the confirmation page", %{conn: conn} do
+      user = unconfirmed_user_fixture()
+      conn = conn |> assign(:current_user, user) |> UserAuth.require_authenticated_user([])
+
+      assert conn.halted
+      assert redirected_to(conn) == ~p"/users/confirm"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "confirm your email"
     end
   end
 

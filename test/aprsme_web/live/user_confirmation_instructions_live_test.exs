@@ -19,7 +19,7 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
 
   describe "Resend confirmation" do
     setup do
-      %{user: user_fixture()}
+      %{user: unconfirmed_user_fixture()}
     end
 
     test "sends a new confirmation token for an unconfirmed user", %{conn: conn, user: user} do

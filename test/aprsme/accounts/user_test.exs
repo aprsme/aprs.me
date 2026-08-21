@@ -18,7 +18,7 @@ defmodule Aprsme.Accounts.UserTest do
         changeset =
           User.registration_changeset(%User{}, %{
             email: "test@example.com",
-            password: "valid_password123",
+            password: "Valid_password123",
             callsign: callsign
           })
 
@@ -32,7 +32,7 @@ defmodule Aprsme.Accounts.UserTest do
       changeset =
         User.registration_changeset(%User{}, %{
           email: "test@example.com",
-          password: "valid_password123",
+          password: "Valid_password123",
           callsign: ""
         })
 
@@ -48,7 +48,7 @@ defmodule Aprsme.Accounts.UserTest do
         changeset =
           User.registration_changeset(%User{}, %{
             email: "test@example.com",
-            password: "valid_password123",
+            password: "Valid_password123",
             callsign: callsign
           })
 
@@ -60,7 +60,7 @@ defmodule Aprsme.Accounts.UserTest do
       changeset =
         User.registration_changeset(%User{}, %{
           email: "test@example.com",
-          password: "valid_password123",
+          password: "Valid_password123",
           callsign: "k1abc"
         })
 
@@ -117,7 +117,7 @@ defmodule Aprsme.Accounts.UserTest do
 
       changeset =
         User.password_changeset(user, %{
-          "password" => "abcdefghijkl",
+          "password" => "Abcdefgh1!234",
           "password_confirmation" => "different"
         })
 
@@ -130,14 +130,49 @@ defmodule Aprsme.Accounts.UserTest do
 
       changeset =
         User.password_changeset(user, %{
-          "password" => "abcdefghijkl",
-          "password_confirmation" => "abcdefghijkl"
+          "password" => "Abcdefgh1!234",
+          "password_confirmation" => "Abcdefgh1!234"
         })
 
       assert changeset.valid?
       assert byte_size(get_change(changeset, :hashed_password)) > 0
       # Plaintext password is dropped after hashing.
       refute get_change(changeset, :password)
+    end
+  end
+
+  describe "password policy" do
+    test "rejects passwords without an uppercase character" do
+      changeset =
+        User.registration_changeset(%User{}, %{
+          email: "a@b.com",
+          callsign: "K1ABC",
+          password: "alllowercase123!"
+        })
+
+      assert "at least one upper case character" in errors_on(changeset).password
+    end
+
+    test "rejects passwords without a digit or punctuation character" do
+      changeset =
+        User.registration_changeset(%User{}, %{
+          email: "a@b.com",
+          callsign: "K1ABC",
+          password: "Alllowercaseletters"
+        })
+
+      assert "at least one digit or punctuation character" in errors_on(changeset).password
+    end
+
+    test "rejects common passwords" do
+      changeset =
+        User.registration_changeset(%User{}, %{
+          email: "a@b.com",
+          callsign: "K1ABC",
+          password: "Password12345!"
+        })
+
+      assert "is too common and easily guessed" in errors_on(changeset).password
     end
   end
 
@@ -204,7 +239,7 @@ defmodule Aprsme.Accounts.UserTest do
       assert output =~ "a@b.com"
 
       changeset =
-        User.password_changeset(%User{}, %{"password" => "newpass12345", "password_confirmation" => "newpass12345"})
+        User.password_changeset(%User{}, %{"password" => "Newpass12345!", "password_confirmation" => "Newpass12345!"})
 
       assert changeset.valid?
       assert byte_size(get_change(changeset, :hashed_password)) > 0

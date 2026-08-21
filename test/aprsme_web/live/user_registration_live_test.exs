@@ -4,6 +4,8 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
 
+  alias Aprsme.Accounts
+
   setup do
     # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
     case :ets.info(Aprsme.RateLimiter) do
@@ -48,56 +50,59 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
   end
 
   describe "register user" do
-    test "creates account and logs the user in", %{conn: conn} do
+    test "creates account and redirects to login without logging in", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
 
       email = unique_user_email()
-      form = form(lv, "#registration_form", user: valid_user_attributes(email: email))
-      render_submit(form)
-      conn = follow_trigger_action(form, conn)
 
-      assert redirected_to(conn) == ~p"/"
+      {:ok, conn} =
+        lv
+        |> form("#registration_form", user: valid_user_attributes(email: email))
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log_in")
 
-      # Confirm the user is logged in by checking they can access a protected page
-      conn = get(conn, "/users/settings")
-      response = html_response(conn, 200)
-      assert response =~ "Account Settings"
-      assert response =~ "Change Email"
+      # Registration no longer auto-logs in; the account must be confirmed first.
+      refute get_session(conn, :user_token)
+
+      user = Accounts.get_user_by_email(email)
+      assert user.email == email
+      refute user.confirmed_at
     end
 
-    test "renders errors for duplicated email", %{conn: conn} do
+    test "does not disclose duplicate email", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
 
       user = user_fixture(%{email: "test@email.com"})
 
-      result =
+      {:ok, conn} =
         lv
         |> form("#registration_form",
-          user: %{"email" => user.email, "password" => "valid_password"}
+          user: %{"email" => user.email, "password" => valid_user_password(), "callsign" => unique_user_callsign()}
         )
         |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log_in")
 
-      assert result =~ "has already been taken"
+      refute get_session(conn, :user_token)
     end
 
-    test "renders errors for duplicated callsign (case-insensitive)", %{conn: conn} do
+    test "does not disclose duplicate callsign (case-insensitive)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
 
       _user = user_fixture(%{callsign: "W1AW"})
 
-      # Try to register with same callsign in different case
-      result =
+      {:ok, conn} =
         lv
         |> form("#registration_form",
           user: %{
             "email" => unique_user_email(),
             "callsign" => "w1aw",
-            "password" => "valid_password123"
+            "password" => valid_user_password()
           }
         )
         |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log_in")
 
-      assert result =~ "has already been taken"
+      refute get_session(conn, :user_token)
     end
   end
 

@@ -8,7 +8,7 @@ defmodule AprsmeWeb.UserConfirmationLiveTest do
   alias Aprsme.Repo
 
   setup do
-    %{user: user_fixture()}
+    %{user: unconfirmed_user_fixture()}
   end
 
   describe "Confirm user" do

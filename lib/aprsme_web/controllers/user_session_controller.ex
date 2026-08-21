@@ -5,10 +5,6 @@ defmodule AprsmeWeb.UserSessionController do
   alias Aprsme.Accounts
   alias AprsmeWeb.UserAuth
 
-  def create(conn, %{"_action" => "registered"} = params) do
-    create(conn, params, "Account created successfully!")
-  end
-
   def create(conn, %{"_action" => "password_updated"} = params) do
     conn
     |> put_session(:user_return_to, ~p"/users/settings")
@@ -22,16 +18,31 @@ defmodule AprsmeWeb.UserSessionController do
   defp create(conn, %{"user" => user_params}, info) do
     %{"email" => email, "password" => password} = user_params
 
-    if user = Accounts.get_user_by_email_and_password(email, password) do
-      conn
-      |> put_flash(:info, info)
-      |> UserAuth.log_in_user(user, user_params)
-    else
-      # In order to prevent user enumeration attacks, don't disclose whether the email is registered.
-      conn
-      |> put_flash(:error, "Invalid email or password")
-      |> put_flash(:email, String.slice(email, 0, 160))
-      |> redirect(to: ~p"/users/log_in")
+    case Accounts.authenticate_user(email, password) do
+      {:ok, user} ->
+        conn
+        |> put_flash(:info, info)
+        |> UserAuth.log_in_user(user, user_params)
+
+      {:error, :unconfirmed} ->
+        conn
+        |> put_flash(
+          :error,
+          "You must confirm your email before logging in. Check your inbox or request a new confirmation link."
+        )
+        |> redirect(to: ~p"/users/confirm")
+
+      {:error, :locked} ->
+        conn
+        |> put_flash(:error, "Too many failed login attempts. Your account is temporarily locked. Try again later.")
+        |> put_flash(:email, String.slice(email, 0, 160))
+        |> redirect(to: ~p"/users/log_in")
+
+      {:error, :invalid_credentials} ->
+        conn
+        |> put_flash(:error, "Invalid email or password")
+        |> put_flash(:email, String.slice(email, 0, 160))
+        |> redirect(to: ~p"/users/log_in")
     end
   end
 

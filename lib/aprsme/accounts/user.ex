@@ -12,6 +12,8 @@ defmodule Aprsme.Accounts.User do
     field(:password, :string, virtual: true, redact: true)
     field(:hashed_password, :string, redact: true)
     field(:confirmed_at, :naive_datetime)
+    field(:failed_attempts, :integer, default: 0)
+    field(:locked_until, :utc_datetime)
     field(:role, Ecto.Enum, values: [:user, :admin], default: :user)
 
     timestamps()
@@ -59,6 +61,7 @@ defmodule Aprsme.Accounts.User do
     |> validate_required([:email])
     |> validate_format(:email, ~r/^[^\s]+@[^\s]+$/, message: "must have the @ sign and no spaces")
     |> validate_length(:email, max: 160)
+    |> unique_constraint(:email)
     |> maybe_validate_unique_email(opts)
   end
 
@@ -70,17 +73,58 @@ defmodule Aprsme.Accounts.User do
     )
     |> update_change(:callsign, &String.upcase/1)
     |> validate_length(:callsign, min: 3, max: 10)
+    |> unique_constraint(:callsign, name: :users_callsign_lower_index)
     |> maybe_validate_unique_callsign(opts)
   end
 
   defp validate_password(changeset, opts) do
     changeset
     |> validate_required([:password])
+    |> validate_format(:password, ~r/[a-z]/, message: "at least one lower case character")
+    |> validate_format(:password, ~r/[A-Z]/, message: "at least one upper case character")
+    |> validate_format(:password, ~r/[!?@#$%^&*_0-9]/, message: "at least one digit or punctuation character")
+    |> validate_not_common_password()
     |> validate_length(:password, min: 12, max: 72)
-    # |> validate_format(:password, ~r/[a-z]/, message: "at least one lower case character")
-    # |> validate_format(:password, ~r/[A-Z]/, message: "at least one upper case character")
-    # |> validate_format(:password, ~r/[!?@#$%^&*_0-9]/, message: "at least one digit or punctuation character")
     |> maybe_hash_password(opts)
+  end
+
+  # Rejects passwords built from trivially common base words (e.g. "password12345",
+  # "letmein123456"), pure digit runs, and single repeated characters.
+  defp validate_not_common_password(changeset) do
+    case get_change(changeset, :password) do
+      password when is_binary(password) and password != "" ->
+        if common_password?(password) do
+          add_error(changeset, :password, "is too common and easily guessed")
+        else
+          changeset
+        end
+
+      _ ->
+        changeset
+    end
+  end
+
+  @common_password_bases ~w(
+    password passwrd qwerty qwertyuiop qwertyuiopasdf letmein abc123 abc
+    admin administrator root login secret welcome monkey dragon football
+    baseball iloveyou princess sunshine shadow master superman batman
+    trustno starwars asdfghjkl asdf zxcvbnm 1q2w3e4r zaq12wsx
+  )
+
+  defp common_password?(password) do
+    normalized = password |> String.downcase() |> String.normalize(:nfc)
+    base = String.replace(normalized, ~r/[^a-z]/, "")
+
+    base in @common_password_bases or
+      Regex.match?(~r/^[0-9]+$/, normalized) or
+      repeated_character?(normalized)
+  end
+
+  defp repeated_character?(string) do
+    case String.graphemes(string) do
+      [] -> false
+      [first | rest] -> Enum.all?(rest, &(&1 == first))
+    end
   end
 
   defp maybe_hash_password(changeset, opts) do
@@ -108,30 +152,20 @@ defmodule Aprsme.Accounts.User do
   defp apply_hash(false, changeset, _password), do: changeset
 
   defp maybe_validate_unique_email(changeset, opts) do
-    validate_email? = Keyword.get(opts, :validate_email, true)
-    do_validate_unique_email(changeset, validate_email?)
+    if Keyword.get(opts, :validate_email, true) do
+      unsafe_validate_unique(changeset, :email, Aprsme.Repo)
+    else
+      changeset
+    end
   end
-
-  defp do_validate_unique_email(changeset, true) do
-    changeset
-    |> unsafe_validate_unique(:email, Aprsme.Repo)
-    |> unique_constraint(:email)
-  end
-
-  defp do_validate_unique_email(changeset, false), do: changeset
 
   defp maybe_validate_unique_callsign(changeset, opts) do
-    validate_callsign? = Keyword.get(opts, :validate_callsign, true)
-    do_validate_unique_callsign(changeset, validate_callsign?)
+    if Keyword.get(opts, :validate_callsign, true) do
+      unsafe_validate_unique(changeset, :callsign, Aprsme.Repo)
+    else
+      changeset
+    end
   end
-
-  defp do_validate_unique_callsign(changeset, true) do
-    changeset
-    |> unsafe_validate_unique(:callsign, Aprsme.Repo)
-    |> unique_constraint(:callsign)
-  end
-
-  defp do_validate_unique_callsign(changeset, false), do: changeset
 
   @doc """
   A user changeset for changing the email.

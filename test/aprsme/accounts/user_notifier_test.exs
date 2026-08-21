@@ -14,6 +14,7 @@ defmodule Aprsme.Accounts.UserNotifierTest do
 
       assert email.subject == "Confirmation instructions"
       assert email.to == [{"", "test@example.com"}]
+      assert email.from == {"Aprs", "noreply@aprs.me"}
       assert email.text_body =~ "You can confirm your account"
       assert email.text_body =~ "https://aprs.me/confirm/abc"
       assert_email_sent(email)

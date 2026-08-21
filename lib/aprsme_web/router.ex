@@ -51,6 +51,11 @@ defmodule AprsmeWeb.Router do
     plug RateLimiter, scale: 60_000, limit: 20, prefix: "auth_rate_limit"
   end
 
+  # Disable browser caching (including back-forward cache) for auth pages
+  pipeline :no_store do
+    plug AprsmeWeb.Plugs.NoStore
+  end
+
   scope "/", AprsmeWeb do
     pipe_through [:browser, :require_authenticated_user, :require_admin_user]
     live_dashboard "/dashboard", metrics: AprsmeWeb.Telemetry
@@ -101,7 +106,7 @@ defmodule AprsmeWeb.Router do
   ## Authentication routes
 
   scope "/", AprsmeWeb do
-    pipe_through [:browser, :auth, :redirect_if_user_is_authenticated]
+    pipe_through [:browser, :auth, :no_store, :redirect_if_user_is_authenticated]
 
     live_session :redirect_if_user_is_authenticated,
       on_mount: [{AprsmeWeb.UserAuth, :redirect_if_user_is_authenticated}, {AprsmeWeb.LocaleHook, :set_locale}] do
@@ -115,7 +120,7 @@ defmodule AprsmeWeb.Router do
   end
 
   scope "/", AprsmeWeb do
-    pipe_through [:browser, :require_authenticated_user]
+    pipe_through [:browser, :no_store, :require_authenticated_user]
 
     live_session :require_authenticated_user,
       on_mount: [{AprsmeWeb.UserAuth, :ensure_authenticated}, {AprsmeWeb.LocaleHook, :set_locale}] do

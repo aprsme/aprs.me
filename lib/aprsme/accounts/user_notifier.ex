@@ -9,13 +9,20 @@ defmodule Aprsme.Accounts.UserNotifier do
     email =
       new()
       |> to(recipient)
-      |> from({"Aprs", "contact@example.com"})
+      |> from({"Aprs", from_email()})
       |> subject(subject)
       |> text_body(body)
 
     with {:ok, _metadata} <- Mailer.deliver(email) do
       {:ok, email}
     end
+  end
+
+  # The sender address is configured per environment (see config/runtime.exs)
+  # so that production sends from a Resend-verified domain instead of the
+  # placeholder "contact@example.com", which Resend rejects.
+  defp from_email do
+    Application.get_env(:aprsme, :default_from_email, "noreply@aprs.me")
   end
 
   @doc """

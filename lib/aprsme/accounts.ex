@@ -29,25 +29,81 @@ defmodule Aprsme.Accounts do
     Repo.get_by(User, email: email)
   end
 
+  @max_failed_attempts 5
+  @lockout_duration_seconds 15 * 60
+
   @doc """
-  Gets a user by email and password.
+  Authenticates a user by email and password, enforcing email
+  confirmation and per-account lockout.
 
-  ## Examples
+  Returns `{:ok, user}` on success, or `{:error, reason}` where reason is one
+  of `:invalid_credentials`, `:unconfirmed`, or `:locked`.
 
-      iex> get_user_by_email_and_password("foo@example.com", "correct_password")
-      %User{}
-
-      iex> get_user_by_email_and_password("foo@example.com", "invalid_password")
-      nil
-
+  Failed password attempts increment the account's failure counter, and the
+  account is locked for #{@lockout_duration_seconds / 60} minutes after
+  #{@max_failed_attempts} consecutive failures, independent of source IP.
   """
-  def get_user_by_email_and_password(email, password) when is_binary(email) and is_binary(password) do
-    with %User{} = user <- Repo.get_by(User, email: email),
-         true <- User.valid_password?(user, password) do
-      user
-    else
-      _ -> nil
+  def authenticate_user(email, password) when is_binary(email) and is_binary(password) do
+    case Repo.get_by(User, email: email) do
+      nil ->
+        User.valid_password?(%User{}, password)
+        {:error, :invalid_credentials}
+
+      user ->
+        cond do
+          locked?(user) ->
+            {:error, :locked}
+
+          User.valid_password?(user, password) ->
+            reset_failed_attempts(user)
+            confirmation_status(user)
+
+          true ->
+            record_failed_attempt(user)
+            {:error, :invalid_credentials}
+        end
     end
+  end
+
+  defp confirmation_status(%User{confirmed_at: nil}), do: {:error, :unconfirmed}
+  defp confirmation_status(%User{} = user), do: {:ok, user}
+
+  defp locked?(%User{locked_until: nil}), do: false
+
+  defp locked?(%User{locked_until: locked_until}) do
+    DateTime.after?(locked_until, DateTime.utc_now())
+  end
+
+  defp reset_failed_attempts(user) do
+    if user.failed_attempts != 0 or not is_nil(user.locked_until) do
+      {1, _} =
+        Repo.update_all(
+          from(u in User, where: u.id == ^user.id),
+          set: [failed_attempts: 0, locked_until: nil]
+        )
+
+      :ok
+    else
+      :ok
+    end
+  end
+
+  defp record_failed_attempt(user) do
+    Repo.transaction(fn ->
+      user = Repo.get!(User, user.id, lock: "FOR UPDATE")
+      attempts = user.failed_attempts + 1
+
+      if attempts >= @max_failed_attempts do
+        locked_until =
+          DateTime.utc_now()
+          |> DateTime.shift(second: @lockout_duration_seconds)
+          |> DateTime.truncate(:second)
+
+        Repo.update!(Ecto.Changeset.change(user, failed_attempts: 0, locked_until: locked_until))
+      else
+        Repo.update!(Ecto.Changeset.change(user, failed_attempts: attempts))
+      end
+    end)
   end
 
   @doc """
@@ -89,8 +145,21 @@ defmodule Aprsme.Accounts do
   """
   def register_user(attrs) do
     %User{}
-    |> User.registration_changeset(attrs)
+    |> User.registration_changeset(attrs, validate_email: false, validate_callsign: false)
     |> Repo.insert()
+  end
+
+  @doc """
+  Returns `true` when a registration changeset failed only because the email
+  or callsign is already taken (a unique constraint violation). Used by the
+  registration form to return a generic response without revealing which
+  field already exists.
+  """
+  def registration_conflict?(%Ecto.Changeset{} = changeset) do
+    Enum.any?(changeset.errors, fn
+      {_field, {_msg, opts}} -> Keyword.get(opts, :constraint) == :unique
+      _ -> false
+    end)
   end
 
   @doc """

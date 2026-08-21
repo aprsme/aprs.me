@@ -53,20 +53,6 @@ defmodule AprsmeWeb.UserSessionControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Welcome back!"
     end
 
-    test "login following registration", %{conn: conn, user: user} do
-      conn =
-        post(conn, ~p"/users/log_in", %{
-          "_action" => "registered",
-          "user" => %{
-            "email" => user.email,
-            "password" => valid_user_password()
-          }
-        })
-
-      assert redirected_to(conn) == ~p"/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Account created successfully!"
-    end
-
     test "login following password update", %{conn: conn, user: user} do
       conn =
         conn
@@ -91,6 +77,36 @@ defmodule AprsmeWeb.UserSessionControllerTest do
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Invalid email or password"
       assert redirected_to(conn) == ~p"/users/log_in"
+    end
+
+    test "does not log in an unconfirmed user", %{conn: conn} do
+      user = unconfirmed_user_fixture()
+
+      conn =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => valid_user_password()}
+        })
+
+      refute get_session(conn, :user_token)
+      assert redirected_to(conn) == ~p"/users/confirm"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "confirm your email"
+    end
+
+    test "shows a lockout message after repeated failures", %{conn: conn, user: user} do
+      for _ <- 1..5 do
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => "wrong_password"}
+        })
+      end
+
+      conn =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => valid_user_password()}
+        })
+
+      refute get_session(conn, :user_token)
+      assert redirected_to(conn) == ~p"/users/log_in"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "temporarily locked"
     end
   end
 

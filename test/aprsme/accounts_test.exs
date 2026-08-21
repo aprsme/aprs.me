@@ -23,19 +23,60 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
-  describe "get_user_by_email_and_password/2" do
+  describe "authenticate_user/2" do
     test "returns the user for the right password" do
       user = user_fixture()
-      assert Accounts.get_user_by_email_and_password(user.email, valid_user_password()).id == user.id
+      assert {:ok, authenticated} = Accounts.authenticate_user(user.email, valid_user_password())
+      assert authenticated.id == user.id
     end
 
-    test "returns nil for wrong password" do
+    test "returns invalid_credentials for wrong password" do
       user = user_fixture()
-      assert Accounts.get_user_by_email_and_password(user.email, "wrong-password-123") == nil
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
     end
 
-    test "returns nil when user doesn't exist" do
-      assert Accounts.get_user_by_email_and_password("nobody@example.com", "whatever") == nil
+    test "returns invalid_credentials when user doesn't exist" do
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user("nobody@example.com", "whatever")
+    end
+
+    test "returns unconfirmed for a correct password on an unconfirmed account" do
+      user = unconfirmed_user_fixture()
+      assert {:error, :unconfirmed} = Accounts.authenticate_user(user.email, valid_user_password())
+    end
+
+    test "locks the account after repeated failures and unlocks after expiry" do
+      user = user_fixture()
+
+      for _ <- 1..5 do
+        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      end
+
+      # Locked: even the correct password is rejected.
+      assert {:error, :locked} = Accounts.authenticate_user(user.email, valid_user_password())
+
+      # Simulate lockout expiry and verify the correct password works again.
+      {:ok, _} =
+        Aprsme.Repo.update(
+          Ecto.Changeset.change(user,
+            locked_until: DateTime.utc_now() |> DateTime.shift(second: -1) |> DateTime.truncate(:second)
+          )
+        )
+
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
+    end
+
+    test "resets the failure counter on a successful login" do
+      user = user_fixture()
+
+      for _ <- 1..3 do
+        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      end
+
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
+
+      # A further failure starts counting from zero, so the account is not locked.
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
     end
   end
 
@@ -196,11 +237,11 @@ defmodule Aprsme.AccountsTest do
 
       assert {:ok, updated_user} =
                Accounts.update_user_password(user, valid_user_password(), %{
-                 password: "new valid password",
-                 password_confirmation: "new valid password"
+                 password: "New valid password1!",
+                 password_confirmation: "New valid password1!"
                })
 
-      assert Accounts.get_user_by_email_and_password(updated_user.email, "new valid password")
+      assert {:ok, _} = Accounts.authenticate_user(updated_user.email, "New valid password1!")
 
       # Session tokens for this user should have been cleared.
       assert Aprsme.Repo.get_by(UserToken, user_id: user.id, context: "session") ==
@@ -212,8 +253,8 @@ defmodule Aprsme.AccountsTest do
 
       assert {:error, %Ecto.Changeset{}} =
                Accounts.update_user_password(user, "wrong", %{
-                 password: "new valid password",
-                 password_confirmation: "new valid password"
+                 password: "New valid password1!",
+                 password_confirmation: "New valid password1!"
                })
     end
   end
@@ -239,7 +280,7 @@ defmodule Aprsme.AccountsTest do
 
   describe "confirm_user/1 and deliver_user_confirmation_instructions/2" do
     test "confirmation flow end-to-end" do
-      user = user_fixture()
+      user = unconfirmed_user_fixture()
       refute user.confirmed_at
 
       token =
@@ -252,7 +293,7 @@ defmodule Aprsme.AccountsTest do
     end
 
     test "deliver_user_confirmation_instructions returns error if already confirmed" do
-      user = user_fixture()
+      user = unconfirmed_user_fixture()
 
       {:ok, confirmed} =
         Accounts.confirm_user(
@@ -285,11 +326,11 @@ defmodule Aprsme.AccountsTest do
 
       assert {:ok, _updated} =
                Accounts.reset_user_password(user, %{
-                 password: "brand new password",
-                 password_confirmation: "brand new password"
+                 password: "Brand new password1!",
+                 password_confirmation: "Brand new password1!"
                })
 
-      assert Accounts.get_user_by_email_and_password(user.email, "brand new password")
+      assert {:ok, _} = Accounts.authenticate_user(user.email, "Brand new password1!")
     end
 
     test "get_user_by_reset_password_token returns nil for bad token" do
