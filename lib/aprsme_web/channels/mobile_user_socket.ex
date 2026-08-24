@@ -62,27 +62,14 @@ defmodule AprsmeWeb.MobileUserSocket do
   # only trusted when the raw peer itself is a configured trusted proxy —
   # otherwise an arbitrary client could spoof its IP via CF-Connecting-IP /
   # X-Forwarded-For / X-Real-IP and dodge or frame other clients for the
-  # per-IP connect rate limit above.
+  # per-IP connect rate limit above. Resolution is delegated to RemoteIp,
+  # which walks the X-Forwarded-For chain right-to-left.
   defp peer_ip(%{peer_data: %{address: address}} = connect_info) when not is_nil(address) do
-    raw_peer = address |> :inet.ntoa() |> to_string()
-
-    if RemoteIp.trusted_peer?(address) do
-      forwarded_ip(connect_info[:x_headers]) || raw_peer
-    else
-      raw_peer
-    end
+    address
+    |> RemoteIp.resolve_client_ip(List.wrap(connect_info[:x_headers]))
+    |> :inet.ntoa()
+    |> to_string()
   end
 
   defp peer_ip(_), do: "unknown"
-
-  defp forwarded_ip(headers) when is_list(headers) do
-    Enum.find_value(headers, fn
-      {"cf-connecting-ip", v} -> v
-      {"x-forwarded-for", v} -> v |> String.split(",") |> List.first() |> String.trim()
-      {"x-real-ip", v} -> v
-      _ -> nil
-    end)
-  end
-
-  defp forwarded_ip(_), do: nil
 end

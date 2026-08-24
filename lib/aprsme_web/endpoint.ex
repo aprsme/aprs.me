@@ -26,8 +26,8 @@ defmodule AprsmeWeb.Endpoint do
   def session_options, do: @session_options
 
   socket "/live", Phoenix.LiveView.Socket,
-    websocket: [connect_info: [:peer_data, session: @session_options], timeout: 60_000],
-    longpoll: [connect_info: [:peer_data, session: @session_options]]
+    websocket: [connect_info: [:peer_data, :x_headers, session: @session_options], timeout: 60_000],
+    longpoll: [connect_info: [:peer_data, :x_headers, session: @session_options]]
 
   # Mobile API socket for iOS/Android apps
   socket "/mobile", AprsmeWeb.MobileUserSocket,

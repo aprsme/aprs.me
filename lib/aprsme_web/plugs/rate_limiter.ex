@@ -5,6 +5,8 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
   import Phoenix.Controller
   import Plug.Conn
 
+  alias AprsmeWeb.Plugs.RemoteIp
+
   @type key_type :: :ip | :user_agent | (Plug.Conn.t() -> String.t()) | String.t()
   @type init_opts :: [
           scale: integer(),
@@ -60,15 +62,23 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
   @doc """
   Returns the client IP address from a LiveView socket.
 
-  Uses `get_connect_info/2` to extract `:peer_data` — ensure the endpoint
-  socket declaration includes `:peer_data` in its `connect_info` list.
-  Falls back to `"unknown"` when peer_data is unavailable.
+  Uses `get_connect_info/2` to extract `:peer_data` and `:x_headers` — ensure
+  the endpoint socket declaration includes both in its `connect_info` list.
+  The address is resolved via `RemoteIp.resolve_client_ip/2` so it matches the
+  HTTP path and cannot key on a shared proxy peer. Falls back to `"unknown"`
+  when peer_data is unavailable.
   """
   @spec extract_socket_ip(Phoenix.LiveView.Socket.t()) :: String.t()
   def extract_socket_ip(socket) do
-    case Phoenix.LiveView.get_connect_info(socket, :peer_data) do
+    peer_data = Phoenix.LiveView.get_connect_info(socket, :peer_data)
+    x_headers = Phoenix.LiveView.get_connect_info(socket, :x_headers) || []
+
+    case peer_data do
       %{address: address} when not is_nil(address) ->
-        address |> :inet.ntoa() |> to_string()
+        address
+        |> RemoteIp.resolve_client_ip(x_headers)
+        |> :inet.ntoa()
+        |> to_string()
 
       _ ->
         # Fall back to socket assign set during mount (dead render path)

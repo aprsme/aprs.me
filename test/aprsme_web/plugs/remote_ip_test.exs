@@ -48,6 +48,17 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
       assert conn.remote_ip == {203, 0, 113, 50}
     end
 
+    test "forged leftmost X-Forwarded-For entry is ignored (right-to-left resolution)", %{conn: conn} do
+      opts = RemoteIp.init(trusted_proxies: ["10.0.0.0/8"])
+
+      conn =
+        %{conn | remote_ip: {10, 0, 0, 1}}
+        |> put_req_header("x-forwarded-for", "203.0.113.50, 198.51.100.25")
+        |> RemoteIp.call(opts)
+
+      assert conn.remote_ip == {198, 51, 100, 25}
+    end
+
     test "trusted IPv6 peer gets IPv6 from header", %{conn: conn} do
       opts = RemoteIp.init(trusted_proxies: ["2001:db8::/32"])
 
@@ -125,13 +136,13 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
 
       conn =
         conn
-        |> put_req_header("x-forwarded-for", "198.51.100.25, 10.0.0.1")
+        |> put_req_header("x-forwarded-for", "198.51.100.25")
         |> RemoteIp.call(opts)
 
       assert conn.remote_ip == {198, 51, 100, 25}
     end
 
-    test "prefers CF-Connecting-IP over X-Forwarded-For", %{conn: conn} do
+    test "prefers X-Forwarded-For over CF-Connecting-IP", %{conn: conn} do
       opts = RemoteIp.init([])
 
       conn =
@@ -140,7 +151,7 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
         |> put_req_header("x-forwarded-for", "198.51.100.25")
         |> RemoteIp.call(opts)
 
-      assert conn.remote_ip == {203, 0, 113, 50}
+      assert conn.remote_ip == {198, 51, 100, 25}
     end
 
     test "handles IPv6 addresses", %{conn: conn} do
@@ -186,12 +197,12 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
       assert conn.remote_ip == {203, 0, 113, 50}
     end
 
-    test "takes first IP from X-Forwarded-For chain", %{conn: conn} do
+    test "resolves client from X-Forwarded-For chain right-to-left, skipping trusted proxies", %{conn: conn} do
       opts = RemoteIp.init([])
 
       conn =
         conn
-        |> put_req_header("x-forwarded-for", "203.0.113.50, 10.0.0.1, 172.16.0.1")
+        |> put_req_header("x-forwarded-for", "203.0.113.50, 127.0.0.1")
         |> RemoteIp.call(opts)
 
       assert conn.remote_ip == {203, 0, 113, 50}

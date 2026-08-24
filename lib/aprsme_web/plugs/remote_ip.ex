@@ -1,18 +1,25 @@
 defmodule AprsmeWeb.Plugs.RemoteIp do
   @moduledoc """
-  Plug that extracts the real client IP from Cloudflare or proxy headers
-  and sets `conn.remote_ip` so downstream logging shows the actual client address.
-
-  Header priority:
-  1. `CF-Connecting-IP` (Cloudflare)
-  2. `X-Forwarded-For` (first IP in the chain)
+  Plug that resolves the real client IP from trusted proxy headers and sets
+  `conn.remote_ip` so downstream rate limiting and logging key on the actual
+  client address rather than a shared proxy peer.
 
   ## Trust model
 
   Forwarded headers are only respected when the **TCP peer IP** (the actual
   connecting IP, before any header rewriting) is within a configured list of
-  trusted proxy CIDRs. If the connecting peer is not trusted, the forwarded
-  headers are ignored and the TCP peer IP is used as-is.
+  trusted proxy CIDRs — typically the immediate ingress proxy (ingress-nginx
+  pods) and the edge proxy (Cloudflare). If the connecting peer is untrusted,
+  the forwarded headers are ignored and the TCP peer IP is used as-is.
+
+  ## Resolution
+
+  The client address is resolved by walking the `X-Forwarded-For` chain from
+  right to left (closest hop to furthest), skipping trusted proxies; the first
+  untrusted address is the client. This is spoof-resistant as long as every
+  trusted hop appends the true peer, because a forged leftmost entry is shadowed
+  by the real, untrusted hop that follows it in the chain. `CF-Connecting-IP`
+  and `X-Real-IP` are used only as fallbacks when `X-Forwarded-For` is absent.
 
   Configure via Application environment or plug options:
 
@@ -55,19 +62,32 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
   @spec trusted_peer?(:inet.ip_address()) :: boolean()
   def trusted_peer?(peer_ip), do: trusted_peer?(peer_ip, configured_cidrs())
 
+  @doc """
+  Resolve the client IP from a raw peer address and forwarded headers.
+
+  `headers` is a list of `{name, value}` tuples with lowercased names, matching
+  Phoenix's `:x_headers` socket connect_info (or `Plug.Conn.req_headers`). Uses
+  the configured trusted proxies; see `resolve_client_ip/3` to pass an explicit
+  list.
+  """
+  @spec resolve_client_ip(:inet.ip_address(), [{String.t(), String.t()}]) :: :inet.ip_address()
+  def resolve_client_ip(peer_ip, headers) do
+    resolve_client_ip(peer_ip, headers, configured_cidrs())
+  end
+
+  @spec resolve_client_ip(:inet.ip_address(), [{String.t(), String.t()}], [term()]) ::
+          :inet.ip_address()
+  def resolve_client_ip(peer_ip, headers, cidrs) do
+    if trusted_peer?(peer_ip, cidrs) do
+      resolve_from_headers(peer_ip, headers, cidrs)
+    else
+      peer_ip
+    end
+  end
+
   @impl true
   def call(conn, %{trusted_proxies: cidrs}) do
-    peer_ip = conn.remote_ip
-
-    conn =
-      if trusted_peer?(peer_ip, cidrs) do
-        case get_client_ip(conn) do
-          {:ok, ip} -> %{conn | remote_ip: ip}
-          :error -> conn
-        end
-      else
-        conn
-      end
+    conn = %{conn | remote_ip: resolve_client_ip(conn.remote_ip, conn.req_headers, cidrs)}
 
     user_agent =
       case get_req_header(conn, "user-agent") do
@@ -108,29 +128,49 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
     |> Enum.map(fn {:ok, cidr} -> cidr end)
   end
 
-  defp get_client_ip(conn) do
-    with :error <- parse_cf_header(conn) do
-      parse_forwarded_for(conn)
+  defp resolve_from_headers(peer_ip, headers, cidrs) do
+    case header(headers, "x-forwarded-for") do
+      nil -> fallback_ip(headers, peer_ip)
+      value -> resolve_xff(value, cidrs) || fallback_ip(headers, peer_ip)
     end
   end
 
-  defp parse_cf_header(conn) do
-    case get_req_header(conn, "cf-connecting-ip") do
-      [ip_str | _] -> parse_ip(ip_str)
-      [] -> :error
+  # Walk the X-Forwarded-For chain right-to-left (closest hop first), skipping
+  # trusted proxies; the first untrusted address is the client.
+  defp resolve_xff(value, cidrs) do
+    value
+    |> String.split(",")
+    |> Enum.reverse()
+    |> Enum.find_value(&untrusted_client_ip(&1, cidrs))
+  end
+
+  defp untrusted_client_ip(entry, cidrs) do
+    with {:ok, ip} <- parse_ip(entry),
+         false <- trusted_peer?(ip, cidrs) do
+      ip
+    else
+      _ -> nil
     end
   end
 
-  defp parse_forwarded_for(conn) do
-    case get_req_header(conn, "x-forwarded-for") do
-      [value | _] ->
-        value
-        |> String.split(",")
-        |> List.first()
-        |> parse_ip()
+  defp fallback_ip(headers, peer_ip) do
+    case Enum.find_value(~w(cf-connecting-ip x-real-ip), &header(headers, &1)) do
+      nil -> peer_ip
+      value -> parse_ip_or(value, peer_ip)
+    end
+  end
 
-      [] ->
-        :error
+  defp parse_ip_or(value, default) do
+    case parse_ip(value) do
+      {:ok, ip} -> ip
+      :error -> default
+    end
+  end
+
+  defp header(headers, name) do
+    case List.keyfind(headers, name, 0) do
+      {^name, value} -> value
+      nil -> nil
     end
   end
 

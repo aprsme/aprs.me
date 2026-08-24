@@ -134,6 +134,11 @@ spec:
               value: "aprs.me"
             - name: MIX_ENV
               value: "prod"
+            - name: TRUSTED_PROXY_CIDRS
+              # Immediate ingress-nginx pod network. Narrow this to the
+              # ingress-nginx namespace's pod CIDR if it is smaller than the
+              # cluster pod range (10.0.0.0/8).
+              value: "10.0.0.0/8"
             - name: POOL_SIZE
               value: "25"
             - name: PACKET_RETENTION_DAYS

@@ -32,13 +32,13 @@ defmodule AprsmeWeb.MobileUserSocketTest do
       assert result.assigns.peer_ip == "198.51.100.1"
     end
 
-    test "extracts IP from x-forwarded-for, splitting on comma, when peer is trusted" do
+    test "extracts client IP from x-forwarded-for chain right-to-left when peer is trusted" do
       Application.put_env(:aprsme, :env, :test)
       socket = %Phoenix.Socket{assigns: %{}}
 
       connect_info = %{
         peer_data: %{address: {127, 0, 0, 1}},
-        x_headers: [{"x-forwarded-for", "198.51.100.5, 10.0.0.1"}]
+        x_headers: [{"x-forwarded-for", "198.51.100.5, 127.0.0.1"}]
       }
 
       assert {:ok, result} = MobileUserSocket.connect(%{}, socket, connect_info)
