@@ -12,6 +12,9 @@ defmodule Aprsme.Is do
   @backpressure_safety_valve_timeout 30_000
   @fallback_server "noam.aprs2.net"
   @fallback_timeout_seconds 300
+  # APRS-IS maximum frame length in bytes. A partial line longer than this is
+  # malformed; drop the connection rather than buffering unboundedly.
+  @max_packet_length 512
 
   defstruct [
     :server,
@@ -415,49 +418,13 @@ defmodule Aprsme.Is do
   @impl true
   def handle_info({:tcp_closed, _socket}, state) do
     Logger.warning("Socket has been closed by remote server - will reconnect")
-    # Cancel any existing timers
-    cancel_timer(state.timer)
-    cancel_keepalive_timer(state.keepalive_timer)
-    cancel_safety_valve(state)
-
-    # Schedule reconnect
-    schedule_reconnect(5000)
-
-    state =
-      track_failure(%{
-        state
-        | socket: nil,
-          timer: nil,
-          keepalive_timer: nil,
-          backpressure_active: false,
-          safety_valve_timer: nil
-      })
-
-    {:noreply, state}
+    {:noreply, disconnect_and_reconnect(state)}
   end
 
   @impl true
   def handle_info({:tcp_error, _socket, reason}, state) do
     Logger.error("Connection error: #{inspect(reason)} - will reconnect")
-    # Cancel any existing timers
-    cancel_timer(state.timer)
-    cancel_keepalive_timer(state.keepalive_timer)
-    cancel_safety_valve(state)
-
-    # Schedule reconnect
-    schedule_reconnect(5000)
-
-    state =
-      track_failure(%{
-        state
-        | socket: nil,
-          timer: nil,
-          keepalive_timer: nil,
-          backpressure_active: false,
-          safety_valve_timer: nil
-      })
-
-    {:noreply, state}
+    {:noreply, disconnect_and_reconnect(state)}
   end
 
   @impl true
@@ -507,8 +474,6 @@ defmodule Aprsme.Is do
   end
 
   defp handle_socket_data(data, state) do
-    cancel_timer(state.timer)
-
     current_time = System.system_time(:second)
     packet_stats = update_packet_stats(state.packet_stats, current_time)
 
@@ -520,9 +485,55 @@ defmodule Aprsme.Is do
       if trimmed != "", do: dispatch(trimmed)
     end)
 
-    timer = Process.send_after(self(), :aprsme_no_message_timeout, @aprs_timeout)
+    cond do
+      # Incomplete line exceeded the APRS maximum: a malformed frame from a
+      # misbehaving peer. Drop the connection instead of buffering unboundedly.
+      byte_size(remaining_buffer) > @max_packet_length ->
+        handle_oversized_buffer(remaining_buffer, state, packet_stats)
 
-    {:noreply, %{state | timer: timer, packet_stats: packet_stats, buffer: remaining_buffer}}
+      # No complete frame arrived: leave the liveness timer untouched so a
+      # newline-free stream cannot keep the connection alive indefinitely.
+      complete_lines == [] ->
+        {:noreply, %{state | packet_stats: packet_stats, buffer: remaining_buffer}}
+
+      # Framing progress made: reset liveness and retain the incomplete tail.
+      true ->
+        cancel_timer(state.timer)
+        timer = Process.send_after(self(), :aprsme_no_message_timeout, @aprs_timeout)
+        {:noreply, %{state | timer: timer, packet_stats: packet_stats, buffer: remaining_buffer}}
+    end
+  end
+
+  # An incomplete frame exceeded @max_packet_length. Close the socket, drop the
+  # malformed buffered bytes, and schedule a reconnect.
+  defp handle_oversized_buffer(tail, state, packet_stats) do
+    Logger.warning(
+      "Oversized APRS-IS frame received (#{byte_size(tail)} bytes, max #{@max_packet_length}) - " <>
+        "dropping connection and reconnecting"
+    )
+
+    if state.socket, do: :gen_tcp.close(state.socket)
+
+    {:noreply, %{disconnect_and_reconnect(state) | buffer: "", packet_stats: packet_stats}}
+  end
+
+  # Tear down the active connection and schedule a reconnect. Shared by socket
+  # close/error paths and the oversized-frame guard.
+  defp disconnect_and_reconnect(state) do
+    cancel_timer(state.timer)
+    cancel_keepalive_timer(state.keepalive_timer)
+    cancel_safety_valve(state)
+
+    schedule_reconnect(5000)
+
+    track_failure(%{
+      state
+      | socket: nil,
+        timer: nil,
+        keepalive_timer: nil,
+        backpressure_active: false,
+        safety_valve_timer: nil
+    })
   end
 
   # Extract complete lines from buffer, returning {complete_lines, remaining_buffer}

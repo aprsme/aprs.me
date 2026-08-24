@@ -356,6 +356,32 @@ defmodule Aprsme.IsTest do
       end)
     end
 
+    test "does not reset liveness timer on newline-free chunk" do
+      state = build_state()
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "# partial"}, state)
+
+        # No complete frame arrived, so the liveness timer must be untouched.
+        assert new_state.timer == state.timer
+        assert new_state.buffer == "# partial"
+      end)
+    end
+
+    test "drops connection when incomplete line exceeds max length" do
+      state = build_state()
+      oversized = String.duplicate("a", 600)
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, oversized}, state)
+
+        assert new_state.buffer == ""
+        assert new_state.socket == nil
+        assert new_state.timer == nil
+        assert new_state.keepalive_timer == nil
+      end)
+    end
+
     test "handles multi-line data" do
       state = build_state()
 
