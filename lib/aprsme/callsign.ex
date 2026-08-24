@@ -29,6 +29,11 @@ defmodule Aprsme.Callsign do
 
   @safe_identifier_regex ~r/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/
 
+  # A search prefix is a truncated identifier: the trailing segment may be
+  # empty (`W5ISP-`) since the user is still typing, but it must still start
+  # with an alphanumeric segment and contain no wildcard or LIKE metacharacters.
+  @safe_prefix_regex ~r/^[A-Z0-9]+(?:-[A-Z0-9]*)*$/
+
   @spec valid?(term()) :: boolean()
   def valid?(callsign) when is_binary(callsign) do
     normalized = normalize(callsign)
@@ -36,6 +41,20 @@ defmodule Aprsme.Callsign do
   end
 
   def valid?(_callsign), do: false
+
+  @doc """
+  Whether `prefix` is a safe left-anchored fragment of an APRS identifier.
+
+  Accepts an already-normalized prefix. Unlike `valid?/1` the final segment may
+  be empty, so `"W5ISP-"` is accepted while `"-9"` and `"W5%"` are not. Used to
+  gate prefix searches so a query can never become a LIKE wildcard.
+  """
+  @spec valid_prefix?(term()) :: boolean()
+  def valid_prefix?(prefix) when is_binary(prefix) do
+    byte_size(prefix) in 1..20 and Regex.match?(@safe_prefix_regex, prefix)
+  end
+
+  def valid_prefix?(_prefix), do: false
 
   @spec normalize(term()) :: String.t()
   def normalize(callsign) when is_binary(callsign), do: callsign |> String.trim() |> String.upcase()

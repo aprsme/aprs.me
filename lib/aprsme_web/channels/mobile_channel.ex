@@ -65,8 +65,8 @@ defmodule AprsmeWeb.MobileChannel do
   @expensive_op_limit 30
   @expensive_op_scale 60_000
 
-  # Payload size limits
-  @max_query_length 20
+  # Payload size limits. Search query length is validated by
+  # Packets.search_callsigns/2 alongside the rest of the prefix rules.
   @max_callsign_length 20
 
   # Maximum search results returned to mobile clients
@@ -164,21 +164,23 @@ defmodule AprsmeWeb.MobileChannel do
     Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "search_callsign") do
-      # Trim whitespace and control characters from query
-      query = String.trim(query)
+      limit =
+        payload
+        |> Map.get("limit", 50)
+        |> ensure_integer(50)
+        |> min(@max_search_results)
 
-      if byte_size(query) > @max_query_length do
-        emit_payload_rejected("search_callsign_query_too_long", %{length: byte_size(query)})
-        {:reply, {:error, %{message: "Query too long (max #{@max_query_length} characters)"}}, socket}
-      else
-        track_event(socket, "ws_search_callsign")
+      # Packets.search_callsigns/2 owns query validation: it rejects empty,
+      # bare-wildcard and leading-wildcard queries that would otherwise scan the
+      # retained packet history.
+      case search_callsign(query, limit) do
+        {:ok, results} ->
+          track_event(socket, "ws_search_callsign")
+          {:reply, {:ok, %{results: results, count: length(results)}}, socket}
 
-        limit = payload |> Map.get("limit", 50) |> ensure_integer(50)
-        limit = min(limit, @max_search_results)
-
-        results = search_callsign(query, limit)
-
-        {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+        {:error, reason} ->
+          emit_payload_rejected("search_callsign_#{reason}", %{length: byte_size(query)})
+          {:reply, {:error, %{message: search_error_message(reason)}}, socket}
       end
     end
   end
@@ -548,23 +550,27 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp search_callsign(query, limit) do
-    normalized_query = String.upcase(query)
+    case Packets.search_callsigns(query, limit) do
+      {:ok, results} = ok ->
+        Logger.info("Search for #{inspect(query)} returned #{length(results)} results")
+        ok
 
-    Logger.info("Searching for callsign: #{normalized_query}")
-
-    results =
-      try do
-        results = Packets.search_callsigns(normalized_query, limit)
-        Logger.info("Search returned #{length(results)} results: #{inspect(results)}")
-        results
-      rescue
-        error ->
-          Logger.error("Error searching callsigns: #{inspect(error)}")
-          []
-      end
-
-    results
+      {:error, _reason} = error ->
+        error
+    end
+  rescue
+    error ->
+      Logger.error("Error searching callsigns: #{inspect(error)}")
+      {:ok, []}
   end
+
+  defp search_error_message(:prefix_too_short), do: "Query must start with at least 2 callsign characters"
+
+  defp search_error_message(:prefix_too_long), do: "Query too long (max 20 characters)"
+
+  defp search_error_message(:invalid_wildcard), do: "Wildcards are only allowed as a single trailing '*'"
+
+  defp search_error_message(:invalid_prefix), do: "Query must be a callsign prefix (letters, digits and '-')"
 
   defp load_callsign_history(socket, callsign, hours_back) do
     packets =

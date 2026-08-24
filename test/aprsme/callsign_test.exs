@@ -40,6 +40,41 @@ defmodule Aprsme.CallsignTest do
     end
   end
 
+  describe "valid_prefix?/1" do
+    test "accepts left-anchored identifier fragments" do
+      assert Callsign.valid_prefix?("W")
+      assert Callsign.valid_prefix?("W5")
+      assert Callsign.valid_prefix?("W5ISP")
+      assert Callsign.valid_prefix?("W5ISP-")
+      assert Callsign.valid_prefix?("W5ISP-9")
+    end
+
+    test "rejects LIKE metacharacters and wildcards" do
+      refute Callsign.valid_prefix?("W5%")
+      refute Callsign.valid_prefix?("W5_")
+      refute Callsign.valid_prefix?("W5\\")
+      refute Callsign.valid_prefix?("W5*")
+      refute Callsign.valid_prefix?("%")
+    end
+
+    test "rejects prefixes that do not start with an alphanumeric segment" do
+      refute Callsign.valid_prefix?("-9")
+      refute Callsign.valid_prefix?("")
+      refute Callsign.valid_prefix?(" W5")
+      refute Callsign.valid_prefix?("w5")
+    end
+
+    test "rejects prefixes longer than 20 bytes" do
+      refute Callsign.valid_prefix?(String.duplicate("W", 21))
+      assert Callsign.valid_prefix?(String.duplicate("W", 20))
+    end
+
+    test "rejects non-binary input" do
+      refute Callsign.valid_prefix?(nil)
+      refute Callsign.valid_prefix?(:w5isp)
+    end
+  end
+
   describe "normalize/1" do
     test "converts to uppercase and trims whitespace" do
       assert Callsign.normalize("k5abc") == "K5ABC"

@@ -343,15 +343,56 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert count >= 2
     end
 
-    test "treats ILIKE metacharacters literally", %{socket: socket} do
-      # "%" must not act as a wildcard matching every sender.
-      ref = push(socket, "search_callsign", %{"query" => "%"})
-      assert_reply ref, :ok, %{results: results}
-      assert results == []
+    test "rejects match-all and leading-wildcard queries", %{socket: socket} do
+      # Each of these previously became ILIKE '%' or an unanchored pattern and
+      # scanned the retained history.
+      for query <- ["", "   ", "*", "**", "%", "_", "W"] do
+        ref = push(socket, "search_callsign", %{"query" => query})
+        assert_reply ref, :error, %{message: message}
+        assert message =~ "at least 2 callsign characters"
+      end
 
-      # "_" is a single-character wildcard in SQL LIKE; escaped it must match
-      # a literal underscore, which no seeded callsign contains.
-      ref = push(socket, "search_callsign", %{"query" => "W5ISP_"})
+      for query <- ["*W5ISP", "W5*SP"] do
+        ref = push(socket, "search_callsign", %{"query" => query})
+        assert_reply ref, :error, %{message: message}
+        assert message =~ "trailing"
+      end
+    end
+
+    test "rejects queries containing LIKE metacharacters", %{socket: socket} do
+      for query <- ["W5ISP%", "W5ISP_", "W5\\ISP", "W5 ISP"] do
+        ref = push(socket, "search_callsign", %{"query" => query})
+        assert_reply ref, :error, %{message: message}
+        assert message =~ "callsign prefix"
+      end
+    end
+
+    test "rejects queries longer than 20 characters", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => String.duplicate("W5ISP", 5)})
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "max 20 characters"
+    end
+
+    test "returns one row per callsign, newest first", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP"})
+      assert_reply ref, :ok, %{results: results}
+
+      callsigns = Enum.map(results, & &1.callsign)
+      assert callsigns == Enum.uniq(callsigns)
+
+      last_seens = Enum.map(results, & &1.last_seen)
+      assert last_seens == Enum.sort(last_seens, {:desc, DateTime})
+    end
+
+    test "excludes stations not heard within the search window", %{socket: socket} do
+      {:ok, _stale} =
+        Repo.insert(%Packet{
+          sender: "W5OLD-3",
+          base_callsign: "W5OLD",
+          received_at: DateTime.utc_now() |> DateTime.shift(day: -3) |> DateTime.truncate(:second)
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5OLD"})
       assert_reply ref, :ok, %{results: results}
       assert results == []
     end

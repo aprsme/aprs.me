@@ -9,6 +9,7 @@ defmodule Aprsme.Packets do
 
   alias Aprs.Types.MicE
   alias Aprsme.BadPacket
+  alias Aprsme.Callsign
   alias Aprsme.GeoUtils
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
@@ -53,7 +54,7 @@ defmodule Aprsme.Packets do
   defp validate_sender(packet_data) when is_map(packet_data) do
     sender = Map.get(packet_data, :sender)
 
-    if Aprsme.Callsign.valid?(sender) do
+    if Callsign.valid?(sender) do
       :ok
     else
       {:error, {:validation_error, "sender: must be a safe APRS identifier"}}
@@ -502,6 +503,7 @@ defmodule Aprsme.Packets do
 
     bounds = Map.get(opts, :bounds)
 
+    # Filter for weather packets at the database level
     base_query
     |> QueryBuilder.maybe_filter_region(opts)
     |> maybe_filter_by_callsign(opts)
@@ -577,8 +579,6 @@ defmodule Aprsme.Packets do
     |> Repo.all()
   end
 
-  # Filter for weather packets at the database level
-
   @doc """
   Gets the total count of stored packets in the database.
   Uses the exact retained packet counter maintained by packet DML and partition cleanup.
@@ -634,32 +634,78 @@ defmodule Aprsme.Packets do
       []
   end
 
+  # Minimum literal prefix required for a callsign search. Anything shorter —
+  # including an empty query or a bare wildcard — matches most of the retained
+  # history, turning an anonymous search into a full-partition scan.
+  @min_search_prefix 2
+  @max_search_prefix 20
+
+  # Callsign searches only consider recently heard stations. This predicate is
+  # what lets Postgres prune the daily `packets` partitions rather than scanning
+  # the whole retained history.
+  @search_window_hours 24
+
   @doc """
-  Searches recent callsigns by sender prefix or wildcard pattern.
+  Searches recently heard callsigns by literal sender prefix.
 
-  Returns maps with the same shape used by mobile channel search:
-  `%{callsign, base_callsign, last_seen, lat, lon}`.
+  The query must be a callsign prefix of at least #{@min_search_prefix}
+  characters, optionally followed by a single trailing `*`. Empty, bare-wildcard
+  and leading-wildcard queries are rejected — they would match every retained
+  packet. Only stations heard within the last #{@search_window_hours} hours are
+  considered.
+
+  Returns `{:ok, results}` where each result is shaped
+  `%{callsign, base_callsign, last_seen, lat, lon}`, or `{:error, reason}`.
   """
-  @spec search_callsigns(String.t(), pos_integer()) :: [map()]
+  @spec search_callsigns(String.t(), pos_integer()) ::
+          {:ok, [map()]}
+          | {:error, :prefix_too_short | :prefix_too_long | :invalid_prefix | :invalid_wildcard}
   def search_callsigns(query, limit) when is_binary(query) and is_integer(limit) do
-    pattern =
-      query
-      |> String.upcase()
-      |> build_search_pattern()
+    with {:ok, prefix} <- validate_search_prefix(query) do
+      {:ok, run_callsign_search(prefix, limit)}
+    end
+  end
 
-    Repo.all(
+  defp validate_search_prefix(query) do
+    prefix =
+      query
+      |> Callsign.normalize()
+      |> String.trim_trailing("*")
+
+    cond do
+      String.contains?(prefix, "*") -> {:error, :invalid_wildcard}
+      byte_size(prefix) < @min_search_prefix -> {:error, :prefix_too_short}
+      byte_size(prefix) > @max_search_prefix -> {:error, :prefix_too_long}
+      not Callsign.valid_prefix?(prefix) -> {:error, :invalid_prefix}
+      true -> {:ok, prefix}
+    end
+  end
+
+  # One row per sender via DISTINCT ON, served by the
+  # `idx_packets_upper_sender_pattern` prefix index instead of grouping the
+  # history and rebuilding ordered arrays per group.
+  defp run_callsign_search(prefix, limit) do
+    since = DateTime.shift(DateTime.utc_now(), hour: -@search_window_hours)
+
+    latest =
       from(p in Packet,
-        where: ilike(p.sender, ^pattern),
-        group_by: [p.sender, p.base_callsign],
-        order_by: [desc: max(p.received_at)],
-        limit: ^limit,
+        where: p.received_at >= ^since,
+        where: fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}%"),
+        distinct: [asc: p.sender],
+        order_by: [desc: p.received_at],
         select: %{
           callsign: p.sender,
           base_callsign: p.base_callsign,
-          last_seen: max(p.received_at),
-          lat: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lat, p.received_at),
-          lon: fragment("(array_agg(? ORDER BY ? DESC))[1]", p.lon, p.received_at)
+          last_seen: p.received_at,
+          lat: p.lat,
+          lon: p.lon
         }
+      )
+
+    Repo.all(
+      from(l in subquery(latest),
+        order_by: [desc: l.last_seen],
+        limit: ^limit
       )
     )
   end
@@ -716,14 +762,6 @@ defmodule Aprsme.Packets do
         limit: 1,
         select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
     )
-  end
-
-  defp build_search_pattern(query) do
-    if String.contains?(query, "*") do
-      query |> escape_like() |> String.replace("*", "%")
-    else
-      "#{escape_like(query)}%"
-    end
   end
 
   defp callsign_history_pattern(callsign) do
@@ -804,7 +842,7 @@ defmodule Aprsme.Packets do
   """
   @spec get_other_ssids(String.t()) :: list(map())
   def get_other_ssids(callsign) when is_binary(callsign) do
-    base_callsign = Aprsme.Callsign.extract_base(callsign)
+    base_callsign = Callsign.extract_base(callsign)
     one_hour_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
 
     query =
