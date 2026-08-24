@@ -166,6 +166,12 @@ if config_env() == :prod do
     aprs_is_password: System.get_env("APRS_PASSWORD") || System.get_env("APRS_PASSCODE"),
     # Packet retention period in days (default: 7 days)
     packet_retention_days: String.to_integer(System.get_env("PACKET_RETENTION_DAYS") || "7"),
+    # Callsigns whose packets are preserved indefinitely (never pruned)
+    protected_callsigns:
+      (System.get_env("PACKET_PROTECTED_CALLSIGNS") || "W5ISP")
+      |> String.split(",")
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == "")),
     env: :prod
 
   # Configure Hammer for production environment

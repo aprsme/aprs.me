@@ -69,6 +69,8 @@ config :aprsme,
   aprs_is_password: System.get_env("APRS_PASSCODE"),
   auto_migrate: true,
   env: config_env(),
+  # Callsigns whose packets are preserved indefinitely (never pruned)
+  protected_callsigns: ["W5ISP"],
   # GenStage packet processing configuration
   # Optimized for PostgreSQL with work_mem=16MB and synchronous_commit=off
   packet_pipeline: [

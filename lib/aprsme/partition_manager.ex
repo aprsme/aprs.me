@@ -205,6 +205,7 @@ defmodule Aprsme.PartitionManager do
     retry_with_backoff(fn ->
       Repo.transaction(fn ->
         _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
+        preserve_protected_packets(name)
         partition_count = exact_partition_row_count(name)
 
         _ =
@@ -224,6 +225,56 @@ defmodule Aprsme.PartitionManager do
 
     Logger.debug("Dropped partition #{name}")
     name
+  end
+
+  # Copies packets matching a protected callsign into the unpartitioned
+  # `packets_preserved` archive table before their daily partition is dropped.
+  # `ON CONFLICT (id) DO NOTHING` makes retries of this transaction idempotent.
+  defp preserve_protected_packets(name) do
+    case protected_callsigns() do
+      [] ->
+        :ok
+
+      callsigns ->
+        {where_clause, params} = protected_where_clause(callsigns)
+
+        %{num_rows: preserved} =
+          Repo.query!(
+            "INSERT INTO packets_preserved SELECT * FROM #{quote_identifier(name)} WHERE #{where_clause} ON CONFLICT (id) DO NOTHING",
+            params
+          )
+
+        if preserved > 0 do
+          Logger.info("Preserved #{preserved} protected packet(s) from #{name}")
+        end
+
+        :ok
+    end
+  end
+
+  # Configured list of callsign prefixes whose packets must never be pruned.
+  defp protected_callsigns do
+    :aprsme
+    |> Application.get_env(:protected_callsigns, ["W5ISP"])
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&String.upcase/1)
+    |> Enum.uniq()
+  end
+
+  # Builds `(base_callsign ILIKE $1 OR sender ILIKE $1) OR ...` with the
+  # matching `W5ISP%`-style parameters, in order.
+  defp protected_where_clause(callsigns) do
+    {clauses, params} =
+      callsigns
+      |> Enum.with_index(1)
+      |> Enum.reduce({[], []}, fn {callsign, idx}, {clauses, params} ->
+        pattern = "#{callsign}%"
+        clause = "(base_callsign ILIKE $#{idx} OR sender ILIKE $#{idx})"
+        {[clause | clauses], [pattern | params]}
+      end)
+
+    {Enum.join(Enum.reverse(clauses), " OR "), Enum.reverse(params)}
   end
 
   defp exact_partition_row_count(name) do

@@ -151,6 +151,49 @@ defmodule Aprsme.PartitionManagerTest do
 
       assert name in dropped
     end
+
+    test "preserves protected-callsign packets before dropping an old partition" do
+      old_date = Date.add(Date.utc_today(), -30)
+      name = PartitionManager.partition_name(old_date)
+      {from_dt, to_dt} = PartitionManager.partition_range(old_date)
+
+      Repo.query!(
+        "CREATE TABLE IF NOT EXISTS #{name} PARTITION OF packets FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')"
+      )
+
+      received_at = DateTime.new!(old_date, ~T[12:00:00], "Etc/UTC")
+
+      {:ok, _protected} =
+        Repo.insert(%Packet{
+          sender: "W5ISP-7",
+          base_callsign: "W5ISP",
+          ssid: "7",
+          data_type: "position",
+          destination: "APRS",
+          received_at: received_at
+        })
+
+      {:ok, _unprotected} =
+        Repo.insert(%Packet{
+          sender: "K5GVL-10",
+          base_callsign: "K5GVL",
+          ssid: "10",
+          data_type: "position",
+          destination: "APRS",
+          received_at: received_at
+        })
+
+      {:ok, dropped} = PartitionManager.drop_old_partitions(7)
+      assert name in dropped
+
+      # Protected packet survives in the archive table.
+      assert {:ok, %{rows: [["W5ISP-7"]]}} =
+               Repo.query("SELECT sender FROM packets_preserved WHERE base_callsign = 'W5ISP'")
+
+      # Unprotected packet is gone with its dropped partition.
+      assert {:ok, %{rows: []}} =
+               Repo.query("SELECT sender FROM packets_preserved WHERE base_callsign = 'K5GVL'")
+    end
   end
 
   describe "list_partitions/0" do
