@@ -62,7 +62,7 @@ defmodule AprsmeWeb.UserResetPasswordLiveTest do
 
       refute get_session(conn, :user_token)
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Password reset successfully"
-      assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!")
+      assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!", {198, 51, 100, 21})
     end
 
     test "does not reset password on invalid data", %{conn: conn, token: token} do

@@ -84,4 +84,31 @@ defmodule Aprsme.Accounts.UserNotifier do
     ==============================
     """)
   end
+
+  @doc """
+  Warn the account owner about a burst of failed sign-in attempts.
+
+  Deliberately does not lock anything or ask the owner to act — the account is
+  still usable. It exists so the owner can rotate a weak password if the
+  attempts are not theirs.
+  """
+  def deliver_failed_login_alert(user) do
+    deliver(user.email, "Unusual sign-in attempts", """
+
+    ==============================
+
+    Hi #{user.email},
+
+    We blocked an unusual number of failed sign-in attempts for your account.
+
+    Your account is NOT locked and no action is required. If these attempts
+    weren't you, we recommend changing your password:
+
+    https://aprs.me/users/reset_password
+
+    If this was you, you can ignore this message.
+
+    ==============================
+    """)
+  end
 end

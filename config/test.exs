@@ -52,6 +52,10 @@ config :aprsme, :cleanup_scheduler, enabled: false
 # Speed up ConnectionManager init in test environment
 config :aprsme, :connection_manager_init_delay, 0
 
+# Skip the progressive login backoff so failed-login tests stay fast.
+# Aprsme.Accounts.LoginThrottle.delay_for_failure/2 is unit-tested directly.
+config :aprsme, :login_delay_step_ms, 0
+
 # Configure the packets module to use the mock in tests
 config :aprsme, :packets_module, Aprsme.PacketsMock
 

@@ -92,21 +92,61 @@ defmodule AprsmeWeb.UserSessionControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "confirm your email"
     end
 
-    test "shows a lockout message after repeated failures", %{conn: conn, user: user} do
-      for _ <- 1..5 do
+    test "a throttled source gets the same response as a wrong password", %{conn: conn, user: user} do
+      # Ten failures exhaust this source's budget for this account.
+      for _ <- 1..10 do
         post(conn, ~p"/users/log_in", %{
           "user" => %{"email" => user.email, "password" => "wrong_password"}
         })
       end
 
-      conn =
+      throttled =
         post(conn, ~p"/users/log_in", %{
           "user" => %{"email" => user.email, "password" => valid_user_password()}
         })
 
-      refute get_session(conn, :user_token)
-      assert redirected_to(conn) == ~p"/users/log_in"
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "temporarily locked"
+      refute get_session(throttled, :user_token)
+      assert redirected_to(throttled) == ~p"/users/log_in"
+
+      # Identical to a plain wrong password: no "locked" wording, nothing that
+      # separates throttle state from bad credentials.
+      assert Phoenix.Flash.get(throttled.assigns.flash, :error) == "Invalid email or password"
+    end
+
+    test "registered and unknown addresses are indistinguishable", %{conn: conn, user: user} do
+      registered =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => "wrong_password"}
+        })
+
+      unknown =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => "nobody@example.com", "password" => "wrong_password"}
+        })
+
+      assert redirected_to(registered) == redirected_to(unknown)
+
+      assert Phoenix.Flash.get(registered.assigns.flash, :error) ==
+               Phoenix.Flash.get(unknown.assigns.flash, :error)
+    end
+
+    test "repeated failures never deny the owner from another address", %{conn: conn, user: user} do
+      # An attacker burns the whole budget for their own address.
+      for _ <- 1..12 do
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => "wrong_password"}
+        })
+      end
+
+      owner =
+        build_conn()
+        |> Map.put(:remote_ip, {203, 0, 113, 44})
+        |> post(~p"/users/log_in", %{
+          "user" => %{"email" => user.email, "password" => valid_user_password()}
+        })
+
+      assert get_session(owner, :user_token)
+      assert redirected_to(owner) == ~p"/"
     end
   end
 

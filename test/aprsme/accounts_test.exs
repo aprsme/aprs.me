@@ -23,60 +23,109 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
-  describe "authenticate_user/2" do
-    test "returns the user for the right password" do
+  describe "authenticate_user/3" do
+    setup do
+      # Unique source per test: the IP-scoped throttle buckets live in shared
+      # ETS, so tests must not share a client address.
+      %{ip: unique_ip()}
+    end
+
+    test "returns the user for the right password", %{ip: ip} do
       user = user_fixture()
-      assert {:ok, authenticated} = Accounts.authenticate_user(user.email, valid_user_password())
+      assert {:ok, authenticated} = Accounts.authenticate_user(user.email, valid_user_password(), ip)
       assert authenticated.id == user.id
     end
 
-    test "returns invalid_credentials for wrong password" do
+    test "returns invalid_credentials for wrong password", %{ip: ip} do
       user = user_fixture()
-      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123", ip)
     end
 
-    test "returns invalid_credentials when user doesn't exist" do
-      assert {:error, :invalid_credentials} = Accounts.authenticate_user("nobody@example.com", "whatever")
+    test "returns invalid_credentials when user doesn't exist", %{ip: ip} do
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user("nobody@example.com", "whatever", ip)
     end
 
-    test "returns unconfirmed for a correct password on an unconfirmed account" do
+    test "returns unconfirmed for a correct password on an unconfirmed account", %{ip: ip} do
       user = unconfirmed_user_fixture()
-      assert {:error, :unconfirmed} = Accounts.authenticate_user(user.email, valid_user_password())
+      assert {:error, :unconfirmed} = Accounts.authenticate_user(user.email, valid_user_password(), ip)
     end
 
-    test "locks the account after repeated failures and unlocks after expiry" do
+    test "does not write any durable lock state for an account", %{ip: ip} do
       user = user_fixture()
 
-      for _ <- 1..5 do
-        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      for _ <- 1..12 do
+        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123", ip)
       end
 
-      # Locked: even the correct password is rejected.
-      assert {:error, :locked} = Accounts.authenticate_user(user.email, valid_user_password())
-
-      # Simulate lockout expiry and verify the correct password works again.
-      {:ok, _} =
-        Aprsme.Repo.update(
-          Ecto.Changeset.change(user,
-            locked_until: DateTime.utc_now() |> DateTime.shift(second: -1) |> DateTime.truncate(:second)
-          )
-        )
-
-      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
+      # The pre-fix behaviour persisted a 15 minute lock on the user row after
+      # five failures. Nothing about the row may change now.
+      assert Repo.get!(User, user.id) == user
     end
 
-    test "resets the failure counter on a successful login" do
+    test "a throttled source cannot deny the owner signing in elsewhere", %{ip: attacker_ip} do
       user = user_fixture()
 
-      for _ <- 1..3 do
-        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
+      # Exhaust the attacker's budget against this account.
+      for _ <- 1..10 do
+        assert {:error, :invalid_credentials} =
+                 Accounts.authenticate_user(user.email, "wrong-password-123", attacker_ip)
       end
 
-      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
+      # The attacker is now refused even with the real password...
+      assert {:error, :invalid_credentials} =
+               Accounts.authenticate_user(user.email, valid_user_password(), attacker_ip)
 
-      # A further failure starts counting from zero, so the account is not locked.
-      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123")
-      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password())
+      # ...but the owner, from their own address, is unaffected.
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password(), unique_ip())
+    end
+
+    test "a throttled source is refused identically for registered and unknown emails", %{ip: ip} do
+      user = user_fixture()
+
+      for _ <- 1..10 do
+        Accounts.authenticate_user(user.email, "wrong-password-123", ip)
+      end
+
+      assert Accounts.authenticate_user(user.email, valid_user_password(), ip) ==
+               Accounts.authenticate_user("nobody@example.com", valid_user_password(), ip)
+    end
+
+    test "one source spraying many accounts is cut off by the per-source budget" do
+      ip = unique_ip()
+      users = for _ <- 1..4, do: user_fixture()
+
+      # 4 accounts x 8 failures = 32 failures, past the 30 per-source budget.
+      for user <- users, _ <- 1..8 do
+        Accounts.authenticate_user(user.email, "wrong-password-123", ip)
+      end
+
+      # Every account is now refused from this source, including with the
+      # correct password.
+      for user <- users do
+        assert {:error, :invalid_credentials} =
+                 Accounts.authenticate_user(user.email, valid_user_password(), ip)
+      end
+
+      # A different source is still served.
+      assert {:ok, _} = Accounts.authenticate_user(hd(users).email, valid_user_password(), unique_ip())
+    end
+
+    test "a successful login clears the source's failure budget", %{ip: ip} do
+      user = user_fixture()
+
+      for _ <- 1..9 do
+        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123", ip)
+      end
+
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password(), ip)
+
+      # A cleared bucket lands on 1 rather than 0 (Hammer's set/3 takes a
+      # positive count), so eight more failures still leave the source served.
+      for _ <- 1..8 do
+        assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123", ip)
+      end
+
+      assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password(), ip)
     end
   end
 
@@ -241,7 +290,7 @@ defmodule Aprsme.AccountsTest do
                  password_confirmation: "New valid password1!"
                })
 
-      assert {:ok, _} = Accounts.authenticate_user(updated_user.email, "New valid password1!")
+      assert {:ok, _} = Accounts.authenticate_user(updated_user.email, "New valid password1!", unique_ip())
 
       # Session tokens for this user should have been cleared.
       assert Aprsme.Repo.get_by(UserToken, user_id: user.id, context: "session") ==
@@ -330,7 +379,7 @@ defmodule Aprsme.AccountsTest do
                  password_confirmation: "Brand new password1!"
                })
 
-      assert {:ok, _} = Accounts.authenticate_user(user.email, "Brand new password1!")
+      assert {:ok, _} = Accounts.authenticate_user(user.email, "Brand new password1!", unique_ip())
     end
 
     test "get_user_by_reset_password_token returns nil for bad token" do
@@ -346,5 +395,12 @@ defmodule Aprsme.AccountsTest do
                  password_confirmation: "y"
                })
     end
+  end
+
+  # Distinct source per assertion: LoginThrottle's IP-scoped buckets are shared
+  # ETS state across the async suite.
+  defp unique_ip do
+    <<a, b>> = :crypto.strong_rand_bytes(2)
+    {198, 51, a, b}
   end
 end

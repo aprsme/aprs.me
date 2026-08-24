@@ -12,8 +12,6 @@ defmodule Aprsme.Accounts.User do
     field(:password, :string, virtual: true, redact: true)
     field(:hashed_password, :string, redact: true)
     field(:confirmed_at, :naive_datetime)
-    field(:failed_attempts, :integer, default: 0)
-    field(:locked_until, :utc_datetime)
     field(:role, Ecto.Enum, values: [:user, :admin], default: :user)
 
     timestamps()

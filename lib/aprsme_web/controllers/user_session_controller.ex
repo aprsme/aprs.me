@@ -18,7 +18,9 @@ defmodule AprsmeWeb.UserSessionController do
   defp create(conn, %{"user" => user_params}, info) do
     %{"email" => email, "password" => password} = user_params
 
-    case Accounts.authenticate_user(email, password) do
+    # conn.remote_ip is the resolved client address — AprsmeWeb.Plugs.RemoteIp
+    # runs in the endpoint, ahead of the router.
+    case Accounts.authenticate_user(email, password, conn.remote_ip) do
       {:ok, user} ->
         conn
         |> put_flash(:info, info)
@@ -32,12 +34,9 @@ defmodule AprsmeWeb.UserSessionController do
         )
         |> redirect(to: ~p"/users/confirm")
 
-      {:error, :locked} ->
-        conn
-        |> put_flash(:error, "Too many failed login attempts. Your account is temporarily locked. Try again later.")
-        |> put_flash(:email, String.slice(email, 0, 160))
-        |> redirect(to: ~p"/users/log_in")
-
+      # Wrong password, unknown address and throttled source all land here with
+      # one response, so the reply reveals neither account existence nor
+      # throttle state.
       {:error, :invalid_credentials} ->
         conn
         |> put_flash(:error, "Invalid email or password")

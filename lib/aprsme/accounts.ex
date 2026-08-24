@@ -5,6 +5,7 @@ defmodule Aprsme.Accounts do
 
   import Ecto.Query, warn: false
 
+  alias Aprsme.Accounts.LoginThrottle
   alias Aprsme.Accounts.User
   alias Aprsme.Accounts.UserNotifier
   alias Aprsme.Accounts.UserToken
@@ -29,82 +30,67 @@ defmodule Aprsme.Accounts do
     Repo.get_by(User, email: email)
   end
 
-  @max_failed_attempts 5
-  @lockout_duration_seconds 15 * 60
-
   @doc """
-  Authenticates a user by email and password, enforcing email
-  confirmation and per-account lockout.
+  Authenticates a user by email and password, enforcing email confirmation and
+  layered per-source throttling.
 
-  Returns `{:ok, user}` on success, or `{:error, reason}` where reason is one
-  of `:invalid_credentials`, `:unconfirmed`, or `:locked`.
+  `client_ip` is the sanitized client address (see `AprsmeWeb.Plugs.RemoteIp`)
+  and is required: throttling is keyed on the (source, account) pair so that no
+  client can push an account into a denied state.
 
-  Failed password attempts increment the account's failure counter, and the
-  account is locked for #{@lockout_duration_seconds / 60} minutes after
-  #{@max_failed_attempts} consecutive failures, independent of source IP.
+  Returns `{:ok, user}`, `{:error, :invalid_credentials}` or
+  `{:error, :unconfirmed}`. A throttled attempt is reported as
+  `:invalid_credentials` and takes a comparable amount of work, so neither
+  throttle state nor account existence is observable from the outside.
   """
-  def authenticate_user(email, password) when is_binary(email) and is_binary(password) do
-    case Repo.get_by(User, email: email) do
-      nil ->
+  def authenticate_user(email, password, client_ip) when is_binary(email) and is_binary(password) do
+    case LoginThrottle.check(client_ip, email) do
+      :throttled ->
+        # Burn a hash so a refused attempt costs what a real one does.
         User.valid_password?(%User{}, password)
         {:error, :invalid_credentials}
 
-      user ->
-        cond do
-          locked?(user) ->
-            {:error, :locked}
+      :ok ->
+        verify_credentials(email, password, client_ip)
+    end
+  end
 
-          User.valid_password?(user, password) ->
-            reset_failed_attempts(user)
-            confirmation_status(user)
+  defp verify_credentials(email, password, client_ip) do
+    user = Repo.get_by(User, email: email)
 
-          true ->
-            record_failed_attempt(user)
-            {:error, :invalid_credentials}
-        end
+    if User.valid_password?(user || %User{}, password) do
+      LoginThrottle.reset(client_ip, email)
+      confirmation_status(user)
+    else
+      handle_failed_attempt(email, client_ip, user)
+      {:error, :invalid_credentials}
+    end
+  end
+
+  # No persistent state is written here: the account row is never touched, so a
+  # failed attempt cannot create durable denial state for the owner.
+  defp handle_failed_attempt(email, client_ip, user) do
+    LoginThrottle.record_failure(client_ip, email, notifier(user))
+
+    case LoginThrottle.delay_for_failure(client_ip, email) do
+      0 -> :ok
+      delay -> Process.sleep(delay)
+    end
+  end
+
+  # Delivered off the request path so that mailing an existing account cannot
+  # be timed against an unregistered one.
+  defp notifier(nil), do: fn -> :ok end
+
+  defp notifier(%User{} = user) do
+    fn ->
+      _task = Task.start(fn -> UserNotifier.deliver_failed_login_alert(user) end)
+      :ok
     end
   end
 
   defp confirmation_status(%User{confirmed_at: nil}), do: {:error, :unconfirmed}
   defp confirmation_status(%User{} = user), do: {:ok, user}
-
-  defp locked?(%User{locked_until: nil}), do: false
-
-  defp locked?(%User{locked_until: locked_until}) do
-    DateTime.after?(locked_until, DateTime.utc_now())
-  end
-
-  defp reset_failed_attempts(user) do
-    if user.failed_attempts != 0 or not is_nil(user.locked_until) do
-      {1, _} =
-        Repo.update_all(
-          from(u in User, where: u.id == ^user.id),
-          set: [failed_attempts: 0, locked_until: nil]
-        )
-
-      :ok
-    else
-      :ok
-    end
-  end
-
-  defp record_failed_attempt(user) do
-    Repo.transaction(fn ->
-      user = Repo.get!(User, user.id, lock: "FOR UPDATE")
-      attempts = user.failed_attempts + 1
-
-      if attempts >= @max_failed_attempts do
-        locked_until =
-          DateTime.utc_now()
-          |> DateTime.shift(second: @lockout_duration_seconds)
-          |> DateTime.truncate(:second)
-
-        Repo.update!(Ecto.Changeset.change(user, failed_attempts: 0, locked_until: locked_until))
-      else
-        Repo.update!(Ecto.Changeset.change(user, failed_attempts: attempts))
-      end
-    end)
-  end
 
   @doc """
   Gets a single user.

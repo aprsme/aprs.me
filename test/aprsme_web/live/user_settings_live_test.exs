@@ -215,7 +215,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       assert Phoenix.Flash.get(new_password_conn.assigns.flash, :info) =~
                "Password updated successfully"
 
-      assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!")
+      assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!", {198, 51, 100, 22})
     end
 
     test "renders errors with invalid data (phx-change)", %{conn: conn} do
