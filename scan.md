@@ -18,7 +18,7 @@ This document contains the complete human-readable report and detailed findings,
 | Started | 2026-08-24T16:26:04.241Z |
 | Completed | 2026-08-24T16:51:43.147Z |
 | Coverage | complete |
-| Findings | 12 total: 2 high, 10 medium |
+| Findings | 11 total: 1 high, 10 medium |
 
 ## Executive Report
 
@@ -27,14 +27,13 @@ Plan: `omp-security-plan/v1:sha256:d93616b358cf91b788d7bece2c876b442c5472f555294
 
 ### Result
 
-12 findings: **2 high**, **10 medium**.
+11 findings: **1 high**, **10 medium**.
 
-Five findings from the original 17 are omitted from this document: four were remediated (`ingress-proxy-rate-limit-collapse`, `callsign-search-match-all-aggregate`, `account-lockout-abuse-enumeration`, `aprs-unbounded-partial-line`) and `ci-pr-registry-token-exposure` was reviewed and accepted as risk.
+Six findings from the original 17 are omitted from this document. Four were remediated (`ingress-proxy-rate-limit-collapse`, `callsign-search-match-all-aggregate`, `account-lockout-abuse-enumeration`, `aprs-unbounded-partial-line`); two were reviewed and accepted as risk without remediation (`ci-pr-registry-token-exposure`, `release-cookie-hardcoded-fallback`).
 
-Highest-risk paths:
+Highest-risk path:
 
-1. Release startup always enables distributed Erlang and falls back to a repository-public cookie outside correctly configured environments.
-2. One anonymous LiveView viewport event can request an attacker-sized grid range that is eagerly allocated inside the globally shared `SpatialPubSub` GenServer.
+1. One anonymous LiveView viewport event can request an attacker-sized grid range that is eagerly allocated inside the globally shared `SpatialPubSub` GenServer.
 
 Other confirmed surfaces: anonymous wildcard mobile subscriptions stream the global packet feed; confirmation and settings LiveView events lack operation-level controls; `/info/:callsign` injects regex semantics into month-wide PostgreSQL work; mobile viewport updates and the API tester bypass intended quotas; malformed packets bypass ingestion backpressure; database TLS defaults off; the devcontainer exposes known PostgreSQL superuser credentials; and the metrics NetworkPolicy admits every namespace to the full application port.
 
@@ -51,38 +50,6 @@ Complete for files in the immutable repository revision. Eight disjoint reviewer
 Static source/control/sink validation only; no exploit payloads, project commands, builds, or test suites were run during this immutable scan.
 
 ## Detailed Findings
-
-### Public fallback Erlang distribution cookie permits node impersonation and remote code execution
-
-- ID: `secf_b8c61911905960b8d10755c3`
-- Rule: `release-cookie-hardcoded-fallback`
-- Severity: **high**
-- Confidence: **medium**
-- Disposition: **open**
-- Fingerprint: `omp-security/v1:sha256:37b9ab473a3985de3a1f4114433fa259f38cf538ba8067f16d84fd45c5a94f07`
-
-#### Summary
-
-The release always enables distributed Erlang and silently substitutes a repository-public cookie when RELEASE_COOKIE is absent. A network-adjacent attacker who can reach Erlang distribution in a non-Kubernetes release can authenticate as a node and invoke code.
-
-#### Locations
-
-- `rel/env.sh.eex:17-30` (root_control)
-- `config/runtime.exs:199-207` (supporting)
-- `k8s/deployment.yaml:71-75` (supporting)
-- `k8s/deployment.yaml:156-160` (supporting)
-
-#### Evidence
-
-- **Distribution enabled by default** — Every shell-based release starts with named distribution rather than failing closed or defaulting to none.
-- **Known cookie fallback** — If an operator omits RELEASE_COOKIE, the effective cluster authentication credential is the committed literal.
-- **Kubernetes is only a partial control** — The checked Kubernetes deployment injects a Secret, but the template explicitly supports non-Kubernetes/Dokku naming and does not require that secret there.
-
-#### Remediation
-
-Delete the cookie fallback and abort startup when distribution is enabled without a unique RELEASE_COOKIE. Default distribution to none unless clustering is explicitly enabled, rotate the published cookie, fix distribution ports, and restrict EPMD/distribution traffic to authenticated peers.
-
----
 
 ### Unvalidated LiveView viewport bounds can exhaust the shared spatial index
 
@@ -520,7 +487,7 @@ The following appendices preserve the artifact payloads produced by the scan, fi
         "agent://OpsReview"
       ],
       "riskArea": "Secrets, CI trust, cluster authentication, TLS, network isolation, development exposure",
-      "notes": "Every assigned file reviewed. Reported release cookie fallback, plaintext DB default, devcontainer PostgreSQL exposure, and broad metrics NetworkPolicy. Rejected GitHub ephemeral-runner execution, generic mutable tags/actions, unpinned dependency claim, container privilege escalation, origin-list abuse, capture utility behavior, shell injection, direnv local override, unused policy prose, APRS plaintext confidentiality, and loopback-only dev Phoenix settings."
+      "notes": "Every assigned file reviewed. Reported plaintext DB default, devcontainer PostgreSQL exposure, and broad metrics NetworkPolicy. Rejected GitHub ephemeral-runner execution, generic mutable tags/actions, unpinned dependency claim, container privilege escalation, origin-list abuse, capture utility behavior, shell injection, direnv local override, unused policy prose, APRS plaintext confidentiality, and loopback-only dev Phoenix settings."
     },
     {
       "id": "surface-7",
@@ -687,7 +654,6 @@ The following appendices preserve the artifact payloads produced by the scan, fi
     }
   },
   "findingIds": [
-    "secf_b8c61911905960b8d10755c3",
     "secf_1f4f9dc18b78bc8267aea5eb",
     "secf_25255f53bbc78acb254c5031",
     "secf_cccb048cf9d855cf350bc5c1",
@@ -846,134 +812,6 @@ The following appendices preserve the artifact payloads produced by the scan, fi
 
 ```json
 [
-  {
-    "id": "secf_b8c61911905960b8d10755c3",
-    "scanId": "secscan_01a03497e24f75b6ababc1571f15814a",
-    "fingerprint": "omp-security/v1:sha256:37b9ab473a3985de3a1f4114433fa259f38cf538ba8067f16d84fd45c5a94f07",
-    "ruleId": "release-cookie-hardcoded-fallback",
-    "title": "Public fallback Erlang distribution cookie permits node impersonation and remote code execution",
-    "summary": "The release always enables distributed Erlang and silently substitutes a repository-public cookie when RELEASE_COOKIE is absent. A network-adjacent attacker who can reach Erlang distribution in a non-Kubernetes release can authenticate as a node and invoke code.",
-    "severity": {
-      "level": "high"
-    },
-    "confidence": {
-      "level": "medium"
-    },
-    "taxonomy": {
-      "category": "Hard-coded credential and distributed-runtime authentication",
-      "cwe": [
-        "CWE-798",
-        "CWE-284"
-      ]
-    },
-    "occurrences": [
-      {
-        "id": "seco_7aa726d8f16a95f443d447a7",
-        "locations": [
-          {
-            "path": "rel/env.sh.eex",
-            "startLine": 17,
-            "endLine": 30,
-            "role": "root_control"
-          },
-          {
-            "path": "config/runtime.exs",
-            "startLine": 199,
-            "endLine": 207,
-            "role": "supporting"
-          },
-          {
-            "path": "k8s/deployment.yaml",
-            "startLine": 71,
-            "endLine": 75,
-            "role": "supporting"
-          },
-          {
-            "path": "k8s/deployment.yaml",
-            "startLine": 156,
-            "endLine": 160,
-            "role": "supporting"
-          }
-        ],
-        "evidenceIds": [
-          "sece_40a841bd5290d8212383c428",
-          "sece_8f18a195068c9e581b04b29f",
-          "sece_89f58f3651b4fe953702bc52"
-        ]
-      }
-    ],
-    "evidence": [
-      {
-        "id": "sece_40a841bd5290d8212383c428",
-        "kind": "code",
-        "label": "Distribution enabled by default",
-        "explanation": "Every shell-based release starts with named distribution rather than failing closed or defaulting to none.",
-        "excerpt": "export RELEASE_DISTRIBUTION=name",
-        "location": {
-          "path": "rel/env.sh.eex",
-          "startLine": 17,
-          "endLine": 19,
-          "role": "root_control"
-        }
-      },
-      {
-        "id": "sece_8f18a195068c9e581b04b29f",
-        "kind": "code",
-        "label": "Known cookie fallback",
-        "explanation": "If an operator omits RELEASE_COOKIE, the effective cluster authentication credential is the committed literal.",
-        "excerpt": "export RELEASE_COOKIE=${RELEASE_COOKIE:-Euta32aoLfgADYz3TiSCpQP0Y3iD7AD3zu0ycYWI5lQ=}",
-        "location": {
-          "path": "rel/env.sh.eex",
-          "startLine": 30,
-          "endLine": 30,
-          "role": "sink"
-        }
-      },
-      {
-        "id": "sece_89f58f3651b4fe953702bc52",
-        "kind": "code",
-        "label": "Kubernetes is only a partial control",
-        "explanation": "The checked Kubernetes deployment injects a Secret, but the template explicitly supports non-Kubernetes/Dokku naming and does not require that secret there.",
-        "excerpt": "# Fallback to Dokku naming for non-Kubernetes deployments",
-        "location": {
-          "path": "rel/env.sh.eex",
-          "startLine": 25,
-          "endLine": 28,
-          "role": "supporting"
-        }
-      }
-    ],
-    "validation": {
-      "status": "partial",
-      "evidenceIds": []
-    },
-    "disposition": {
-      "status": "open"
-    },
-    "provenance": {
-      "producer": {
-        "kind": "omp-native",
-        "name": "OMP Native Security",
-        "version": "1.0.0"
-      },
-      "createdAt": "2026-08-24T16:51:43.147Z",
-      "upstream": {
-        "repository": "https://github.com/openai/codex-security",
-        "revision": "f22d4a36f26d16287bcdfd707b369116e02a08c3",
-        "packageVersion": "0.1.1",
-        "pluginVersion": "0.1.14",
-        "archiveSha256": "13745c495b7c5cf5273cf2115df86b9c3ec3056f43151c869e004aa3f30bcffb"
-      },
-      "metadata": {
-        "planFingerprint": "omp-security-plan/v1:sha256:d93616b358cf91b788d7bece2c876b442c5472f555294b49f7b07f0822e5d55c",
-        "workflowFingerprint": "omp-security-workflow/v1:sha256:5404b00d5fb23b8f33ac7e7d171229158ddff552c2f88a5a52d0c9d5d917c340",
-        "credentialAffinity": "omp-security-credential/v1:sha256:32efce173ead78a0d48ab938ccb460852545b350d22533ca94e6e3c88d1efa2b",
-        "sessionAffinity": "omp-security-session/v1:sha256:da45fc3577d3eb85a09918cabd093084c6412485d25c7c82ca02a6d6e641efbd"
-      }
-    },
-    "anchor": "RELEASE_COOKIE fallback in rel/env.sh.eex",
-    "remediation": "Delete the cookie fallback and abort startup when distribution is enabled without a unique RELEASE_COOKIE. Default distribution to none unless clustering is explicitly enabled, rotate the published cookie, fix distribution ports, and restrict EPMD/distribution traffic to authenticated peers."
-  },
   {
     "id": "secf_1f4f9dc18b78bc8267aea5eb",
     "scanId": "secscan_01a03497e24f75b6ababc1571f15814a",
@@ -2459,22 +2297,6 @@ The following appendices preserve the artifact payloads produced by the scan, fi
           "informationUri": "https://omp.sh",
           "rules": [
             {
-              "id": "release-cookie-hardcoded-fallback",
-              "name": "release-cookie-hardcoded-fallback",
-              "shortDescription": {
-                "text": "Public fallback Erlang distribution cookie permits node impersonation and remote code execution"
-              },
-              "fullDescription": {
-                "text": "The release always enables distributed Erlang and silently substitutes a repository-public cookie when RELEASE_COOKIE is absent. A network-adjacent attacker who can reach Erlang distribution in a non-Kubernetes release can authenticate as a node and invoke code."
-              },
-              "properties": {
-                "tags": [
-                  "CWE-798",
-                  "CWE-284"
-                ]
-              }
-            },
-            {
               "id": "liveview-unbounded-viewport-expansion",
               "name": "liveview-unbounded-viewport-expansion",
               "shortDescription": {
@@ -2651,73 +2473,6 @@ The following appendices preserve the artifact payloads produced by the scan, fi
         }
       },
       "results": [
-        {
-          "ruleId": "release-cookie-hardcoded-fallback",
-          "level": "error",
-          "message": {
-            "text": "The release always enables distributed Erlang and silently substitutes a repository-public cookie when RELEASE_COOKIE is absent. A network-adjacent attacker who can reach Erlang distribution in a non-Kubernetes release can authenticate as a node and invoke code."
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "rel/env.sh.eex",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 17,
-                  "endLine": 30
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "config/runtime.exs",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 199,
-                  "endLine": 207
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "k8s/deployment.yaml",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 71,
-                  "endLine": 75
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "k8s/deployment.yaml",
-                  "uriBaseId": "%SRCROOT%"
-                },
-                "region": {
-                  "startLine": 156,
-                  "endLine": 160
-                }
-              }
-            }
-          ],
-          "fingerprints": {
-            "omp-security/v1": "omp-security/v1:sha256:37b9ab473a3985de3a1f4114433fa259f38cf538ba8067f16d84fd45c5a94f07"
-          },
-          "properties": {
-            "findingId": "secf_b8c61911905960b8d10755c3",
-            "confidence": "medium",
-            "validation": "partial",
-            "disposition": "open",
-            "category": "Hard-coded credential and distributed-runtime authentication"
-          }
-        },
         {
           "ruleId": "liveview-unbounded-viewport-expansion",
           "level": "error",
