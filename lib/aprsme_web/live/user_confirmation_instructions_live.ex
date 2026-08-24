@@ -3,6 +3,7 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLive do
   use AprsmeWeb, :live_view
 
   alias Aprsme.Accounts
+  alias AprsmeWeb.Plugs.RateLimiter
 
   def render(assigns) do
     ~H"""
@@ -74,35 +75,30 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLive do
   end
 
   def mount(_params, _session, socket) do
-    {:ok, socket}
+    # connect_info is only readable during mount, so the client address is
+    # resolved here for the resend budget below.
+    {:ok, assign(socket, :client_ip, RateLimiter.extract_socket_ip(socket))}
   end
 
-  def handle_event("send_instructions", %{"user" => %{"email" => email}}, socket) do
-    if user = Accounts.get_user_by_email(email) do
-      case Accounts.deliver_user_confirmation_instructions(
-             user,
-             &url(~p"/users/confirm/#{&1}")
-           ) do
-        {:ok, _} ->
-          info =
-            "If your email is in our system and it has not been confirmed yet, you will receive an email with instructions shortly."
+  # One response for every address: the same flash and the same redirect
+  # whether the address is unknown, already confirmed, or genuinely awaiting
+  # confirmation. `Accounts.resend_confirmation_instructions/3` consults the
+  # resend budget before it looks anything up and reports nothing back, so
+  # there is no branch here to observe.
+  def handle_event("send_instructions", %{"user" => %{"email" => email}}, socket) when is_binary(email) do
+    :ok =
+      Accounts.resend_confirmation_instructions(
+        email,
+        socket.assigns.client_ip,
+        &url(~p"/users/confirm/#{&1}")
+      )
 
-          {:noreply,
-           socket
-           |> put_flash(:info, info)
-           |> redirect(to: ~p"/")}
+    info =
+      "If your email is in our system and it has not been confirmed yet, you will receive an email with instructions shortly."
 
-        {:error, _reason} ->
-          {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
-      end
-    else
-      info =
-        "If your email is in our system and it has not been confirmed yet, you will receive an email with instructions shortly."
-
-      {:noreply,
-       socket
-       |> put_flash(:info, info)
-       |> redirect(to: ~p"/")}
-    end
+    {:noreply,
+     socket
+     |> put_flash(:info, info)
+     |> redirect(to: ~p"/")}
   end
 end

@@ -4,6 +4,7 @@ defmodule Aprsme.AccountsTest do
   import Aprsme.AccountsFixtures
 
   alias Aprsme.Accounts
+  alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.User
   alias Aprsme.Accounts.UserToken
 
@@ -209,13 +210,13 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
-  describe "apply_user_email/3" do
+  describe "apply_user_email/4" do
     test "applies a changed email when the password is correct" do
       user = user_fixture()
       new_email = "new+#{System.unique_integer([:positive])}@example.com"
 
       assert {:ok, applied} =
-               Accounts.apply_user_email(user, valid_user_password(), %{email: new_email})
+               Accounts.apply_user_email(user, valid_user_password(), %{email: new_email}, unique_ip())
 
       assert applied.email == new_email
     end
@@ -224,14 +225,14 @@ defmodule Aprsme.AccountsTest do
       user = user_fixture()
 
       assert {:error, %Ecto.Changeset{}} =
-               Accounts.apply_user_email(user, "wrong-pass", %{email: "new@example.com"})
+               Accounts.apply_user_email(user, "wrong-pass", %{email: "new@example.com"}, unique_ip())
     end
 
     test "returns an error for a missing email change" do
       user = user_fixture()
 
       assert {:error, %Ecto.Changeset{}} =
-               Accounts.apply_user_email(user, valid_user_password(), %{email: user.email})
+               Accounts.apply_user_email(user, valid_user_password(), %{email: user.email}, unique_ip())
     end
   end
 
@@ -279,16 +280,21 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
-  describe "update_user_password/3" do
+  describe "update_user_password/4" do
     test "updates the password and clears all session tokens when successful" do
       user = user_fixture()
       _session_token = Accounts.generate_user_session_token(user)
 
       assert {:ok, updated_user} =
-               Accounts.update_user_password(user, valid_user_password(), %{
-                 password: "New valid password1!",
-                 password_confirmation: "New valid password1!"
-               })
+               Accounts.update_user_password(
+                 user,
+                 valid_user_password(),
+                 %{
+                   password: "New valid password1!",
+                   password_confirmation: "New valid password1!"
+                 },
+                 unique_ip()
+               )
 
       assert {:ok, _} = Accounts.authenticate_user(updated_user.email, "New valid password1!", unique_ip())
 
@@ -301,20 +307,25 @@ defmodule Aprsme.AccountsTest do
       user = user_fixture()
 
       assert {:error, %Ecto.Changeset{}} =
-               Accounts.update_user_password(user, "wrong", %{
-                 password: "New valid password1!",
-                 password_confirmation: "New valid password1!"
-               })
+               Accounts.update_user_password(
+                 user,
+                 "wrong",
+                 %{
+                   password: "New valid password1!",
+                   password_confirmation: "New valid password1!"
+                 },
+                 unique_ip()
+               )
     end
   end
 
-  describe "update_user_callsign/3" do
+  describe "update_user_callsign/4" do
     test "updates the callsign when the password is correct" do
       user = user_fixture()
       new_call = "W#{rem(System.unique_integer([:positive]), 9) + 1}ABC"
 
       assert {:ok, updated_user} =
-               Accounts.update_user_callsign(user, valid_user_password(), %{callsign: new_call})
+               Accounts.update_user_callsign(user, valid_user_password(), %{callsign: new_call}, unique_ip())
 
       assert updated_user.callsign == new_call
     end
@@ -323,7 +334,84 @@ defmodule Aprsme.AccountsTest do
       user = user_fixture()
 
       assert {:error, %Ecto.Changeset{}} =
-               Accounts.update_user_callsign(user, "wrong", %{callsign: "K1ABC"})
+               Accounts.update_user_callsign(user, "wrong", %{callsign: "K1ABC"}, unique_ip())
+    end
+  end
+
+  # The domain layer owns the budget, so these guards hold for any caller — not
+  # only the settings LiveView.
+  describe "shared credential-verification budget" do
+    test "spreading attempts across the three operations does not multiply the budget" do
+      user = user_fixture()
+      ip = unique_ip()
+
+      spend_credential_budget(user, ip)
+
+      # The budget is spent, so every password-verifying operation is refused
+      # before it reaches Bcrypt — including with the correct password.
+      assert {:error, :rate_limited} =
+               Accounts.apply_user_email(user, valid_user_password(), %{email: unique_user_email()}, ip)
+
+      assert {:error, :rate_limited} =
+               Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W9NEW"}, ip)
+
+      assert {:error, :rate_limited} =
+               Accounts.update_user_password(user, valid_user_password(), valid_password_attrs(), ip)
+
+      # Nothing was applied.
+      assert Accounts.get_user!(user.id).callsign == user.callsign
+    end
+
+    test "a spent budget does not deny the owner from another address" do
+      user = user_fixture()
+      spend_credential_budget(user, unique_ip())
+
+      assert {:ok, _} =
+               Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W9NEW"}, unique_ip())
+    end
+
+    test "a spent budget for one account does not deny another account" do
+      attacked = user_fixture()
+      other = user_fixture()
+      ip = unique_ip()
+
+      spend_credential_budget(attacked, ip)
+
+      assert {:ok, _} = Accounts.update_user_callsign(other, valid_user_password(), %{callsign: "W9NEW"}, ip)
+    end
+
+    test "a proven password releases the budget" do
+      user = user_fixture()
+      ip = unique_ip()
+
+      for _ <- 1..9 do
+        assert {:error, %Ecto.Changeset{}} =
+                 Accounts.update_user_callsign(user, "wrong-password-123", %{callsign: "W9NEW"}, ip)
+      end
+
+      assert {:ok, _} = Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W9NEW"}, ip)
+
+      # A released bucket lands on 1 rather than 0 (Hammer's set/3 takes a
+      # positive count), so eight more failures still leave the client served.
+      for _ <- 1..8 do
+        assert {:error, %Ecto.Changeset{}} =
+                 Accounts.update_user_callsign(user, "wrong-password-123", %{callsign: "W8NEW"}, ip)
+      end
+
+      assert {:ok, _} = Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W8NEW"}, ip)
+    end
+
+    test "credential_attempt_allowed?/2 reports the same budget without consuming it" do
+      user = user_fixture()
+      ip = unique_ip()
+
+      assert Accounts.credential_attempt_allowed?(user, ip)
+      # Peeking repeatedly must not spend anything.
+      for _ <- 1..20, do: assert(Accounts.credential_attempt_allowed?(user, ip))
+
+      spend_credential_budget(user, ip)
+
+      refute Accounts.credential_attempt_allowed?(user, ip)
     end
   end
 
@@ -358,6 +446,100 @@ defmodule Aprsme.AccountsTest do
 
     test "confirm_user returns :error for an invalid token" do
       assert Accounts.confirm_user("totally-wrong") == :error
+    end
+  end
+
+  describe "deliver_user_confirmation_instructions/2 token hygiene" do
+    test "each delivery replaces the outstanding confirmation token" do
+      user = unconfirmed_user_fixture()
+      url_fun = fn token -> "https://aprs.me/users/confirm/#{token}" end
+
+      {:ok, _} = Accounts.deliver_user_confirmation_instructions(user, url_fun)
+      first = Repo.one!(confirm_tokens(user))
+
+      {:ok, _} = Accounts.deliver_user_confirmation_instructions(user, url_fun)
+      second = Repo.one!(confirm_tokens(user))
+
+      # Exactly one live token, and it is a new one: repeated requests cannot
+      # accumulate usable confirmation tokens.
+      refute second.id == first.id
+    end
+  end
+
+  describe "resend_confirmation_instructions/3" do
+    test "mints a single confirmation token for an unconfirmed account" do
+      user = unconfirmed_user_fixture()
+
+      assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
+
+      assert [token] = Repo.all(confirm_tokens(user))
+      assert token.context == "confirm"
+    end
+
+    test "reports :ok without minting a token for an unknown address" do
+      assert :ok =
+               Accounts.resend_confirmation_instructions(
+                 "nobody-#{System.unique_integer([:positive])}@example.com",
+                 unique_ip(),
+                 &confirmation_url/1
+               )
+
+      assert Repo.all(UserToken) == []
+    end
+
+    test "reports :ok without minting a token for an already-confirmed account" do
+      user = user_fixture()
+
+      assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
+
+      assert Repo.all(confirm_tokens(user)) == []
+    end
+
+    test "the per-address cooldown refuses repeats and stops minting tokens" do
+      user = unconfirmed_user_fixture()
+      ip = unique_ip()
+
+      for _ <- 1..ConfirmationThrottle.email_limit() do
+        assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
+      end
+
+      settled = Repo.one!(confirm_tokens(user))
+
+      # Refused requests are reported exactly like accepted ones, and no new
+      # token is minted.
+      for _ <- 1..3 do
+        assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
+      end
+
+      assert Repo.one!(confirm_tokens(user)).id == settled.id
+    end
+
+    test "the cooldown follows the address across sources" do
+      user = unconfirmed_user_fixture()
+
+      for _ <- 1..ConfirmationThrottle.email_limit() do
+        assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
+      end
+
+      settled = Repo.one!(confirm_tokens(user))
+
+      assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
+      assert Repo.one!(confirm_tokens(user)).id == settled.id
+    end
+
+    test "the per-source budget refuses a client spraying many addresses" do
+      ip = unique_ip()
+      users = for _ <- 1..ConfirmationThrottle.ip_limit(), do: unconfirmed_user_fixture()
+
+      for user <- users do
+        assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
+      end
+
+      # The source's budget is spent; a fresh address gets the same :ok but no
+      # token.
+      fresh = unconfirmed_user_fixture()
+      assert :ok = Accounts.resend_confirmation_instructions(fresh.email, ip, &confirmation_url/1)
+      assert Repo.all(confirm_tokens(fresh)) == []
     end
   end
 
@@ -403,4 +585,35 @@ defmodule Aprsme.AccountsTest do
     <<a, b>> = :crypto.strong_rand_bytes(2)
     {198, 51, a, b}
   end
+
+  # Ten failed verifications spread across all three password-verifying
+  # operations: they draw on one shared budget, so this exhausts it.
+  defp spend_credential_budget(user, ip) do
+    for _ <- 1..4 do
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.apply_user_email(user, "wrong-password-123", %{email: unique_user_email()}, ip)
+    end
+
+    for _ <- 1..3 do
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.update_user_callsign(user, "wrong-password-123", %{callsign: "W9NEW"}, ip)
+    end
+
+    for _ <- 1..3 do
+      assert {:error, %Ecto.Changeset{}} =
+               Accounts.update_user_password(user, "wrong-password-123", valid_password_attrs(), ip)
+    end
+
+    :ok
+  end
+
+  defp valid_password_attrs do
+    %{password: "New valid password1!", password_confirmation: "New valid password1!"}
+  end
+
+  defp confirm_tokens(user) do
+    from(t in UserToken, where: t.user_id == ^user.id and t.context == "confirm")
+  end
+
+  defp confirmation_url(token), do: "https://aprs.me/users/confirm/#{token}"
 end

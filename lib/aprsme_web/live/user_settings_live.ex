@@ -5,6 +5,11 @@ defmodule AprsmeWeb.UserSettingsLive do
   import AprsmeWeb.CoreComponents, only: [translate_error: 1, simple_form: 1]
 
   alias Aprsme.Accounts
+  alias AprsmeWeb.Plugs.RateLimiter
+
+  # Shown when the shared credential-verification budget is exhausted. The same
+  # text for all three forms: they share one budget, so they share one notice.
+  @rate_limit_error "Too many password attempts. Please wait a few minutes and try again."
 
   def render(assigns) do
     ~H"""
@@ -324,6 +329,9 @@ defmodule AprsmeWeb.UserSettingsLive do
       |> assign(:callsign_changeset, Accounts.change_user_callsign(user))
       |> assign(:password_changeset, Accounts.change_user_password(user))
       |> assign(:trigger_submit, false)
+      # connect_info is only readable during mount, so the client address is
+      # resolved once here and reused by the event handlers below.
+      |> assign(:client_ip, RateLimiter.extract_socket_ip(socket))
 
     {:ok, socket}
   end
@@ -340,26 +348,25 @@ defmodule AprsmeWeb.UserSettingsLive do
     {:noreply, socket}
   end
 
+  # The three update_* handlers below all verify the current password with
+  # Bcrypt, and they share one attempt budget keyed on (client address, user)
+  # so spreading attempts across the forms cannot multiply the work. The budget
+  # is consulted before the context call — hence before any hashing — and again
+  # inside the context, which is what binds callers other than this LiveView.
+  #
+  # The validate_* handlers are not covered because they never reach Bcrypt:
+  # they build `hash_password: false` changesets and only stash the submitted
+  # current password in assigns.
   def handle_event("update_email", %{"current_password" => password, "user" => user_params}, socket) do
     user = socket.assigns.current_user
 
-    case Accounts.apply_user_email(user, password, user_params) do
-      {:ok, applied_user} ->
-        case Accounts.deliver_user_update_email_instructions(
-               applied_user,
-               user.email,
-               &url(~p"/users/settings/confirm_email/#{&1}")
-             ) do
-          {:ok, _} ->
-            info = "A link to confirm your email change has been sent to the new address."
-            {:noreply, put_flash(socket, :info, info)}
-
-          {:error, _reason} ->
-            {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
-        end
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, :email_changeset, Map.put(changeset, :action, :insert))}
+    with true <- Accounts.credential_attempt_allowed?(user, socket.assigns.client_ip),
+         {:ok, applied_user} <- Accounts.apply_user_email(user, password, user_params, socket.assigns.client_ip) do
+      deliver_email_change_instructions(socket, applied_user, user.email)
+    else
+      false -> rate_limited(socket)
+      {:error, :rate_limited} -> rate_limited(socket)
+      {:error, changeset} -> {:noreply, assign(socket, :email_changeset, Map.put(changeset, :action, :insert))}
     end
   end
 
@@ -378,13 +385,14 @@ defmodule AprsmeWeb.UserSettingsLive do
   def handle_event("update_callsign", %{"current_password" => password, "user" => user_params}, socket) do
     user = socket.assigns.current_user
 
-    case Accounts.update_user_callsign(user, password, user_params) do
-      {:ok, _user} ->
-        info = "Callsign updated successfully."
-        {:noreply, socket |> put_flash(:info, info) |> push_navigate(to: ~p"/users/settings")}
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, :callsign_changeset, Map.put(changeset, :action, :insert))}
+    with true <- Accounts.credential_attempt_allowed?(user, socket.assigns.client_ip),
+         {:ok, _user} <- Accounts.update_user_callsign(user, password, user_params, socket.assigns.client_ip) do
+      info = "Callsign updated successfully."
+      {:noreply, socket |> put_flash(:info, info) |> push_navigate(to: ~p"/users/settings")}
+    else
+      false -> rate_limited(socket)
+      {:error, :rate_limited} -> rate_limited(socket)
+      {:error, changeset} -> {:noreply, assign(socket, :callsign_changeset, Map.put(changeset, :action, :insert))}
     end
   end
 
@@ -398,19 +406,38 @@ defmodule AprsmeWeb.UserSettingsLive do
   end
 
   def handle_event("update_password", %{"current_password" => password, "user" => user_params}, socket) do
-    user = socket.assigns.current_user
+    current_user = socket.assigns.current_user
 
-    case Accounts.update_user_password(user, password, user_params) do
-      {:ok, user} ->
-        socket =
-          socket
-          |> assign(:trigger_submit, true)
-          |> assign(:password_changeset, Accounts.change_user_password(user, user_params))
+    with true <- Accounts.credential_attempt_allowed?(current_user, socket.assigns.client_ip),
+         {:ok, user} <-
+           Accounts.update_user_password(current_user, password, user_params, socket.assigns.client_ip) do
+      socket =
+        socket
+        |> assign(:trigger_submit, true)
+        |> assign(:password_changeset, Accounts.change_user_password(user, user_params))
 
-        {:noreply, socket}
+      {:noreply, socket}
+    else
+      false -> rate_limited(socket)
+      {:error, :rate_limited} -> rate_limited(socket)
+      {:error, changeset} -> {:noreply, assign(socket, :password_changeset, changeset)}
+    end
+  end
 
-      {:error, changeset} ->
-        {:noreply, assign(socket, :password_changeset, changeset)}
+  defp rate_limited(socket), do: {:noreply, put_flash(socket, :error, @rate_limit_error)}
+
+  defp deliver_email_change_instructions(socket, applied_user, current_email) do
+    case Accounts.deliver_user_update_email_instructions(
+           applied_user,
+           current_email,
+           &url(~p"/users/settings/confirm_email/#{&1}")
+         ) do
+      {:ok, _} ->
+        info = "A link to confirm your email change has been sent to the new address."
+        {:noreply, put_flash(socket, :info, info)}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
     end
   end
 end

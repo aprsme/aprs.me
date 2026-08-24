@@ -5,7 +5,9 @@ defmodule Aprsme.Accounts do
 
   import Ecto.Query, warn: false
 
+  alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.LoginThrottle
+  alias Aprsme.Accounts.SettingsThrottle
   alias Aprsme.Accounts.User
   alias Aprsme.Accounts.UserNotifier
   alias Aprsme.Accounts.UserToken
@@ -165,6 +167,19 @@ defmodule Aprsme.Accounts do
   ## Settings
 
   @doc """
+  Whether `client_ip` may attempt another current-password verification for
+  `user`.
+
+  A non-consuming peek at the shared budget that every password-verifying
+  settings operation draws from, for callers that want to refuse before doing
+  any other work. The authoritative claim happens inside those operations, so
+  a `true` here is not a reservation.
+  """
+  def credential_attempt_allowed?(%User{} = user, client_ip) do
+    SettingsThrottle.check(client_ip, user.id) == :ok
+  end
+
+  @doc """
   Returns an `%Ecto.Changeset{}` for changing the user email.
 
   ## Examples
@@ -182,22 +197,31 @@ defmodule Aprsme.Accounts do
   Emulates that the email will change without actually changing
   it in the database.
 
+  `client_ip` is the sanitized client address and is required: the current
+  password is verified here, so the attempt is charged to the shared
+  credential-verification budget (see `Aprsme.Accounts.SettingsThrottle`)
+  before any bcrypt work happens.
+
+  Returns `{:ok, user}`, `{:error, changeset}` or `{:error, :rate_limited}`.
+
   ## Examples
 
       iex> user = %User{}
-      iex> apply_user_email(user, "valid password", %{email: "new@example.com"})
+      iex> apply_user_email(user, "valid password", %{email: "new@example.com"}, "198.51.100.4")
       {:ok, %User{}}
 
       iex> user = %User{}
-      iex> apply_user_email(user, "invalid password", %{email: "new@example.com"})
+      iex> apply_user_email(user, "invalid password", %{email: "new@example.com"}, "198.51.100.4")
       {:error, %Ecto.Changeset{}}
 
   """
-  def apply_user_email(user, password, attrs) do
-    user
-    |> User.email_changeset(attrs)
-    |> User.validate_current_password(password)
-    |> Ecto.Changeset.apply_action(:update)
+  def apply_user_email(user, password, attrs, client_ip) do
+    verify_current_password(user, client_ip, fn ->
+      user
+      |> User.email_changeset(attrs)
+      |> User.validate_current_password(password)
+      |> Ecto.Changeset.apply_action(:update)
+    end)
   end
 
   @doc """
@@ -264,27 +288,34 @@ defmodule Aprsme.Accounts do
   @doc """
   Updates the user callsign with password validation.
 
+  `client_ip` is the sanitized client address and is required: the attempt is
+  charged to the shared credential-verification budget before any bcrypt work.
+
+  Returns `{:ok, user}`, `{:error, changeset}` or `{:error, :rate_limited}`.
+
   ## Examples
 
       iex> user = %User{}
-      iex> update_user_callsign(user, "valid password", %{callsign: "K1ABC"})
+      iex> update_user_callsign(user, "valid password", %{callsign: "K1ABC"}, "198.51.100.4")
       {:ok, %User{}}
 
       iex> user = %User{}
-      iex> update_user_callsign(user, "invalid password", %{callsign: "K1ABC"})
+      iex> update_user_callsign(user, "invalid password", %{callsign: "K1ABC"}, "198.51.100.4")
       {:error, %Ecto.Changeset{}}
 
   """
-  def update_user_callsign(user, password, attrs) do
-    changeset =
-      user
-      |> User.callsign_changeset(attrs)
-      |> User.validate_current_password(password)
+  def update_user_callsign(user, password, attrs, client_ip) do
+    verify_current_password(user, client_ip, fn ->
+      changeset =
+        user
+        |> User.callsign_changeset(attrs)
+        |> User.validate_current_password(password)
 
-    Multi.new()
-    |> Multi.update(:user, changeset)
-    |> Repo.transaction()
-    |> transaction_unwrap()
+      Multi.new()
+      |> Multi.update(:user, changeset)
+      |> Repo.transaction()
+      |> transaction_unwrap()
+    end)
   end
 
   @doc """
@@ -304,28 +335,68 @@ defmodule Aprsme.Accounts do
   @doc """
   Updates the user password.
 
+  `client_ip` is the sanitized client address and is required: the attempt is
+  charged to the shared credential-verification budget before any bcrypt work.
+
+  Returns `{:ok, user}`, `{:error, changeset}` or `{:error, :rate_limited}`.
+
   ## Examples
 
       iex> user = %User{}
-      iex> update_user_password(user, "valid password", %{password: "new_password_123", password_confirmation: "new_password_123"})
+      iex> update_user_password(user, "valid password", %{password: "new_password_123"}, "198.51.100.4")
       {:ok, %User{}}
 
       iex> user = %User{}
-      iex> update_user_password(user, "invalid password", %{password: "new_password_123", password_confirmation: "new_password_123"})
+      iex> update_user_password(user, "invalid password", %{password: "new_password_123"}, "198.51.100.4")
       {:error, %Ecto.Changeset{}}
 
   """
-  def update_user_password(user, password, attrs) do
-    changeset =
-      user
-      |> User.password_changeset(attrs)
-      |> User.validate_current_password(password)
+  def update_user_password(user, password, attrs, client_ip) do
+    verify_current_password(user, client_ip, fn ->
+      changeset =
+        user
+        |> User.password_changeset(attrs)
+        |> User.validate_current_password(password)
 
-    Multi.new()
-    |> Multi.update(:user, changeset)
-    |> Multi.delete_all(:tokens, UserToken.user_and_contexts_query(user, :all))
-    |> Repo.transaction()
-    |> transaction_unwrap()
+      Multi.new()
+      |> Multi.update(:user, changeset)
+      |> Multi.delete_all(:tokens, UserToken.user_and_contexts_query(user, :all))
+      |> Repo.transaction()
+      |> transaction_unwrap()
+    end)
+  end
+
+  # Every settings operation that verifies the current password goes through
+  # here, so the shared budget is a bound on total bcrypt work rather than on
+  # work per operation, and no alternate caller can reach the verification
+  # without being charged.
+  #
+  # `consume/2` is a single atomic counter update, so it also bounds concurrent
+  # verifications: at most the window's budget can start however many arrive at
+  # once. A wrong password costs a bounded backoff; a proven password releases
+  # the budget again.
+  defp verify_current_password(%User{} = user, client_ip, run) when is_function(run, 0) do
+    case SettingsThrottle.consume(client_ip, user.id) do
+      :throttled -> {:error, :rate_limited}
+      :ok -> settle_credential_attempt(run.(), user, client_ip)
+    end
+  end
+
+  # A wrong current password is the only outcome that costs backoff; any other
+  # validation failure still proved the password, so the budget is released.
+  defp settle_credential_attempt({:error, %Ecto.Changeset{} = changeset} = result, user, client_ip) do
+    if Keyword.has_key?(changeset.errors, :current_password) do
+      SettingsThrottle.backoff(client_ip, user.id)
+    else
+      SettingsThrottle.reset(client_ip, user.id)
+    end
+
+    result
+  end
+
+  defp settle_credential_attempt({:ok, _updated} = result, user, client_ip) do
+    SettingsThrottle.reset(client_ip, user.id)
+    result
   end
 
   ## Session
@@ -358,6 +429,47 @@ defmodule Aprsme.Accounts do
   ## Confirmation
 
   @doc ~S"""
+  Resends confirmation instructions for a client-supplied email address.
+
+  Always returns `:ok`. The address is looked up only after the resend budget
+  has been consulted, and nothing about the outcome is reported back, so an
+  unknown address, an already-confirmed account and an unconfirmed account are
+  indistinguishable to the caller. Callers MUST render the single `:ok` with
+  one fixed message and one fixed navigation.
+
+  Two buckets bound the work (see `Aprsme.Accounts.ConfirmationThrottle`): one
+  per source and one per address. Both are consulted before any database query
+  or mail, so a client cannot use this to flood an address with mail, to
+  accumulate confirmation tokens, or to probe which addresses are registered.
+
+  Mail is handed to an unlinked task so delivery latency — the one part of the
+  work that is measured in hundreds of milliseconds — never shows up in the
+  response for a registered address.
+  """
+  def resend_confirmation_instructions(email, client_ip, confirmation_url_fun)
+      when is_binary(email) and is_function(confirmation_url_fun, 1) do
+    case ConfirmationThrottle.check(client_ip, email) do
+      :throttled ->
+        :ok
+
+      :ok ->
+        maybe_send_confirmation_instructions(email, confirmation_url_fun)
+    end
+  end
+
+  defp maybe_send_confirmation_instructions(email, confirmation_url_fun) do
+    case get_user_by_email(email) do
+      %User{confirmed_at: nil} = user ->
+        url = mint_confirmation_url(user, confirmation_url_fun)
+        _task = Task.start(fn -> UserNotifier.deliver_confirmation_instructions(user, url) end)
+        :ok
+
+      _unknown_or_confirmed ->
+        :ok
+    end
+  end
+
+  @doc ~S"""
   Delivers the confirmation email instructions to the given user.
 
   ## Examples
@@ -373,14 +485,29 @@ defmodule Aprsme.Accounts do
   """
   def deliver_user_confirmation_instructions(%User{confirmed_at: nil} = user, confirmation_url_fun)
       when is_function(confirmation_url_fun, 1) do
-    {encoded_token, user_token} = UserToken.build_email_token(user, "confirm")
-    Repo.insert!(user_token)
-    UserNotifier.deliver_confirmation_instructions(user, confirmation_url_fun.(encoded_token))
+    url = mint_confirmation_url(user, confirmation_url_fun)
+    UserNotifier.deliver_confirmation_instructions(user, url)
   end
 
   def deliver_user_confirmation_instructions(%User{confirmed_at: confirmed_at} = _user, _confirmation_url_fun)
       when not is_nil(confirmed_at) do
     {:error, :already_confirmed}
+  end
+
+  # Replaces any outstanding confirmation token instead of adding to it. Only
+  # the token's hash is stored, so an outstanding token cannot be handed out a
+  # second time; replacing it keeps at most one live token per account no
+  # matter how many resends are requested.
+  defp mint_confirmation_url(user, confirmation_url_fun) do
+    {encoded_token, user_token} = UserToken.build_email_token(user, "confirm")
+
+    {:ok, _changes} =
+      Multi.new()
+      |> Multi.delete_all(:previous_tokens, UserToken.user_and_contexts_query(user, ["confirm"]))
+      |> Multi.insert(:token, user_token)
+      |> Repo.transaction()
+
+    confirmation_url_fun.(encoded_token)
   end
 
   @doc """

@@ -17,38 +17,58 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
   @bounds_update_debounce_ms Application.compile_env(:aprsme, :bounds_update_debounce_ms, 400)
 
+  # Maximum viewport area in square degrees. Aprsme.SpatialPubSub indexes
+  # clients on a 1.0-degree grid, so a viewport's cell count is approximately
+  # (north - south) * (east - west). The entire globe is 180° × 360° =
+  # 64_800 deg² — the largest canonical map view that exists — so this cap
+  # bounds a single anonymous client to at most ~64_800 grid cells and can
+  # never be exceeded by a finite, in-range viewport.
+  @max_viewport_area_degrees 64_800.0
+
   @doc """
   Main entry point for bounds updates from client events.
   Delegates to debounce pipeline or processes immediately.
   """
   @spec handle_bounds_update(map(), Socket.t()) :: {:noreply, Socket.t()}
   def handle_bounds_update(bounds, socket) do
-    if socket.assigns.historical_loading do
-      {:noreply, assign(socket, pending_bounds: bounds)}
-    else
-      map_bounds = BoundsUtils.normalize_bounds(bounds)
+    case validate_bounds(bounds) do
+      {:ok, map_bounds} ->
+        if socket.assigns.historical_loading do
+          {:noreply, assign(socket, pending_bounds: map_bounds)}
+        else
+          handle_valid_bounds_update(map_bounds, socket)
+        end
 
-      if valid_bounds?(map_bounds) do
-        handle_valid_bounds_update(map_bounds, socket)
-      else
+      :error ->
+        Logger.warning("Rejected invalid map bounds update")
         {:noreply, socket}
-      end
     end
   end
 
   @doc """
   Process a pending bounds update from the debounce timer or from a forced initial load.
+
+  This is the single funnel into the spatial subscription and the historical
+  query, so it revalidates: an invalid payload leaves the socket — and the
+  client's previous bounds — untouched.
   """
   @spec process_bounds_update(map(), Socket.t()) :: Socket.t()
-  def process_bounds_update(map_bounds, socket) do
-    # map_ready, update_map_state and bounds_changed can each queue a
-    # {:process_bounds_update, bounds} message before the first one is
-    # processed, so send-time dedupe can't catch them. Drop repeats here
-    # instead of re-running the whole historical load for identical bounds.
-    if duplicate_bounds_update?(socket, map_bounds) do
-      socket
-    else
-      do_process_bounds_update(map_bounds, socket)
+  def process_bounds_update(bounds, socket) do
+    case validate_bounds(bounds) do
+      {:ok, map_bounds} ->
+        # map_ready, update_map_state and bounds_changed can each queue a
+        # {:process_bounds_update, bounds} message before the first one is
+        # processed, so send-time dedupe can't catch them. Drop repeats here
+        # instead of re-running the whole historical load for identical bounds.
+        if duplicate_bounds_update?(socket, map_bounds) do
+          socket
+        else
+          do_process_bounds_update(map_bounds, socket)
+        end
+
+      :error ->
+        Logger.warning("Rejected invalid map bounds before processing")
+        socket
     end
   end
 
@@ -121,10 +141,120 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
     {:noreply, assign(socket, bounds_update_timer: timer_ref, pending_bounds: map_bounds)}
   end
 
+  # --- Bounds validation -----------------------------------------------------
+
+  @doc """
+  Validate a raw bounds payload, returning normalized floats or `:error`.
+
+  Accepts both string-keyed (browser JSON) and atom-keyed maps. Every
+  coordinate is treated as untrusted: it must be finite and numeric (or a
+  numeric string), latitude in `[-90, 90]` with `south <= north`, longitude in
+  `[-180, 180]` (an antimeridian viewport with `west > east` is legal), and the
+  viewport area must not exceed `max_viewport_area/0`.
+  """
+  @spec validate_bounds(map()) :: {:ok, %{north: float(), south: float(), east: float(), west: float()}} | :error
+  def validate_bounds(bounds) when is_map(bounds) do
+    with {:ok, north} <- coordinate(bounds, :north, "north"),
+         {:ok, south} <- coordinate(bounds, :south, "south"),
+         {:ok, east} <- coordinate(bounds, :east, "east"),
+         {:ok, west} <- coordinate(bounds, :west, "west") do
+      normalized = %{north: north, south: south, east: east, west: west}
+
+      if canonical?(normalized) and viewport_area(normalized) <= @max_viewport_area_degrees do
+        {:ok, normalized}
+      else
+        :error
+      end
+    else
+      _ -> :error
+    end
+  end
+
+  def validate_bounds(_), do: :error
+
+  @doc "Maximum viewport area (square degrees) a single client may subscribe to."
+  @spec max_viewport_area() :: float()
+  def max_viewport_area, do: @max_viewport_area_degrees
+
+  @doc """
+  Area of a viewport in square degrees on the 1.0-degree SpatialPubSub grid,
+  honoring antimeridian wrap (`west > east` spans the date line).
+  """
+  @spec viewport_area(map()) :: float()
+  def viewport_area(%{north: north, south: south, east: east, west: west}) do
+    lat_span = max(north - south, 0.0)
+    lon_span = if west > east, do: east - west + 360.0, else: east - west
+    max(lat_span, 0.0) * max(lon_span, 0.0)
+  end
+
+  def viewport_area(_), do: 0.0
+
+  @doc """
+  Clamp a bounds map to the canonical range. Used defensively by the historical
+  loader so a non-canonical viewport can never inflate the database query.
+  """
+  @spec clamp_bounds(map()) :: map()
+  def clamp_bounds(%{north: north, south: south, east: east, west: west}) do
+    %{
+      north: clamp_coordinate(north, -90.0, 90.0),
+      south: clamp_coordinate(south, -90.0, 90.0),
+      east: clamp_coordinate(east, -180.0, 180.0),
+      west: clamp_coordinate(west, -180.0, 180.0)
+    }
+  end
+
+  def clamp_bounds(_), do: %{north: 0.0, south: 0.0, east: 0.0, west: 0.0}
+
   # --- Private helpers ---
 
-  defp valid_bounds?(map_bounds) do
-    map_bounds.north <= 90 and map_bounds.south >= -90 and map_bounds.north > map_bounds.south
+  defp coordinate(bounds, atom_key, string_key) do
+    case Map.fetch(bounds, atom_key) do
+      {:ok, value} ->
+        parse_coordinate(value)
+
+      :error ->
+        case Map.fetch(bounds, string_key) do
+          {:ok, value} -> parse_coordinate(value)
+          :error -> :error
+        end
+    end
+  end
+
+  defp parse_coordinate(value) do
+    case coerce_finite(value) do
+      nil -> :error
+      float -> {:ok, float}
+    end
+  end
+
+  # Erlang floats are always finite — NaN and infinity cannot be represented,
+  # and their textual forms fail Float.parse — so a successful coercion is
+  # inherently finite.
+  defp coerce_finite(value) when is_integer(value), do: value * 1.0
+  defp coerce_finite(value) when is_float(value), do: value
+
+  defp coerce_finite(value) when is_binary(value) do
+    case Float.parse(value) do
+      {float, ""} -> float
+      _ -> nil
+    end
+  end
+
+  defp coerce_finite(_), do: nil
+
+  defp canonical?(%{north: n, south: s, east: e, west: w}) do
+    latitude?(n) and latitude?(s) and s <= n and longitude?(e) and longitude?(w)
+  end
+
+  defp latitude?(value), do: value >= -90.0 and value <= 90.0
+
+  defp longitude?(value), do: value >= -180.0 and value <= 180.0
+
+  defp clamp_coordinate(value, lower, upper) do
+    case coerce_finite(value) do
+      nil -> 0.0
+      float -> float |> max(lower) |> min(upper)
+    end
   end
 
   defp handle_valid_bounds_update(map_bounds, socket) do

@@ -880,4 +880,25 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       refute assigns.historical_loading
     end
   end
+
+  describe "packet_limit/2" do
+    test "returns the zoom ceiling for a canonical viewport" do
+      bounds = %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+
+      assert HistoricalLoader.packet_limit(10, bounds) == 1500
+      assert HistoricalLoader.packet_limit(5, bounds) == 100
+    end
+
+    test "hard-caps the budget at @max_historical_packets" do
+      globe = %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
+
+      assert HistoricalLoader.packet_limit(15, globe) <= 5000
+    end
+
+    test "floors an oversized viewport to the minimum budget" do
+      oversized = %{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9}
+
+      assert HistoricalLoader.packet_limit(15, oversized) == 100
+    end
+  end
 end

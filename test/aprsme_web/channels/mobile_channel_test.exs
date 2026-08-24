@@ -259,6 +259,77 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       assert_reply ref, :error, %{message: "All bounds must be numeric"}
     end
+
+    test "repeating update_bounds with unchanged bounds is a no-op success", %{socket: socket} do
+      bounds = %{"north" => 33.2, "south" => 33.0, "east" => -96.0, "west" => -96.2}
+
+      ref = push(socket, "subscribe_bounds", bounds)
+      assert_reply ref, :ok, _
+
+      # The first update uses the same normalized bounds as the subscription,
+      # so it short-circuits without touching SpatialPubSub.
+      ref = push(socket, "update_bounds", bounds)
+      assert_reply ref, :ok, %{bounds: %{north: 33.2, south: 33.0, east: -96.0, west: -96.2}, message: "Bounds updated"}
+
+      # And again — unchanged bounds keep replying success without churn.
+      ref = push(socket, "update_bounds", bounds)
+      assert_reply ref, :ok, %{message: "Bounds updated"}
+    end
+
+    test "a normal pan sequence within budget updates the subscription", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      # A handful of small pans stays well within the update_bounds budget.
+      for i <- 1..10 do
+        ref =
+          push(socket, "update_bounds", %{
+            "north" => 33.2 + i * 0.01,
+            "south" => 33.0,
+            "east" => -96.0 + i * 0.01,
+            "west" => -96.2
+          })
+
+        assert_reply ref, :ok, %{message: "Bounds updated"}
+      end
+    end
+
+    test "update_bounds is rate limited after sustained panning", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      # update_bounds has a more generous pan budget than subscribe/search, but
+      # it is still finite: once exceeded every further update is denied.
+      results =
+        Enum.map(1..125, fn i ->
+          ref =
+            push(socket, "update_bounds", %{
+              "north" => 33.0 + i * 0.001,
+              "south" => 32.9,
+              "east" => -95.9,
+              "west" => -96.3
+            })
+
+          assert_reply ref, status, _, 500
+          status
+        end)
+
+      assert :error in results
+    end
   end
 
   describe "unsubscribe" do
@@ -438,6 +509,38 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       assert_reply ref, :ok, %{callsign: "W5ISP*"}
     end
+
+    test "subscribes with a bare callsign prefix", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP"})
+
+      assert_reply ref, :ok, %{callsign: "W5ISP"}
+    end
+
+    test "rejects empty, bare, leading, interior and prefixless wildcard patterns", %{socket: socket} do
+      for pattern <- ["", "*", "**", "*W5ISP", "W5*SP", "%", "W"] do
+        ref = push(socket, "subscribe_callsign", %{"callsign" => pattern})
+        assert_reply ref, :error, %{message: _}
+      end
+
+      # Nothing was tracked: the channel still reports no active callsign.
+      ref = push(socket, "unsubscribe_callsign", %{})
+      assert_reply ref, :ok, %{message: "Not tracking any callsign"}
+    end
+  end
+
+  describe "callsign matcher" do
+    test "never treats an empty or bare-wildcard prefix as match-all" do
+      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "*")
+      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "**")
+      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "")
+      refute AprsmeWeb.MobileChannel.callsign_matches?("W5ISP", "*")
+    end
+
+    test "matches trailing wildcard prefixes and exact callsigns" do
+      assert AprsmeWeb.MobileChannel.callsign_matches?("W5ISP-9", "W5ISP*")
+      assert AprsmeWeb.MobileChannel.callsign_matches?("W5ISP-9", "W5ISP-9")
+      refute AprsmeWeb.MobileChannel.callsign_matches?("K5GVL-10", "W5ISP*")
+    end
   end
 
   describe "unsubscribe_callsign" do
@@ -570,7 +673,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       end
     end
 
-    test "delivers an in-bounds packet even when it does not match the tracked callsign", %{socket: socket} do
+    test "subscribing to callsign replaces the bounds subscription", %{socket: socket} do
       # Subscribe to bounds
       ref =
         push(socket, "subscribe_bounds", %{
@@ -582,11 +685,13 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       assert_reply ref, :ok, _
 
-      # Track a different callsign
+      # Tracking a callsign is an unbounded subscription that replaces the
+      # bounded viewport: a socket holds at most one registration.
       ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
       assert_reply ref, :ok, _
 
-      # Packet within bounds but NOT matching the tracked callsign
+      # A packet within the old bounds but NOT matching the tracked callsign is
+      # no longer delivered because the bounds subscription was released.
       packet = %{
         sender: "K5GVL-10",
         lat: Decimal.new("33.1"),
@@ -596,8 +701,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed_packet
-      assert pushed_packet.callsign == "K5GVL-10"
+      refute_push "packet", _
     end
 
     test "subscribing to bounds twice delivers a streaming packet exactly once", %{socket: socket} do

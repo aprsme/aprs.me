@@ -1732,4 +1732,77 @@ defmodule Aprsme.PacketsTest do
       assert {:ok, _} = Packets.store_bad_packet("rawpacket-binary", %{type: "Custom", message: "msg"})
     end
   end
+
+  describe "admit_bad_packet/1" do
+    setup do
+      unique = Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
+
+      original_key = Application.get_env(:aprsme, :bad_packet_global_key)
+      original_limit = Application.get_env(:aprsme, :bad_packet_global_limit)
+
+      Application.put_env(:aprsme, :bad_packet_global_key, "badpacket:global:test:#{unique}")
+      Application.put_env(:aprsme, :bad_packet_global_limit, 3)
+
+      on_exit(fn ->
+        restore_env(:bad_packet_global_key, original_key)
+        restore_env(:bad_packet_global_limit, original_limit)
+      end)
+
+      %{unique: unique}
+    end
+
+    test "sheds duplicate evidence", %{unique: unique} do
+      line = "#{unique}-dup"
+
+      assert :ok = Packets.admit_bad_packet(line)
+      assert :shed = Packets.admit_bad_packet(line)
+    end
+
+    test "sheds once the global budget is exhausted", %{unique: unique} do
+      results =
+        for i <- 1..8 do
+          Packets.admit_bad_packet("#{unique}-flood-#{i}")
+        end
+
+      assert Enum.count(results, &(&1 == :ok)) == 3
+      assert Enum.count(results, &(&1 == :shed)) == 5
+    end
+  end
+
+  describe "store_bad_packet/2 truncation" do
+    test "caps the stored raw evidence" do
+      long_raw = String.duplicate("B", 1000)
+
+      assert {:ok, bad_packet} =
+               Packets.store_bad_packet(long_raw, %{message: "parse error", type: "ParseError"})
+
+      assert String.length(bad_packet.raw_packet) == 512
+      assert String.starts_with?(long_raw, bad_packet.raw_packet)
+    end
+  end
+
+  describe "get_callsign_history/3" do
+    test "rejects a bare wildcard" do
+      assert [] == Packets.get_callsign_history("*", 24)
+    end
+
+    test "rejects an empty query" do
+      assert [] == Packets.get_callsign_history("", 24)
+    end
+
+    test "rejects a leading wildcard" do
+      assert [] == Packets.get_callsign_history("*ISP", 24)
+    end
+
+    test "serves a real prefix" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-1"})
+
+      packets = Packets.get_callsign_history("W5ISP*", 24)
+
+      assert Enum.any?(packets, &(&1.sender == "W5ISP-1"))
+    end
+  end
+
+  defp restore_env(key, nil), do: Application.delete_env(:aprsme, key)
+  defp restore_env(key, value), do: Application.put_env(:aprsme, key, value)
 end

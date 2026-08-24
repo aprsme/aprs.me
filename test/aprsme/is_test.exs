@@ -1485,6 +1485,78 @@ defmodule Aprsme.IsTest do
     end
   end
 
+  describe "malformed packet flood" do
+    setup do
+      ensure_ets_table()
+      Repo.delete_all(Aprsme.BadPacket)
+
+      unique = Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
+
+      original_key = Application.get_env(:aprsme, :bad_packet_global_key)
+      original_limit = Application.get_env(:aprsme, :bad_packet_global_limit)
+
+      Application.put_env(:aprsme, :bad_packet_global_key, "badpacket:global:is_test:#{unique}")
+      Application.put_env(:aprsme, :bad_packet_global_limit, 3)
+
+      on_exit(fn ->
+        restore_env(:bad_packet_global_key, original_key)
+        restore_env(:bad_packet_global_limit, original_limit)
+      end)
+
+      %{unique: unique}
+    end
+
+    test "sheds distinct malformed lines beyond the budget", %{unique: unique} do
+      capture_log(fn ->
+        for i <- 1..20 do
+          assert Aprsme.Is.dispatch("totally invalid data #{unique} #{i}") == :ok
+        end
+      end)
+
+      wait_for_broadcast_tasks()
+
+      assert Repo.aggregate(Aprsme.BadPacket, :count) == 3
+    end
+
+    test "stores an identical malformed line only once", %{unique: unique} do
+      raw = "totally invalid data #{unique} repeated"
+
+      capture_log(fn ->
+        for _ <- 1..5 do
+          assert Aprsme.Is.dispatch(raw) == :ok
+        end
+      end)
+
+      wait_for_broadcast_tasks()
+
+      assert Repo.aggregate(Aprsme.BadPacket, :count) == 1
+    end
+
+    test "well-formed packets still reach the producer while the budget is exhausted", %{unique: unique} do
+      Logger.configure(level: :debug)
+
+      flood_log =
+        capture_log(fn ->
+          for i <- 1..20 do
+            Aprsme.Is.dispatch("totally invalid data #{unique} #{i}")
+          end
+        end)
+
+      valid_log =
+        capture_log(fn ->
+          assert Aprsme.Is.dispatch("W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#PHG2360 Testing") == :ok
+        end)
+
+      Logger.configure(level: :warning)
+      wait_for_broadcast_tasks()
+
+      # The flood was seen and reported, but only the admitted evidence persisted.
+      assert flood_log =~ "PARSE ERROR"
+      refute valid_log =~ "PARSE ERROR"
+      assert Repo.aggregate(Aprsme.BadPacket, :count) == 3
+    end
+  end
+
   defp wait_for_broadcast_tasks do
     :broadcast_task_pool
     |> Task.Supervisor.children()
@@ -1498,6 +1570,9 @@ defmodule Aprsme.IsTest do
       end
     end)
   end
+
+  defp restore_env(key, nil), do: Application.delete_env(:aprsme, key)
+  defp restore_env(key, value), do: Application.put_env(:aprsme, key, value)
 
   describe "handle_info({:tcp_closed, ...}) with nil timers" do
     test "handles tcp_closed when timers are already nil" do

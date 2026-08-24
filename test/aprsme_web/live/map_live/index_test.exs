@@ -283,6 +283,58 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     end
   end
 
+  describe "bounds validation at the LiveView entrypoints" do
+    test "rejects a non-finite longitude viewport without crashing", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      assert render_hook(view, "bounds_changed", %{
+               "bounds" => %{"north" => 90.0, "south" => -90.0, "east" => 1.0e9, "west" => -1.0e9}
+             })
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "rejects out-of-range, non-numeric, and inverted bounds", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      assert render_hook(view, "bounds_changed", %{
+               "bounds" => %{"north" => 100.0, "south" => 20.0, "east" => 10.0, "west" => 0.0}
+             })
+
+      assert render_hook(view, "bounds_changed", %{
+               "bounds" => %{"north" => "abc", "south" => 20.0, "east" => 10.0, "west" => 0.0}
+             })
+
+      assert render_hook(view, "bounds_changed", %{
+               "bounds" => %{"north" => 20.0, "south" => 30.0, "east" => 10.0, "west" => 0.0}
+             })
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "rejects invalid bounds via the update_map_state path", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 34.0, "lng" => -95.0},
+               "zoom" => 10,
+               "bounds" => %{"north" => 90.0, "south" => -90.0, "east" => 1.0e9, "west" => -1.0e9}
+             })
+
+      assert render(view) =~ "aprs-map"
+    end
+
+    test "accepts a valid antimeridian viewport", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      assert render_hook(view, "bounds_changed", %{
+               "bounds" => %{"north" => 30.0, "south" => 20.0, "east" => -170.0, "west" => 170.0}
+             })
+
+      assert render(view) =~ "aprs-map"
+    end
+  end
+
   describe "MapLive.Index message handlers via send/2" do
     test "responds to :clear_rf_path by pushing clear event", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)

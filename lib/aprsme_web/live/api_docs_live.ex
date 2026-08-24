@@ -4,6 +4,23 @@ defmodule AprsmeWeb.ApiDocsLive do
   """
   use AprsmeWeb, :live_view
 
+  alias AprsmeWeb.Plugs.RateLimiter
+
+  # Shared with the REST API's `:api` pipeline (see router.ex). The tester is
+  # mounted on the ordinary browser LiveView session, so it never traverses that
+  # pipeline — apply the same per-IP quota here and deliberately reuse the same
+  # ETS key ("rate_limit:<ip>") so a client cannot reset its 100/min allowance
+  # by switching from REST to this LiveView tester.
+  @api_rate_limit_scale 60_000
+  @api_rate_limit_limit 100
+  @api_rate_limit_prefix "rate_limit"
+
+  # In addition to the shared per-IP allowance, each socket gets its own budget
+  # so a single socket cannot exhaust the shared IP bucket on its own.
+  @socket_rate_limit_scale 60_000
+  @socket_rate_limit_limit 20
+  @socket_rate_limit_prefix "rate_limit_socket"
+
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
@@ -12,7 +29,11 @@ defmodule AprsmeWeb.ApiDocsLive do
        test_callsign: "",
        loading: false,
        api_result: nil,
-       error: nil
+       error: nil,
+       throttled: false,
+       # connect_info only exists during mount, so resolve the client address
+       # here and key the quota off the assign in handle_event/3.
+       client_ip: RateLimiter.extract_socket_ip(socket)
      )}
   end
 
@@ -25,11 +46,24 @@ defmodule AprsmeWeb.ApiDocsLive do
   def handle_event("test_api", %{"callsign" => callsign}, socket) do
     normalized_callsign = callsign |> String.trim() |> String.upcase()
 
-    if normalized_callsign == "" do
-      {:noreply, assign(socket, error: "Please enter a callsign")}
-    else
-      send(self(), {:call_api, normalized_callsign})
-      {:noreply, assign(socket, loading: true, error: nil, api_result: nil)}
+    cond do
+      normalized_callsign == "" ->
+        {:noreply, assign(socket, error: "Please enter a callsign")}
+
+      socket.assigns.loading ->
+        # A lookup is already in flight; coalesce the duplicate event rather than
+        # queueing another :call_api message behind it.
+        {:noreply, socket}
+
+      true ->
+        case check_test_api_quota(socket) do
+          :ok ->
+            send(self(), {:call_api, normalized_callsign})
+            {:noreply, assign(socket, loading: true, error: nil, api_result: nil, throttled: false)}
+
+          :throttled ->
+            {:noreply, assign(socket, throttled: true, loading: false)}
+        end
     end
   end
 
@@ -41,6 +75,26 @@ defmodule AprsmeWeb.ApiDocsLive do
 
       {:error, error_message} ->
         {:noreply, assign(socket, loading: false, error: error_message)}
+    end
+  end
+
+  defp check_test_api_quota(socket) do
+    ip = socket.assigns.client_ip
+
+    ip_key = "#{@api_rate_limit_prefix}:#{ip}"
+    socket_key = "#{@socket_rate_limit_prefix}:#{socket.id}"
+
+    with {:allow, _count} <-
+           RateLimiter.check_rate_limit(ip_key, @api_rate_limit_scale, @api_rate_limit_limit),
+         {:allow, _count} <-
+           RateLimiter.check_rate_limit(
+             socket_key,
+             @socket_rate_limit_scale,
+             @socket_rate_limit_limit
+           ) do
+      :ok
+    else
+      {:deny, _retry_after} -> :throttled
     end
   end
 
@@ -916,6 +970,31 @@ defmodule AprsmeWeb.ApiDocsLive do
                     />
                   </svg>
                   <span class="ml-3 text-sm text-red-700 dark:text-red-400">{@error}</span>
+                </div>
+              </div>
+            <% end %>
+
+            <!-- Throttled Feedback -->
+            <%= if @throttled do %>
+              <div class="rounded-md bg-yellow-50 p-4 dark:bg-yellow-500/10 mt-4 max-w-md">
+                <div class="flex">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    class="shrink-0 h-6 w-6 text-yellow-700 dark:text-yellow-400"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="2"
+                      d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
+                    />
+                  </svg>
+                  <span class="ml-3 text-sm text-yellow-700 dark:text-yellow-400">
+                    Too many requests — please wait a moment and try again.
+                  </span>
                 </div>
               </div>
             <% end %>

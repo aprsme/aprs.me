@@ -8,11 +8,15 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
 
   @doc """
   Validate bounds to prevent invalid coordinates.
+
+  Requires canonical, numeric coordinates: latitude in `[-90, 90]` with
+  `north > south`, longitude in `[-180, 180]`. A wrapping viewport
+  (`west > east`) is legal and accepted.
   """
   @spec valid_bounds?(map()) :: boolean()
-  def valid_bounds?(%{north: north, south: south, east: east, west: west})
-      when is_number(north) and is_number(south) and is_number(east) and is_number(west) and north <= 90 and
-             south >= -90 and north > south and east >= -180 and west <= 180, do: true
+  def valid_bounds?(%{north: north, south: south, east: east, west: west}) do
+    latitude?(north) and latitude?(south) and north > south and longitude?(east) and longitude?(west)
+  end
 
   def valid_bounds?(_invalid_bounds), do: false
 
@@ -96,15 +100,38 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
     # Half of 800px width
     lng_offset = degrees_per_pixel * 400
 
+    # Aprsme.SpatialPubSub rejects non-canonical bounds, and at low zoom the
+    # fixed offsets overflow the coordinate range for extreme centers
+    # (lat=89&lng=179&z=1 would emit north: 119.0, east: 219.0), which would
+    # silently drop the viewport's spatial subscription. Latitude saturates at
+    # the poles; longitude wraps across the antimeridian, so an overflowing
+    # viewport comes back as a legal wrapping viewport with west > east.
     %{
-      north: center.lat + lat_offset,
-      south: center.lat - lat_offset,
-      east: center.lng + lng_offset,
-      west: center.lng - lng_offset
+      north: clamp_latitude(center.lat + lat_offset),
+      south: clamp_latitude(center.lat - lat_offset),
+      east: wrap_longitude(center.lng + lng_offset),
+      west: wrap_longitude(center.lng - lng_offset)
     }
   end
 
   # Private helper functions
+
+  defp latitude?(value), do: is_number(value) and value >= -90 and value <= 90
+
+  defp longitude?(value), do: is_number(value) and value >= -180 and value <= 180
+
+  defp clamp_latitude(lat) when is_number(lat), do: lat |> max(-90.0) |> min(90.0)
+
+  # Fold an out-of-range longitude back into [-180, 180]. The generated spans
+  # are always well under 360 degrees, so wrapping preserves the viewport's
+  # width and only changes which side of the antimeridian each edge sits on.
+  defp wrap_longitude(lng) when is_number(lng) and lng >= -180.0 and lng <= 180.0, do: lng
+
+  defp wrap_longitude(lng) when is_number(lng) do
+    shifted = :math.fmod(lng + 180.0, 360.0)
+    positive = if shifted < 0.0, do: shifted + 360.0, else: shifted
+    positive - 180.0
+  end
 
   defp compare_bounds_maps(b1, b2) do
     Enum.all?([:north, :south, :east, :west], fn key ->

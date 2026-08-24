@@ -10,10 +10,20 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    # Allow metrics scraping from Prometheus (via kube-apiserver pod proxy)
-    # and from the monitoring namespace
+    # Allow metrics scraping from Prometheus pods in the monitoring namespace.
+    #
+    # NetworkPolicy is additive and port-level only: it cannot restrict access
+    # to the /metrics path. A separate authenticated metrics listener would be
+    # required for that. This policy only narrows WHO may reach TCP 4000 — the
+    # Prometheus scraper pods in the monitoring namespace — while the separate
+    # ingress-nginx web policy continues to admit the same port for HTTP.
     - from:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
       ports:
         - port: 4000
           protocol: TCP

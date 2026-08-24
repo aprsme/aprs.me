@@ -213,8 +213,8 @@ defmodule Aprsme.SpatialPubSubTest do
     end
   end
 
-  describe "ensure_float branches via register_viewport" do
-    test "accepts integer bounds (ensure_float integer clause)" do
+  describe "coordinate coercion via register_viewport" do
+    test "accepts integer bounds" do
       client = "int-bounds-#{System.unique_integer([:positive])}"
 
       bounds = %{north: 41, south: 40, east: -73, west: -74}
@@ -222,12 +222,12 @@ defmodule Aprsme.SpatialPubSubTest do
       SpatialPubSub.unregister_client(client)
     end
 
-    test "ensure_float fallback handles bogus atom values without crashing" do
+    test "rejects bogus atom values instead of coercing them to zero" do
       client = "bogus-#{System.unique_integer([:positive])}"
-      # Atoms aren't covered by the binary/integer/float clauses; fall through to 0.0.
+      # Atoms are not numeric; they must be rejected, not silently read as 0.0.
       bounds = %{north: :unknown, south: :unknown, east: :unknown, west: :unknown}
-      assert {:ok, _topic} = SpatialPubSub.register_viewport(client, bounds)
-      SpatialPubSub.unregister_client(client)
+      assert {:error, :invalid_bounds} = SpatialPubSub.register_viewport(client, bounds)
+      refute Map.has_key?(:sys.get_state(SpatialPubSub).clients, client)
     end
 
     test "registering the same client_id twice replaces the prior entry" do
@@ -254,6 +254,127 @@ defmodule Aprsme.SpatialPubSubTest do
 
       SpatialPubSub.unregister_client(a)
       SpatialPubSub.unregister_client(b)
+    end
+  end
+
+  describe "bounds validation" do
+    # SpatialPubSub is the authoritative validation boundary for viewport
+    # bounds: it is a single globally named GenServer that also serialises every
+    # packet broadcast, so an oversized or nonsensical viewport must be refused
+    # before any state mutation or grid materialisation.
+
+    setup do
+      client = "validate-#{System.unique_integer([:positive])}"
+      on_exit(fn -> SpatialPubSub.unregister_client(client) end)
+      %{client: client}
+    end
+
+    defp cells_for(client_id) do
+      state = :sys.get_state(SpatialPubSub)
+
+      for {grid_key, members} <- state.spatial_index, MapSet.member?(members, client_id), do: grid_key
+    end
+
+    invalid_bounds = [
+      {"non-numeric string coordinate", %{north: "abc", south: 0.0, east: 1.0, west: 0.0}},
+      {"string with trailing garbage", %{north: "41.0abc", south: 40.0, east: -73.0, west: -74.0}},
+      {"nil coordinate", %{north: nil, south: 0.0, east: 1.0, west: 0.0}},
+      {"atom coordinate", %{north: :inf, south: 0.0, east: 1.0, west: 0.0}},
+      {"non-finite magnitude string", %{north: "1.0e309", south: 0.0, east: 1.0, west: 0.0}},
+      {"inverted latitude ordering", %{north: 10.0, south: 20.0, east: 1.0, west: 0.0}},
+      {"latitude above 90", %{north: 90.5, south: 0.0, east: 1.0, west: 0.0}},
+      {"latitude below -90", %{north: 0.0, south: -90.5, east: 1.0, west: 0.0}},
+      {"longitude above 180", %{north: 1.0, south: 0.0, east: 180.5, west: 0.0}},
+      {"longitude below -180", %{north: 1.0, south: 0.0, east: 1.0, west: -180.5}},
+      {"oversized longitude span", %{north: 1.0, south: 0.0, east: 1.0e9, west: -1.0e9}},
+      {"oversized latitude span", %{north: 1.0e9, south: -1.0e9, east: 1.0, west: 0.0}},
+      {"missing keys", %{north: 1.0, south: 0.0}},
+      {"not a map", "north=1"}
+    ]
+
+    for {label, bounds} <- invalid_bounds do
+      test "register_viewport rejects #{label}", %{client: client} do
+        assert {:error, :invalid_bounds} = SpatialPubSub.register_viewport(client, unquote(Macro.escape(bounds)))
+
+        # The error path must leave no trace in any of the server's indexes.
+        state = :sys.get_state(SpatialPubSub)
+        refute Map.has_key?(state.clients, client)
+        refute Map.has_key?(state.client_topics, client)
+        assert cells_for(client) == []
+      end
+
+      test "update_viewport rejects #{label}", %{client: client} do
+        good = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+        assert {:ok, _topic} = SpatialPubSub.register_viewport(client, good)
+
+        assert {:error, :invalid_bounds} = SpatialPubSub.update_viewport(client, unquote(Macro.escape(bounds)))
+
+        # A rejected update must not corrupt a healthy subscription: the old
+        # bounds and the old spatial-index membership both survive.
+        assert :sys.get_state(SpatialPubSub).clients[client].bounds == good
+        assert Enum.sort(cells_for(client)) == [{40, -74}, {40, -73}, {41, -74}, {41, -73}]
+      end
+    end
+
+    test "a rejected update leaves the client able to receive packets in its original viewport", %{client: client} do
+      good = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+      assert {:ok, topic} = SpatialPubSub.register_viewport(client, good)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      assert {:error, :invalid_bounds} =
+               SpatialPubSub.update_viewport(client, %{north: 1.0e9, south: -1.0e9, east: 1.0e9, west: -1.0e9})
+
+      assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5, sender: "STILL_HERE"})
+      assert_receive {:spatial_packet, %{sender: "STILL_HERE"}}, 1_000
+    end
+
+    test "an antimeridian viewport is accepted and yields the wrapped longitude cells", %{client: client} do
+      assert {:ok, _topic} =
+               SpatialPubSub.register_viewport(client, %{north: 10.0, south: -10.0, east: -170.0, west: 170.0})
+
+      longitudes = client |> cells_for() |> Enum.map(fn {_lat, lon} -> lon end) |> Enum.uniq() |> Enum.sort()
+
+      # west > east crosses the date line: the cell set wraps through ±180
+      # rather than spanning the whole globe the long way round.
+      assert Enum.min(longitudes) == -180
+      assert Enum.max(longitudes) == 180
+      refute Enum.any?(longitudes, fn lon -> lon > -170 and lon < 170 end)
+      assert length(longitudes) == 22
+    end
+
+    test "a whole-globe canonical viewport is accepted at the cell cap", %{client: client} do
+      assert {:ok, _topic} =
+               SpatialPubSub.register_viewport(client, %{north: 90.0, south: -90.0, east: 180.0, west: -180.0})
+
+      # 180 x 360 cell spans is exactly @max_grid_cells; the inclusive grid is
+      # one cell wider per axis.
+      assert length(cells_for(client)) == 181 * 361
+    end
+
+    test "an oversized viewport is refused without materialising its grid", %{client: client} do
+      # A pre-fix request of this size built a Cartesian-product list of ~1.4e18
+      # cells inside the globally shared server. Rejection must be arithmetic,
+      # so it returns effectively instantly.
+      {microseconds, result} =
+        :timer.tc(fn ->
+          SpatialPubSub.register_viewport(client, %{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9})
+        end)
+
+      assert result == {:error, :invalid_bounds}
+      assert microseconds < 500_000
+      assert Process.alive?(Process.whereis(SpatialPubSub))
+    end
+
+    test "numeric strings and integers are still accepted", %{client: client} do
+      assert {:ok, _topic} =
+               SpatialPubSub.register_viewport(client, %{north: "41.0", south: "40", east: -73, west: "-74.0"})
+
+      assert :sys.get_state(SpatialPubSub).clients[client].bounds == %{
+               north: 41.0,
+               south: 40.0,
+               east: -73.0,
+               west: -74.0
+             }
     end
   end
 

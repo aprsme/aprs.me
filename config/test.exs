@@ -21,7 +21,7 @@ config :aprsme, Aprsme.PromEx, disabled: true
 
 config :aprsme, Aprsme.Repo,
   username: "postgres",
-  password: "postgres",
+  password: System.get_env("POSTGRES_PASSWORD", "postgres"),
   hostname: System.get_env("PGHOST", "localhost"),
   database: "aprsme_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
@@ -52,12 +52,13 @@ config :aprsme, :cleanup_scheduler, enabled: false
 # Speed up ConnectionManager init in test environment
 config :aprsme, :connection_manager_init_delay, 0
 
-# Skip the progressive login backoff so failed-login tests stay fast.
-# Aprsme.Accounts.LoginThrottle.delay_for_failure/2 is unit-tested directly.
+# Skip the progressive backoff on credential-verifying events so the auth tests
+# stay fast. The delay computations are unit-tested directly instead.
 config :aprsme, :login_delay_step_ms, 0
 
 # Configure the packets module to use the mock in tests
 config :aprsme, :packets_module, Aprsme.PacketsMock
+config :aprsme, :settings_delay_step_ms, 0
 
 # Disable APRS-IS external connections and clustering in test environment
 config :aprsme,

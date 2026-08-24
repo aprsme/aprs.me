@@ -4,6 +4,12 @@ defmodule Aprsme.Workers.PacketCleanupWorker do
 
   Cleans up old `bad_packets` records via standard DELETE. Packet partition
   retention is owned exclusively by `Aprsme.PartitionManager`.
+
+  Retention here is age-based only and is deliberately not the growth bound for
+  `badpackets`: the insert rate is bounded at admission by
+  `Aprsme.Packets.admit_bad_packet/1`, which deduplicates and rate-limits
+  malformed evidence before it is ever written. This worker only reclaims space
+  from evidence that was admitted and has since aged out.
   """
 
   import Ecto.Query

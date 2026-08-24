@@ -14,6 +14,7 @@ defmodule AprsmeWeb.MapLive.Events do
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
+  alias AprsmeWeb.MapLive.BoundsUpdater
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.Navigation
@@ -412,18 +413,22 @@ defmodule AprsmeWeb.MapLive.Events do
 
   defp process_bounds_from_params(socket, params) do
     case Map.get(params, "bounds") do
-      %{"north" => north, "south" => south, "east" => east, "west" => west} ->
-        map_bounds = %{north: north, south: south, east: east, west: west}
-
-        if should_process_bounds?(socket, map_bounds) do
-          send(self(), {:process_bounds_update, map_bounds})
-        end
-
-        socket
-
-      _ ->
-        socket
+      nil -> socket
+      bounds -> dispatch_validated_bounds(socket, BoundsUpdater.validate_bounds(bounds))
     end
+  end
+
+  defp dispatch_validated_bounds(socket, {:ok, map_bounds}) do
+    if should_process_bounds?(socket, map_bounds) do
+      send(self(), {:process_bounds_update, map_bounds})
+    end
+
+    socket
+  end
+
+  defp dispatch_validated_bounds(socket, :error) do
+    Logger.warning("Rejected invalid map bounds from update_map_state")
+    socket
   end
 
   defp should_process_bounds?(socket, new_bounds) do

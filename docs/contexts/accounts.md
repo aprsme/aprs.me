@@ -36,12 +36,13 @@ Handles user registration, authentication, email confirmation, password reset, a
 - `change_user_registration/2` — Changeset for registration form
 
 ### Authentication
-- `get_user_by_email_and_password/2` — Verify credentials
+- `authenticate_user/3` — Verify credentials for a client IP; layered throttling via `Aprsme.Accounts.LoginThrottle`
 - `generate_user_session_token/1` — Create session token
 - `get_user_by_session_token/1` — Lookup user from token
 - `delete_user_session_token/1` — Logout
 
 ### Email Confirmation
+- `resend_confirmation_instructions/3` — Throttled public resend; response is indistinguishable for unknown, confirmed and unconfirmed addresses
 - `deliver_user_confirmation_instructions/2` — Send confirmation email
 - `confirm_user/1` — Mark user as confirmed
 
@@ -52,8 +53,9 @@ Handles user registration, authentication, email confirmation, password reset, a
 
 ### Account Settings
 - `change_user_email/2`, `update_user_email/2` — Email change flow
-- `change_user_callsign/2`, `update_user_callsign/3` — Callsign management
-- `change_user_password/2`, `update_user_password/3` — Password change
+- `change_user_callsign/2`, `update_user_callsign/4` — Callsign management
+- `change_user_password/2`, `update_user_password/4` — Password change
+- `apply_user_email/4`, `credential_attempt_allowed?/2` — Password-verifying settings ops, bounded by one shared per-(IP, user) budget
 
 ## Email Delivery
 

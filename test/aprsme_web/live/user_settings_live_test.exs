@@ -236,4 +236,86 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       assert result =~ "does not match password"
     end
   end
+
+  describe "shared credential attempt budget" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      {:ok, conn: conn, user: user}
+    end
+
+    test "the email, callsign and password forms draw on one budget", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      # Ten failed attempts spread across the three forms. If each form had its
+      # own budget, none of them would be exhausted yet.
+      for _ <- 1..4, do: refute(submit_wrong_password(lv, "#email_form") =~ "Too many password attempts")
+      for _ <- 1..3, do: refute(submit_wrong_password(lv, "#callsign_form") =~ "Too many password attempts")
+      for _ <- 1..3, do: refute(submit_wrong_password(lv, "#password_form") =~ "Too many password attempts")
+
+      # The next attempt is refused whichever form it arrives on.
+      assert submit_wrong_password(lv, "#callsign_form") =~ "Too many password attempts"
+      assert submit_wrong_password(lv, "#email_form") =~ "Too many password attempts"
+      assert submit_wrong_password(lv, "#password_form") =~ "Too many password attempts"
+
+      # Even the correct password is refused, so no verification is performed
+      # and nothing is applied.
+      result =
+        lv
+        |> form("#callsign_form", %{
+          "current_password" => valid_user_password(),
+          "user" => %{"callsign" => "W9NEW"}
+        })
+        |> render_submit()
+
+      assert result =~ "Too many password attempts"
+      assert Accounts.get_user!(user.id).callsign == user.callsign
+    end
+
+    test "a proven password releases the budget", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      for _ <- 1..9, do: submit_wrong_password(lv, "#callsign_form")
+
+      lv
+      |> form("#callsign_form", %{
+        "current_password" => valid_user_password(),
+        "user" => %{"callsign" => "W9NEW"}
+      })
+      |> render_submit()
+
+      # Nine failures leave one attempt in the budget, and proving the password
+      # releases it again.
+      flash = assert_redirect(lv, ~p"/users/settings")
+      assert flash["info"] == "Callsign updated successfully."
+      assert Accounts.get_user!(user.id).callsign == "W9NEW"
+    end
+  end
+
+  defp submit_wrong_password(lv, "#email_form" = form_id) do
+    lv
+    |> form(form_id, %{
+      "current_password" => "wrong-password-123",
+      "user" => %{"email" => unique_user_email()}
+    })
+    |> render_submit()
+  end
+
+  defp submit_wrong_password(lv, "#callsign_form" = form_id) do
+    lv
+    |> form(form_id, %{"current_password" => "wrong-password-123", "user" => %{"callsign" => "W9NEW"}})
+    |> render_submit()
+  end
+
+  defp submit_wrong_password(lv, "#password_form" = form_id) do
+    lv
+    |> form(form_id, %{
+      "current_password" => "wrong-password-123",
+      "user" => %{
+        "password" => "New valid password1!",
+        "password_confirmation" => "New valid password1!"
+      }
+    })
+    |> render_submit()
+  end
 end

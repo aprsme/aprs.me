@@ -80,6 +80,20 @@ spec:
                   key: SECRET_KEY_BASE
             - name: RELEASE_VALIDATE_COMPILE_ENV
               value: "false"
+            - name: DB_SSL
+              # Database TLS is required; fail closed rather than fall back to
+              # plaintext. Kept literal so the repository states the
+              # requirement instead of relying on the opaque aprs-db Secret.
+              value: "true"
+            - name: DB_CA_CERT_FILE
+              # PEM CA bundle that chains to the database server certificate.
+              # Optional: when unset, runtime.exs falls back to the bundled
+              # castore public CA store (insufficient for a private-CA DB).
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-db
+                  key: DB_CA_CERT_FILE
+                  optional: true
           envFrom:
             - secretRef:
                 name: aprs-db
@@ -173,6 +187,20 @@ spec:
                 secretKeyRef:
                   name: aprs-secrets
                   key: RESEND_API_KEY
+            - name: DB_SSL
+              # Database TLS is required; fail closed rather than fall back to
+              # plaintext. Kept literal so the repository states the
+              # requirement instead of relying on the opaque aprs-db Secret.
+              value: "true"
+            - name: DB_CA_CERT_FILE
+              # PEM CA bundle that chains to the database server certificate.
+              # Optional: when unset, runtime.exs falls back to the bundled
+              # castore public CA store (insufficient for a private-CA DB).
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-db
+                  key: DB_CA_CERT_FILE
+                  optional: true
           envFrom:
             - secretRef:
                 name: aprs-db

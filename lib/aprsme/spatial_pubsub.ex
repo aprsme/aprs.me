@@ -5,10 +5,12 @@ defmodule Aprsme.SpatialPubSub do
   """
   use GenServer
 
-  require Logger
-
   # Grid size in degrees for spatial indexing
   @grid_size 1.0
+  # Defensive ceiling on the number of grid cells one viewport may materialise.
+  # 180 x 360 = 64_800 is the whole globe at @grid_size 1.0; the bound also
+  # guards against future @grid_size reductions producing unbounded work.
+  @max_grid_cells 64_800
   # Maximum number of concurrent clients
   @max_clients 10_000
 
@@ -18,6 +20,11 @@ defmodule Aprsme.SpatialPubSub do
 
   @doc """
   Register a client with their current viewport bounds.
+
+  Returns `{:ok, topic}` on success, `{:error, :invalid_bounds}` when the
+  bounds are invalid, `{:error, :client_limit_exceeded}` when the maximum
+  number of clients is reached, or `{:error, :not_running}` when the server is
+  not running.
   """
   def register_viewport(client_id, bounds) do
     with_server({:error, :not_running}, fn ->
@@ -40,6 +47,11 @@ defmodule Aprsme.SpatialPubSub do
 
   @doc """
   Update a client's viewport bounds.
+
+  Returns `:ok` on success, `{:error, :invalid_bounds}` when the new bounds are
+  invalid, `{:error, :not_registered}` when the client is unknown,
+  `{:error, :unbounded_client}` when the client has no viewport filter, or
+  `{:error, :not_running}` when the server is not running.
   """
   def update_viewport(client_id, bounds) do
     with_server({:error, :not_running}, fn ->
@@ -120,26 +132,32 @@ defmodule Aprsme.SpatialPubSub do
     if map_size(state.clients) >= @max_clients do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
-      topic = subscriber_topic(client_id)
+      case validate_bounds(bounds) do
+        {:error, :invalid_bounds} ->
+          {:reply, {:error, :invalid_bounds}, state}
 
-      state = replace_existing_client(state, client_id)
+        {:ok, validated_bounds} ->
+          topic = subscriber_topic(client_id)
 
-      ref = Process.monitor(pid)
+          state = replace_existing_client(state, client_id)
 
-      client_info = %{
-        bounds: normalize_bounds(bounds),
-        topic: topic,
-        pid: pid,
-        monitor_ref: ref
-      }
+          ref = Process.monitor(pid)
 
-      new_state =
-        state
-        |> put_client(client_id, client_info)
-        |> update_spatial_index(client_id, client_info.bounds)
-        |> increment_clients_count()
+          client_info = %{
+            bounds: validated_bounds,
+            topic: topic,
+            pid: pid,
+            monitor_ref: ref
+          }
 
-      {:reply, {:ok, topic}, new_state}
+          new_state =
+            state
+            |> put_client(client_id, client_info)
+            |> update_spatial_index(client_id, validated_bounds)
+            |> increment_clients_count()
+
+          {:reply, {:ok, topic}, new_state}
+      end
     end
   end
 
@@ -174,20 +192,27 @@ defmodule Aprsme.SpatialPubSub do
         {:reply, {:error, :unbounded_client}, state}
 
       client_info ->
-        # Remove old spatial index entries
-        old_bounds = client_info.bounds
-        state = remove_from_spatial_index(state, client_id, old_bounds)
+        case validate_bounds(bounds) do
+          {:error, :invalid_bounds} ->
+            # Validate before mutating: a rejected update must leave the
+            # previous bounds and spatial-index membership untouched.
+            {:reply, {:error, :invalid_bounds}, state}
 
-        # Update with new bounds
-        normalized_bounds = normalize_bounds(bounds)
-        updated_client = %{client_info | bounds: normalized_bounds}
+          {:ok, validated_bounds} ->
+            # Remove old spatial index entries
+            old_bounds = client_info.bounds
+            state = remove_from_spatial_index(state, client_id, old_bounds)
 
-        new_state =
-          state
-          |> put_in([:clients, client_id], updated_client)
-          |> update_spatial_index(client_id, normalized_bounds)
+            # Update with new bounds
+            updated_client = %{client_info | bounds: validated_bounds}
 
-        {:reply, :ok, new_state}
+            new_state =
+              state
+              |> put_in([:clients, client_id], updated_client)
+              |> update_spatial_index(client_id, validated_bounds)
+
+            {:reply, :ok, new_state}
+        end
     end
   end
 
@@ -272,18 +297,90 @@ defmodule Aprsme.SpatialPubSub do
 
   # Private functions
 
-  defp normalize_bounds(%{north: n, south: s, east: e, west: w}) do
-    %{
-      north: ensure_float(n),
-      south: ensure_float(s),
-      east: ensure_float(e),
-      west: ensure_float(w)
-    }
+  # Validates and canonicalises a viewport bounds map. Returns `{:ok, bounds}`
+  # when the bounds are safe to index, or `{:error, :invalid_bounds}` otherwise.
+  # Every coordinate must be a finite number (integers, floats and numeric
+  # strings are accepted; `nil`, NaN and infinities are rejected), latitude must
+  # be within `[-90, 90]` with `south <= north`, longitude must be within
+  # `[-180, 180]` (`west > east` is allowed and means the viewport crosses the
+  # antimeridian), and the resulting grid-cell count must fit within
+  # `@max_grid_cells`. Validation runs before any state mutation or range
+  # materialisation so a rejected request can never allocate.
+  defp validate_bounds(%{north: n, south: s, east: e, west: w}) do
+    with {:ok, north} <- coerce_coord(n),
+         {:ok, south} <- coerce_coord(s),
+         {:ok, east} <- coerce_coord(e),
+         {:ok, west} <- coerce_coord(w),
+         :ok <- validate_latitude(south, north),
+         :ok <- validate_longitude(west, east),
+         :ok <- validate_cell_count(north, south, east, west) do
+      {:ok, %{north: north, south: south, east: east, west: west}}
+    end
   end
 
-  defp normalize_bounds(invalid) do
-    Logger.warning("normalize_bounds called with invalid bounds map: #{inspect(invalid)}")
-    %{north: 0.0, south: 0.0, east: 0.0, west: 0.0}
+  defp validate_bounds(_invalid), do: {:error, :invalid_bounds}
+
+  # Coerces a single coordinate to a float. Integers, floats and fully numeric
+  # strings are accepted; everything else (including `nil` and partially numeric
+  # strings) is rejected rather than silently substituted.
+  #
+  # A successful coercion cannot yield a non-finite value: the VM raises on
+  # arithmetic that would produce NaN or an infinity, so no Erlang float is ever
+  # non-finite, and `Float.parse/1` answers `:error` for "nan", "inf" and
+  # overflowing literals such as "1.0e309".
+  defp coerce_coord(value) when is_integer(value), do: {:ok, value * 1.0}
+  defp coerce_coord(value) when is_float(value), do: {:ok, value}
+
+  defp coerce_coord(value) when is_binary(value) do
+    case Float.parse(value) do
+      {f, ""} -> {:ok, f}
+      _ -> {:error, :invalid_bounds}
+    end
+  end
+
+  defp coerce_coord(_value), do: {:error, :invalid_bounds}
+
+  defp validate_latitude(south, north) when south <= north and south >= -90.0 and north <= 90.0, do: :ok
+
+  defp validate_latitude(_south, _north), do: {:error, :invalid_bounds}
+
+  defp validate_longitude(west, east) when west >= -180.0 and west <= 180.0 and east >= -180.0 and east <= 180.0,
+    do: :ok
+
+  defp validate_longitude(_west, _east), do: {:error, :invalid_bounds}
+
+  defp validate_cell_count(north, south, east, west) do
+    if cell_count(north, south, east, west) > @max_grid_cells do
+      {:error, :invalid_bounds}
+    else
+      :ok
+    end
+  end
+
+  # Sizes the grid a viewport would occupy purely arithmetically, without
+  # building a range or list, so an oversized request is rejected before it can
+  # allocate. Both axes are measured as cell spans; the inclusive materialised
+  # grid is one cell wider per axis, which is why the whole globe measures
+  # 180 x 360 = @max_grid_cells here. A viewport crossing the antimeridian is
+  # measured as its two longitude spans.
+  defp cell_count(north, south, east, west) do
+    min_lat_cell = floor(south / @grid_size)
+    max_lat_cell = floor(north / @grid_size)
+    min_lon_cell = floor(west / @grid_size)
+    max_lon_cell = floor(east / @grid_size)
+
+    lat_cells = max_lat_cell - min_lat_cell
+
+    lon_cells =
+      if min_lon_cell > max_lon_cell do
+        max_positive = floor(180.0 / @grid_size)
+        min_negative = floor(-180.0 / @grid_size)
+        max_positive - min_lon_cell + (max_lon_cell - min_negative)
+      else
+        max_lon_cell - min_lon_cell
+      end
+
+    lat_cells * lon_cells
   end
 
   defp ensure_float(val) when is_binary(val) do
@@ -381,6 +478,10 @@ defmodule Aprsme.SpatialPubSub do
     end
   end
 
+  # Precondition: `bounds` has already passed `validate_bounds/1`, so every
+  # coordinate is a finite float within `[-90, 90]` latitude / `[-180, 180]`
+  # longitude, `south <= north`, and the cell count is known to fit within
+  # `@max_grid_cells`.
   defp get_intersecting_grid_cells(%{north: n, south: s, east: e, west: w}) do
     min_lat_cell = floor(s / @grid_size)
     max_lat_cell = floor(n / @grid_size)

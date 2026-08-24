@@ -22,6 +22,11 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   @neighbor_limit 10
 
+  # Server-side statement timeout for the month-wide aggregation queries. A
+  # single pathological request must not be able to hold a database connection
+  # open indefinitely.
+  @aggregation_statement_timeout_ms 15_000
+
   # APRS Q-construct descriptions (APRS-IS codes)
   @q_constructs %{
     "qAC" => "qAC (APRS-IS connection)",
@@ -69,6 +74,14 @@ defmodule AprsmeWeb.InfoLive.Show do
   def mount(%{"callsign" => callsign}, _session, socket) do
     normalized_callsign = Callsign.normalize(callsign)
 
+    if Callsign.valid?(normalized_callsign) do
+      mount_valid(normalized_callsign, socket)
+    else
+      mount_invalid(socket)
+    end
+  end
+
+  defp mount_valid(normalized_callsign, socket) do
     # Subscribe to callsign-specific topic for live updates
     _ =
       if connected?(socket) do
@@ -95,6 +108,25 @@ defmodule AprsmeWeb.InfoLive.Show do
       |> assign(:other_ssids, other_ssids)
 
     send(self(), :load_aggregations)
+
+    {:ok, socket}
+  end
+
+  defp mount_invalid(socket) do
+    # Reject malformed path segments before any subscription, database read, or
+    # aggregation is scheduled. The page renders the same "no data" state as an
+    # unknown-but-valid callsign so the response does not reveal whether the
+    # input was invalid versus simply absent.
+    socket =
+      socket
+      |> assign(:callsign, "")
+      |> assign(:packet, nil)
+      |> assign(:neighbors, [])
+      |> assign(:heard_by_stations, [])
+      |> assign(:stations_heard_by, [])
+      |> assign(:has_weather_packets, false)
+      |> assign(:other_ssids, [])
+      |> assign(:page_title, "APRS station")
 
     {:ok, socket}
   end
@@ -322,6 +354,23 @@ defmodule AprsmeWeb.InfoLive.Show do
   defp normalize_bearing(b) when b < 0, do: b + 360
   defp normalize_bearing(b), do: b
 
+  defp query_with_statement_timeout(query, params) do
+    timeout_s = div(@aggregation_statement_timeout_ms, 1000)
+
+    result =
+      Repo.transaction(fn ->
+        # SET LOCAL is scoped to this transaction and reverts when it ends, so
+        # the pooled connection is never left carrying a lingering timeout.
+        _ = Repo.query!("SET LOCAL statement_timeout = '#{timeout_s}s'")
+        Repo.query(query, params)
+      end)
+
+    case result do
+      {:ok, query_result} -> query_result
+      {:error, error} -> {:error, error}
+    end
+  end
+
   defp get_heard_by_stations(callsign, locale) do
     # Get packets from the last month where this callsign was heard on RF
     one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
@@ -419,7 +468,7 @@ defmodule AprsmeWeb.InfoLive.Show do
     LIMIT 50
     """
 
-    case Repo.query(query, [callsign, one_month_ago]) do
+    case query_with_statement_timeout(query, [callsign, one_month_ago]) do
       {:ok, result} ->
         result.rows
         |> Enum.map(fn row -> map_digipeater_row(row, locale) end)
@@ -456,14 +505,17 @@ defmodule AprsmeWeb.InfoLive.Show do
         lat,
         lon,
         location,
-        -- Extract the first digipeater from the path more efficiently
+        -- Match the callsign as the literal "CALLSIGN*" digipeat marker. It was
+        -- previously concatenated into POSIX regex operands (`~` / `substring`);
+        -- position() keeps the bound callsign out of any regex engine so a
+        -- metacharacter payload can never broaden the month-wide path scan.
         CASE
-          WHEN path ~ ($1 || '\\*') THEN
-            substring(path from ($1 || '\\*'))
+          WHEN position($1 || '*' in path) > 0 THEN
+            $1 || '*'
           ELSE NULL
         END as first_digipeater
       FROM packets
-      WHERE path ~ ($1 || '\\*')
+      WHERE position($1 || '*' in path) > 0
         AND received_at >= $2
         AND path IS NOT NULL
         AND path != ''
@@ -513,7 +565,7 @@ defmodule AprsmeWeb.InfoLive.Show do
     LIMIT 50
     """
 
-    case Repo.query(query, [callsign, one_month_ago]) do
+    case query_with_statement_timeout(query, [callsign, one_month_ago]) do
       {:ok, result} ->
         result.rows
         |> Enum.map(fn row -> map_station_heard_row(row, locale) end)

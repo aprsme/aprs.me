@@ -119,6 +119,50 @@ if config_env() == :prod do
 
   db_telemetry_enabled = db_telemetry_bool.("DB_TELEMETRY_ENABLED", false)
 
+  # Database TLS. Production database traffic may traverse a shared network,
+  # so TLS with peer verification is required by default. An operator who has
+  # arranged an otherwise-protected path may opt out with DB_SSL=false, but
+  # that must be an explicit, deliberate choice — the default stays secure.
+  # When TLS is enabled, the server certificate must chain to a trusted CA
+  # (DB_CA_CERT_FILE overrides the bundled castore public CA store) and match
+  # the database hostname. Startup fails closed if no CA trust material is
+  # available rather than silently downgrading to plaintext.
+  db_ssl =
+    if System.get_env("DB_SSL") == "false" do
+      false
+    else
+      cacertfile =
+        System.get_env("DB_CA_CERT_FILE") ||
+          case :code.priv_dir(:castore) do
+            {:error, _} -> nil
+            dir -> Path.join(dir, "cacerts.pem")
+          end
+
+      if is_nil(cacertfile) || not File.exists?(cacertfile) do
+        raise """
+        Database TLS is required (set DB_SSL=false only after arranging an
+        otherwise-protected network path) but no CA trust store is available.
+        Set DB_CA_CERT_FILE to a PEM CA bundle that chains to the database
+        server certificate.
+        """
+      end
+
+      db_host = database_url |> URI.parse() |> Map.get(:host)
+
+      if is_nil(db_host) do
+        raise "DATABASE_URL has no host; cannot verify the database server certificate."
+      end
+
+      [
+        verify: :verify_peer,
+        cacertfile: cacertfile,
+        server_name_indication: String.to_charlist(db_host),
+        customize_hostname_check: [
+          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+        ]
+      ]
+    end
+
   # ## Configuring the mailer
   #
   config :aprsme, Aprsme.Mailer,
@@ -127,8 +171,7 @@ if config_env() == :prod do
 
   config :aprsme, Aprsme.Repo,
     url: database_url,
-    # Disable SSL/TLS for database connections
-    ssl: System.get_env("DB_SSL", "false") == "true",
+    ssl: db_ssl,
     # Increased pool size for better concurrency (was 25)
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "45"),
     # Increased timeout for ARM system under load

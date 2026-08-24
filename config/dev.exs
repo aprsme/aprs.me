@@ -9,7 +9,9 @@ config :aprsme, Aprsme.Repo,
   # watchers to your application. For example, we use it
   # with esbuild to bundle .js and .css sources.
   username: "postgres",
-  password: "postgres",
+  # Matches POSTGRES_PASSWORD in .devcontainer/.env when running in the
+  # devcontainer; falls back to the local default on a bare workstation.
+  password: System.get_env("POSTGRES_PASSWORD", "postgres"),
   hostname: "localhost",
   database: "aprsme_dev",
   stacktrace: true,

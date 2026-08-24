@@ -4,6 +4,16 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
 
+  setup do
+    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
+    :ok
+  end
+
   describe "ApiDocsLive" do
     test "renders the API documentation page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/api", on_error: :warn)
@@ -208,6 +218,57 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       rendered = render(lv)
       assert rendered =~ "K9MSG"
       assert rendered =~ "Hello"
+    end
+  end
+
+  describe "rate limiting" do
+    test "past the shared IP quota, test_api performs no lookup and surfaces a throttled state", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      # Seed the shared REST/IP bucket for the address the socket actually
+      # resolved at mount, so the tester and the REST controller observe the
+      # same exhausted allowance. Reading the assign avoids guessing how
+      # LiveViewTest populates peer_data.
+      client_ip = :sys.get_state(lv.pid).socket.assigns.client_ip
+      Aprsme.RateLimiter.set("rate_limit:#{client_ip}", 60_000, 100)
+
+      lv
+      |> element("#test-api-form")
+      |> render_change(%{"callsign" => "K5ABC-9"})
+
+      rendered =
+        lv
+        |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K5ABC-9"})
+        |> render_submit()
+
+      assert rendered =~ "please wait a moment"
+
+      # No :call_api message was enqueued, so no lookup result can ever appear.
+      :ok = Process.sleep(50)
+      refute render(lv) =~ "JSON Response"
+    end
+
+    test "while a lookup is in flight, further test_api events do not enqueue", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      # Deterministically mark a lookup as in-flight so the next event must be
+      # coalesced rather than enqueueing another :call_api message.
+      :sys.replace_state(lv.pid, fn state ->
+        %{assigns: assigns} = state.socket
+        socket = %{state.socket | assigns: Map.put(assigns, :loading, true)}
+        %{state | socket: socket}
+      end)
+
+      lv
+      |> element("#test-api-form")
+      |> render_change(%{"callsign" => "K5ABC-9"})
+
+      lv
+      |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K5ABC-9"})
+      |> render_submit()
+
+      assert {:messages, messages} = Process.info(lv.pid, :messages)
+      refute Enum.any?(messages, &match?({:call_api, _}, &1))
     end
   end
 end

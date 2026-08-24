@@ -60,6 +60,9 @@ gleam@@compile.erl
 # Expert language server directory
 /.expert
 .envrc.local
+
+# Per-developer devcontainer secrets (see .devcontainer/.env.example)
+.devcontainer/.env
 .worktrees/
 
 # Nix development environment state

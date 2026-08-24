@@ -25,6 +25,15 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
       refute BoundsUtils.valid_bounds?(%{north: 10.0, south: -91.0, east: 10.0, west: -10.0})
     end
 
+    test "rejects bounds with out-of-range longitude" do
+      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 0.0, east: 181.0, west: -10.0})
+      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 0.0, east: 10.0, west: -181.0})
+    end
+
+    test "accepts a wrapping viewport" do
+      assert BoundsUtils.valid_bounds?(pacific_bounds())
+    end
+
     test "rejects non-map input" do
       refute BoundsUtils.valid_bounds?(nil)
       refute BoundsUtils.valid_bounds?(%{})
@@ -196,6 +205,44 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
       bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(%{lat: 0.0, lng: 0.0}, 5)
       assert_in_delta bounds.north, -bounds.south, 0.0001
       assert_in_delta bounds.east, -bounds.west, 0.0001
+    end
+
+    test "extreme center at low zoom stays canonical and wraps the antimeridian" do
+      # Zoom 1 adds a fixed +/-30 lat, +/-40 lng offset: an unclamped result
+      # would be north: 119.0, east: 219.0, which SpatialPubSub rejects.
+      bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(%{lat: 89.0, lng: 179.0}, 1)
+
+      assert bounds.north == 90.0
+      assert_in_delta bounds.south, 59.0, 0.0001
+      # 219 folds back across the antimeridian, so the viewport wraps.
+      assert_in_delta bounds.east, -141.0, 0.0001
+      assert_in_delta bounds.west, 139.0, 0.0001
+      assert bounds.west > bounds.east
+      assert BoundsUtils.valid_bounds?(bounds)
+    end
+
+    test "extreme southwest center at low zoom stays canonical" do
+      bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(%{lat: -89.0, lng: -179.0}, 1)
+
+      assert bounds.south == -90.0
+      assert_in_delta bounds.north, -59.0, 0.0001
+      assert_in_delta bounds.west, 141.0, 0.0001
+      assert_in_delta bounds.east, -139.0, 0.0001
+      assert BoundsUtils.valid_bounds?(bounds)
+    end
+
+    test "generated bounds are canonical for every center and zoom" do
+      for lat <- [-90.0, -89.0, -45.0, 0.0, 45.0, 89.0, 90.0],
+          lng <- [-180.0, -179.0, -90.0, 0.0, 90.0, 179.0, 180.0],
+          zoom <- 1..20 do
+        bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(%{lat: lat, lng: lng}, zoom)
+
+        assert bounds.north <= 90.0 and bounds.north >= -90.0
+        assert bounds.south <= 90.0 and bounds.south >= -90.0
+        assert bounds.south <= bounds.north
+        assert bounds.east >= -180.0 and bounds.east <= 180.0
+        assert bounds.west >= -180.0 and bounds.west <= 180.0
+      end
     end
   end
 

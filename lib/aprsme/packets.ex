@@ -14,6 +14,7 @@ defmodule Aprsme.Packets do
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
   alias Aprsme.Packets.QueryBuilder
+  alias Aprsme.RateLimiter
   alias Aprsme.Repo
 
   require Logger
@@ -297,6 +298,68 @@ defmodule Aprsme.Packets do
       attempted_at: DateTime.utc_now()
     })
     |> Repo.insert()
+  end
+
+  # Parse failures from the APRS-IS feed would otherwise start one unbounded
+  # task plus one BadPacket insert per malformed line, letting a hostile feed
+  # exhaust BEAM processes, the database pool, and storage. `admit_bad_packet/1`
+  # gates persistence behind a fixed-window budget in the ETS-backed
+  # Aprsme.RateLimiter: identical evidence is deduplicated and a global budget
+  # bounds the insert rate. Exhausted budgets shed the evidence (dropped and
+  # counted via telemetry) instead of storing it.
+  @bad_packet_window to_timeout(minute: 1)
+
+  # Distinct malformed lines stored globally per window.
+  @default_bad_packet_global_limit 60
+
+  # Identical evidence stored per window; 1 records a given line only once.
+  @bad_packet_dedup_limit 1
+
+  @doc """
+  Admission control for malformed-packet evidence.
+
+  Returns `:ok` when the evidence may be persisted, or `:shed` when it must be
+  dropped. A shed result has already been counted via the
+  `[:aprsme, :bad_packet, :shed]` telemetry event.
+  """
+  @spec admit_bad_packet(map() | String.t()) :: :ok | :shed
+  def admit_bad_packet(packet_data) do
+    raw = raw_packet_string(packet_data)
+
+    case RateLimiter.hit(line_key(raw), @bad_packet_window, @bad_packet_dedup_limit) do
+      {:allow, _} ->
+        case RateLimiter.hit(global_key(), @bad_packet_window, global_limit()) do
+          {:allow, _} ->
+            :ok
+
+          {:deny, _} ->
+            shed_bad_packet(:global_budget)
+            :shed
+        end
+
+      {:deny, _} ->
+        shed_bad_packet(:duplicate)
+        :shed
+    end
+  end
+
+  defp line_key(raw), do: "badpacket:line:" <> evidence_hash(raw)
+
+  defp global_key, do: Application.get_env(:aprsme, :bad_packet_global_key, "badpacket:global")
+
+  defp global_limit do
+    Application.get_env(:aprsme, :bad_packet_global_limit, @default_bad_packet_global_limit)
+  end
+
+  defp evidence_hash(raw) do
+    :sha256
+    |> :crypto.hash(raw)
+    |> Base.url_encode64(padding: false)
+    |> binary_part(0, 16)
+  end
+
+  defp shed_bad_packet(reason) do
+    :telemetry.execute([:aprsme, :bad_packet, :shed], %{count: 1}, %{reason: reason})
   end
 
   defp raw_packet_string(data) when is_binary(data), do: Aprsme.EncodingUtils.sanitize_string(data)
@@ -713,21 +776,34 @@ defmodule Aprsme.Packets do
   @doc """
   Gets historical packets for a callsign or wildcard callsign pattern.
 
+  The query must start with a meaningful literal prefix (see
+  `validate_search_prefix/1`): empty, bare-wildcard, leading-wildcard and
+  interior-wildcard patterns are rejected with an empty result, so a
+  match-all query can never scan the entire retained history.
+
   Results are raw `Packet` structs ordered ascending by `received_at`.
   """
   @spec get_callsign_history(String.t(), integer(), pos_integer()) :: [Packet.t()]
   def get_callsign_history(callsign, hours_back, limit \\ 1000)
       when is_binary(callsign) and is_integer(hours_back) and is_integer(limit) do
-    pattern = callsign_history_pattern(callsign)
-    since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
+    case validate_search_prefix(callsign) do
+      {:ok, _prefix} ->
+        pattern = callsign_history_pattern(callsign)
+        since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
-    Repo.all(
-      from p in Packet,
-        where: p.received_at >= ^since,
-        where: ilike(p.sender, ^pattern) or ilike(p.base_callsign, ^pattern),
-        order_by: [asc: p.received_at],
-        limit: ^limit
-    )
+        Repo.all(
+          from p in Packet,
+            where: p.received_at >= ^since,
+            where: ilike(p.sender, ^pattern) or ilike(p.base_callsign, ^pattern),
+            order_by: [asc: p.received_at],
+            limit: ^limit
+        )
+
+      {:error, reason} ->
+        Logger.warning("Rejecting callsign history query #{inspect(callsign)}: #{inspect(reason)}")
+
+        []
+    end
   end
 
   @doc """

@@ -637,25 +637,30 @@ defmodule Aprsme.Is do
 
       {:error, :invalid_packet} ->
         Logger.debug("PARSE ERROR: invalid packet")
-
-        Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
-          Aprsme.Packets.store_bad_packet(message, %{
-            message: "Invalid packet format",
-            type: "ParseError"
-          })
-        end)
-
-        :ok
+        handle_malformed(message, %{message: "Invalid packet format", type: "ParseError"})
 
       {:error, error} ->
         Logger.debug("PARSE ERROR: " <> to_string(error))
-
-        Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
-          Aprsme.Packets.store_bad_packet(message, %{message: error, type: "ParseError"})
-        end)
-
-        :ok
+        handle_malformed(message, %{message: error, type: "ParseError"})
     end
+  end
+
+  # Route malformed evidence through the BadPacket admission budget before any
+  # asynchronous work is spawned. Under a flood, admit/1 sheds: the drop is
+  # counted and neither a task nor a database insert happens.
+  defp handle_malformed(message, error) do
+    _ =
+      case Aprsme.Packets.admit_bad_packet(message) do
+        :ok ->
+          Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+            Aprsme.Packets.store_bad_packet(message, error)
+          end)
+
+        :shed ->
+          :ok
+      end
+
+    :ok
   end
 
   @spec update_packet_stats(PacketStats.t(), integer()) :: PacketStats.t()

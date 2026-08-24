@@ -8,6 +8,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   alias Aprsme.Packets
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
+  alias AprsmeWeb.MapLive.BoundsUpdater
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.RfPath
@@ -17,6 +18,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   require Logger
 
   @max_historical_packets 5000
+
+  # Lowest zoom ceiling — also the floor applied to a non-canonical (oversized)
+  # viewport so it can never inflate the database row limit.
+  @min_historical_packets 100
 
   # Viewport-based loading limits by zoom level
   @zoom_packet_limits %{
@@ -117,6 +122,27 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     assign(socket, :pending_batch_tasks, [])
   end
 
+  @doc """
+  Historical packet budget for a viewport: a function of the validated viewport
+  area and the map zoom, hard-capped at `@max_historical_packets`.
+
+  The zoom ceiling governs how much detail a zoom level should reveal. The
+  validated area is a secondary bound: an oversized viewport — larger than the
+  whole globe, which the entrypoint validator already rejects — is floored to
+  `@min_historical_packets` so it can never inflate the database row limit.
+  """
+  @spec packet_limit(integer(), map()) :: pos_integer()
+  def packet_limit(zoom, bounds) do
+    area_ceiling =
+      if BoundsUpdater.viewport_area(bounds) <= BoundsUpdater.max_viewport_area() do
+        @max_historical_packets
+      else
+        @min_historical_packets
+      end
+
+    min(get_packet_limit_for_zoom(zoom), area_ceiling)
+  end
+
   # Private functions
 
   defp get_packet_limit_for_zoom(zoom) do
@@ -131,12 +157,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   defp do_load_historical_batch(%{assigns: %{map_bounds: nil}} = socket, _batch_offset), do: socket
 
   defp do_load_historical_batch(%{assigns: %{map_bounds: bounds}} = socket, batch_offset) do
-    bounds_list = [
-      bounds.west,
-      bounds.south,
-      bounds.east,
-      bounds.north
-    ]
+    # Clamp defensively so a non-canonical viewport can never inflate the
+    # database query's spatial extent, even if it slipped past the entrypoint.
+    query_bounds = BoundsUpdater.clamp_bounds(bounds)
+
+    bounds_list = [query_bounds.west, query_bounds.south, query_bounds.east, query_bounds.north]
 
     # Calculate zoom-based batch size - higher zoom = smaller batches for faster response
     zoom = socket.assigns.map_zoom || 5
@@ -147,10 +172,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     # max_packets_for_zoom rows.)
     packets_so_far = batch_offset * batch_size
 
-    # Get total packet limit based on zoom level
-    max_packets_for_zoom = get_packet_limit_for_zoom(zoom)
+    # Budget is a function of the validated viewport area and zoom, hard-capped
+    # at @max_historical_packets.
+    max_packets_for_zoom = packet_limit(zoom, bounds)
 
-    # Check if we've reached the zoom-based limit
+    # Check if we've reached the packet budget
     if packets_so_far >= max_packets_for_zoom do
       # This exit skips process_loaded_packets, whose final-batch branch is
       # what pushes the heat map — push it here too, or dense low-zoom views

@@ -93,4 +93,141 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
       refute result.assigns.needs_initial_historical_load
     end
   end
+
+  describe "validate_bounds/1" do
+    test "normalizes a canonical viewport across string/atom/number inputs" do
+      bounds = %{"north" => 34, "south" => "32.0", "east" => -95, "west" => "-97.0"}
+
+      assert BoundsUpdater.validate_bounds(bounds) == {:ok, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}}
+    end
+
+    test "accepts an antimeridian viewport" do
+      bounds = %{north: 30.0, south: 20.0, east: -170.0, west: 170.0}
+
+      assert BoundsUpdater.validate_bounds(bounds) == {:ok, bounds}
+    end
+
+    test "rejects non-numeric, nil, NaN and infinity coordinates" do
+      assert :error = BoundsUpdater.validate_bounds(%{north: "abc", south: 20.0, east: -170.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: nil, south: 20.0, east: -170.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: "NaN", south: 20.0, east: -170.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: "Infinity", south: 20.0, east: -170.0, west: 170.0})
+    end
+
+    test "rejects out-of-range latitude and longitude" do
+      assert :error = BoundsUpdater.validate_bounds(%{north: 100.0, south: 20.0, east: -170.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: 20.0, south: -100.0, east: -170.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: 190.0, west: 170.0})
+      assert :error = BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: -170.0, west: -190.0})
+    end
+
+    test "rejects south > north" do
+      assert :error = BoundsUpdater.validate_bounds(%{north: 20.0, south: 30.0, east: -170.0, west: 170.0})
+    end
+
+    test "rejects an oversized viewport" do
+      assert :error = BoundsUpdater.validate_bounds(%{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9})
+    end
+  end
+
+  describe "viewport_area/1" do
+    test "honors antimeridian wrap" do
+      area = BoundsUpdater.viewport_area(%{north: 30.0, south: 20.0, east: -170.0, west: 170.0})
+
+      assert_in_delta area, 200.0, 0.0001
+    end
+
+    test "returns zero for a degenerate viewport" do
+      assert BoundsUpdater.viewport_area(%{north: 30.0, south: 30.0, east: -170.0, west: 170.0}) == 0.0
+    end
+  end
+
+  describe "clamp_bounds/1" do
+    test "clamps out-of-range coordinates to the canonical range" do
+      clamped = BoundsUpdater.clamp_bounds(%{north: 100.0, south: -100.0, east: 190.0, west: -190.0})
+
+      assert clamped == %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
+    end
+  end
+
+  describe "handle_bounds_update/2 rejection" do
+    test "rejects invalid bounds and leaves the socket untouched" do
+      socket = build_socket(%{map_bounds: @bounds})
+
+      {:noreply, result} =
+        BoundsUpdater.handle_bounds_update(%{north: "abc", south: 20.0, east: -170.0, west: 170.0}, socket)
+
+      assert result == socket
+    end
+
+    test "rejects an oversized viewport without touching prior bounds" do
+      socket = build_socket(%{map_bounds: @bounds})
+
+      {:noreply, result} =
+        BoundsUpdater.handle_bounds_update(%{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9}, socket)
+
+      assert result == socket
+      assert result.assigns.map_bounds == @bounds
+    end
+
+    test "does not overwrite pending bounds while historical loading is in flight" do
+      socket = build_socket(%{map_bounds: @bounds, historical_loading: true, pending_bounds: @bounds})
+
+      {:noreply, result} =
+        BoundsUpdater.handle_bounds_update(%{north: 34.0, south: 32.0, east: 1.0e9, west: -97.0}, socket)
+
+      assert result.assigns.pending_bounds == @bounds
+    end
+
+    test "accepts a valid viewport and schedules a debounced update" do
+      socket = build_socket(%{map_bounds: @bounds})
+      new_bounds = %{"north" => "34.5", "south" => "32.5", "east" => "-94.5", "west" => "-96.5"}
+
+      {:noreply, result} = BoundsUpdater.handle_bounds_update(new_bounds, socket)
+
+      assert is_reference(result.assigns.bounds_update_timer)
+      assert result.assigns.pending_bounds == %{north: 34.5, south: 32.5, east: -94.5, west: -96.5}
+      # The debounce must not apply the new bounds yet.
+      assert result.assigns.map_bounds == @bounds
+      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
+    end
+
+    test "accepts an antimeridian viewport" do
+      socket = build_socket(%{map_bounds: @bounds})
+
+      {:noreply, result} =
+        BoundsUpdater.handle_bounds_update(%{north: 30.0, south: 20.0, east: -170.0, west: 170.0}, socket)
+
+      assert result.assigns.pending_bounds == %{north: 30.0, south: 20.0, east: -170.0, west: 170.0}
+      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
+    end
+  end
+
+  describe "process_bounds_update/2 rejection" do
+    test "invalid bounds run no subscription update and no historical query" do
+      socket =
+        build_socket(%{
+          map_bounds: @bounds,
+          needs_initial_historical_load: true,
+          loading_generation: 7
+        })
+
+      result = BoundsUpdater.process_bounds_update(%{north: 100.0, south: 0.0, east: 1.0, west: 0.0}, socket)
+
+      assert result == socket
+      assert result.assigns.map_bounds == @bounds
+      # loading_generation only advances when progressive loading actually starts.
+      assert result.assigns.loading_generation == 7
+      assert result.assigns.needs_initial_historical_load
+    end
+
+    test "invalid bounds from a stale message leave prior bounds intact" do
+      socket = build_socket(%{map_bounds: @bounds, loading_generation: 2})
+
+      result = BoundsUpdater.process_bounds_update(%{north: 34.0, south: 32.0, east: "east", west: -97.0}, socket)
+
+      assert result == socket
+      assert result.assigns.loading_generation == 2
+    end
+  end
 end

@@ -60,6 +60,17 @@ defmodule Aprsme.BadPacketTest do
       refute changeset.valid?
       assert %{raw_packet: ["can't be blank"]} = errors_on(changeset)
     end
+
+    test "truncates raw_packet to the max stored length" do
+      long_raw = String.duplicate("A", 1000)
+
+      changeset = BadPacket.changeset(%BadPacket{}, %{raw_packet: long_raw})
+
+      assert changeset.valid?
+      truncated = get_change(changeset, :raw_packet)
+      assert String.length(truncated) == 512
+      assert String.starts_with?(long_raw, truncated)
+    end
   end
 
   describe "recent/2" do

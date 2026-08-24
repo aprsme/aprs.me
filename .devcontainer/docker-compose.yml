@@ -8,10 +8,10 @@ services:
       - elixir-deps:/workspace/deps
       - elixir-build:/workspace/_build
     environment:
-      - DATABASE_URL=ecto://postgres:postgres@db/aprsme_dev
+      - DATABASE_URL=ecto://postgres:${POSTGRES_PASSWORD}@db/aprsme_dev
       - MIX_TEST_PARTITION=${MIX_TEST_PARTITION:-1}
       - PGUSER=postgres
-      - PGPASSWORD=postgres
+      - PGPASSWORD=${POSTGRES_PASSWORD}
       - PGDATABASE=aprsme_dev
       - PGHOST=db
     depends_on:
@@ -24,12 +24,21 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # The password is NOT committed. Compose fails with a clear error if
+      # POSTGRES_PASSWORD is unset rather than booting a database with a known
+      # credential. Put it in .devcontainer/.env (see .env.example).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .devcontainer/.env}
       POSTGRES_DB: aprsme_dev
     volumes:
+      # NOTE: this named volume persists across container recreation, so any
+      # change made to the database (including an unauthorized one) survives a
+      # rebuild. Remove the volume to reset the database.
       - postgres-data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # The 127.0.0.1 prefix is load-bearing: it binds the published port to
+      # loopback only, so adjacent hosts on the LAN cannot reach PostgreSQL.
+      # Do not change this to "5432:5432" (which would bind 0.0.0.0).
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s

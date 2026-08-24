@@ -124,6 +124,59 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
       stats = BroadcastTaskSupervisor.get_stats()
       assert Map.has_key?(stats, :active_tasks)
     end
+
+    test "sheds once the advertised concurrency ceiling is reached" do
+      test_pid = self()
+      original_pool_size = :persistent_term.get({BroadcastTaskSupervisor, :pool_size}, 0)
+      :persistent_term.put({BroadcastTaskSupervisor, :pool_size}, 2)
+
+      blocker = fn ->
+        fn ->
+          send(test_pid, {:started, self()})
+
+          receive do
+            :release -> :ok
+          after
+            5_000 -> :ok
+          end
+        end
+      end
+
+      try do
+        assert {:ok, _} = BroadcastTaskSupervisor.async_execute(blocker.())
+        assert {:ok, _} = BroadcastTaskSupervisor.async_execute(blocker.())
+
+        assert_receive {:started, first}, 1_000
+        assert_receive {:started, second}, 1_000
+
+        # Ceiling reached: further work is shed rather than queued or blocked.
+        assert :dropped = BroadcastTaskSupervisor.async_execute(fn -> send(test_pid, :leaked) end)
+        refute_receive :leaked, 100
+
+        # Freeing a slot restores admission.
+        send(first, :release)
+        send(second, :release)
+
+        wait_until_in_flight_below(2)
+
+        assert {:ok, _} = BroadcastTaskSupervisor.async_execute(fn -> send(test_pid, :admitted) end)
+        assert_receive :admitted, 1_000
+      after
+        :persistent_term.put({BroadcastTaskSupervisor, :pool_size}, original_pool_size)
+      end
+    end
+
+    test "releases its slot when the function raises" do
+      capture_log(fn ->
+        before = BroadcastTaskSupervisor.get_stats().in_flight
+
+        {:ok, _pid} = BroadcastTaskSupervisor.async_execute(fn -> raise "Test error" end)
+
+        wait_until_in_flight_below(before + 1)
+
+        assert BroadcastTaskSupervisor.get_stats().in_flight <= before
+      end)
+    end
   end
 
   describe "get_stats/0" do
@@ -198,6 +251,22 @@ defmodule Aprsme.BroadcastTaskSupervisorTest do
       {:perf_test, _} -> receive_all_messages(count + 1)
     after
       100 -> count
+    end
+  end
+
+  # Poll until fewer than `target` async_execute slots are held. Slot release
+  # happens in the task's `after` block, so it is observable but not immediate.
+  defp wait_until_in_flight_below(target, attempts \\ 100) do
+    cond do
+      BroadcastTaskSupervisor.get_stats().in_flight < target ->
+        :ok
+
+      attempts == 0 ->
+        flunk("async_execute slots were never released")
+
+      true ->
+        Process.sleep(10)
+        wait_until_in_flight_below(target, attempts - 1)
     end
   end
 end
