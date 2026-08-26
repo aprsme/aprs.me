@@ -45,22 +45,15 @@ spec:
           protocol: TCP
     # Database egress (PgBouncer + direct PostgreSQL).
     #
-    # Two destinations on purpose, because this manifest is reconciled by both
-    # clusters' ArgoCD from the same branch:
+    # 10.42.0.1 is the cni0 gateway on hz — the address a pod uses to reach a
+    # listener bound to the host. PgBouncer answers on 6432 and PostgreSQL
+    # directly on 5432; the app goes through the pooler.
     #
-    #   10.0.19.30  db.w5isp.com, on the home LAN — what home-cluster uses.
-    #   10.42.0.1   the cni0 gateway on hz, which is how a pod there reaches
-    #               PgBouncer on the host. hz has no route to 10.0.19.30, and
-    #               home-cluster has nothing at 10.42.0.1 (its pod CIDR is
-    #               10.244.0.0/16), so each cluster only ever uses its own.
-    #
-    # Listing both keeps a push safe in either direction: narrowing this to hz
-    # alone would sever the live home-cluster pod from its database the moment
-    # ArgoCD synced it, before the app had moved. Drop the 10.0.19.30 entry
-    # once aprs.me is settled on hz and the home-cluster Application is gone.
+    # db.w5isp.com (10.0.19.30) was listed here alongside it during the move
+    # off home-cluster, so that a push could not sever the live pod there from
+    # its database before the app had migrated. aprs.me now runs only on hz and
+    # that Application is gone, so the entry has been dropped.
     - to:
-        - ipBlock:
-            cidr: 10.0.19.30/32
         - ipBlock:
             cidr: 10.42.0.1/32
       ports:
