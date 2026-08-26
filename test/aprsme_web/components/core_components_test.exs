@@ -129,6 +129,52 @@ defmodule AprsmeWeb.CoreComponentsTest do
 
       refute html =~ ~s(aria-label="close")
     end
+
+    test "renders only the status icon that matches the kind" do
+      info =
+        render_component(&CoreComponents.flash/1, %{
+          id: "flash-info",
+          kind: :info,
+          title: "Saved",
+          flash: %{"info" => "ok"},
+          close: true,
+          autoshow: false
+        })
+
+      error =
+        render_component(&CoreComponents.flash/1, %{
+          id: "flash-error",
+          kind: :error,
+          title: "Failed",
+          flash: %{"error" => "nope"},
+          close: true,
+          autoshow: false
+        })
+
+      # Distinguishing path data from the vendored information-circle/exclamation-circle icons.
+      assert info =~ "m11.25 11.25"
+      refute info =~ "M12 9v3.75"
+      assert error =~ "M12 9v3.75"
+      refute error =~ "m11.25 11.25"
+    end
+
+    test "binds dismissal to the close button only and targets the flash id" do
+      html =
+        render_component(&CoreComponents.flash/1, %{
+          id: "flash-3",
+          kind: :info,
+          title: nil,
+          flash: %{"info" => "hi"},
+          close: true,
+          autoshow: false
+        })
+
+      [container_tag | _] = String.split(html, ">", parts: 2)
+
+      refute container_tag =~ "lv:clear-flash"
+      assert html =~ "lv:clear-flash"
+      assert html =~ "#flash-3"
+    end
   end
 
   describe "table/1 row id branches via safe_row_id" do
@@ -355,6 +401,89 @@ defmodule AprsmeWeb.CoreComponentsTest do
     end
   end
 
+  describe "input/1 error associations" do
+    test "points the control at the rendered error" do
+      html =
+        render_component(&CoreComponents.input/1, %{
+          id: "user_email",
+          name: "user[email]",
+          type: "text",
+          label: "Email",
+          value: "",
+          errors: ["is invalid"]
+        })
+
+      assert html =~ ~s(id="user_email")
+      assert html =~ ~s(aria-invalid="true")
+      assert html =~ ~s(aria-describedby="user_email-error")
+      assert html =~ ~s(id="user_email-error")
+    end
+
+    test "omits the aria hooks when the field has no errors" do
+      html =
+        render_component(&CoreComponents.input/1, %{
+          id: "user_email",
+          name: "user[email]",
+          type: "text",
+          label: "Email",
+          value: "a@b",
+          errors: []
+        })
+
+      refute html =~ "aria-invalid"
+      refute html =~ "aria-describedby"
+    end
+
+    test "falls back to the name for the control id so the label stays associated" do
+      html =
+        render_component(&CoreComponents.input/1, %{
+          name: "callsign",
+          type: "text",
+          label: "Callsign",
+          value: "",
+          errors: ["is required"]
+        })
+
+      assert html =~ ~s(for="callsign")
+      assert html =~ ~s(id="callsign")
+      assert html =~ ~s(aria-describedby="callsign-error")
+    end
+
+    test "select associates its errors" do
+      html =
+        render_component(&CoreComponents.input/1, %{
+          id: "color",
+          name: "color",
+          type: "select",
+          label: "Color",
+          value: nil,
+          errors: ["is invalid"],
+          options: [{"Red", "red"}],
+          multiple: false,
+          prompt: nil
+        })
+
+      assert html =~ ~s(aria-describedby="color-error")
+      assert html =~ ~s(id="color-error")
+    end
+
+    test "checkbox renders and associates its errors" do
+      html =
+        render_component(&CoreComponents.input/1, %{
+          id: "tos",
+          name: "tos",
+          type: "checkbox",
+          label: "Accept",
+          value: "false",
+          errors: ["must be accepted"]
+        })
+
+      assert html =~ "must be accepted"
+      assert html =~ ~s(aria-invalid="true")
+      assert html =~ ~s(aria-describedby="tos-error")
+    end
+  end
+
   describe "show/1 and hide/1" do
     test "show/1 composes onto a JS struct" do
       result = CoreComponents.show(%JS{}, "#foo")
@@ -574,6 +703,51 @@ defmodule AprsmeWeb.CoreComponentsTest do
       # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
       assert html =~ "theme-menu" or html =~ "theme"
       # theme_selector renders dropdown or fallback text
+    end
+  end
+
+  describe "navigation/1 current page" do
+    test "marks exactly the matching link with aria-current in every variant" do
+      for variant <- [:horizontal, :vertical, :sidebar] do
+        html = render_component(&CoreComponents.navigation/1, %{variant: variant, current_path: "/about"})
+
+        assert html =~ ~s(aria-current="page")
+        assert length(String.split(html, ~s(aria-current="page"))) == 2
+      end
+    end
+
+    test "home is current on the map route and on a bare-callsign route" do
+      assert render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/"}) =~
+               ~s(aria-current="page")
+
+      assert render_component(&CoreComponents.navigation/1, %{variant: :sidebar, current_path: "/W5ISP-9"}) =~
+               ~s(aria-current="page")
+    end
+
+    test "no link is current on an unrelated page" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/status"})
+
+      refute html =~ "aria-current"
+    end
+
+    test "applies a visible active style alongside aria-current" do
+      sidebar = render_component(&CoreComponents.navigation/1, %{variant: :sidebar, current_path: "/api"})
+      horizontal = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/api"})
+
+      assert sidebar =~ "bg-indigo-50 text-indigo-700"
+      assert horizontal =~ "bg-white/10 text-white"
+    end
+
+    test "log out is never marked as the current page" do
+      html =
+        render_component(&CoreComponents.navigation/1, %{
+          variant: :horizontal,
+          current_user: %{id: 1},
+          current_path: "/users/settings"
+        })
+
+      assert html =~ ~s(aria-current="page")
+      assert length(String.split(html, ~s(aria-current="page"))) == 2
     end
   end
 

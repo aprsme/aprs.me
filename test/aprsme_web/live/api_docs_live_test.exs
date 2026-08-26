@@ -22,6 +22,41 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       assert html =~ "/api/v1/weather/nearby"
     end
 
+    test "the Test API button and callsign input carry disabled styling", %{conn: conn} do
+      {:ok, lv, html} = live(conn, ~p"/api", on_error: :warn)
+
+      # The callsign starts empty, so the submit button renders disabled.
+      assert has_element?(lv, "#test-api-form button[type=submit][disabled]")
+      assert html =~ "disabled:cursor-not-allowed"
+      assert html =~ "disabled:bg-gray-200"
+      assert html =~ "disabled:text-gray-600"
+      assert html =~ "disabled:hover:bg-gray-200"
+      assert html =~ "disabled:bg-gray-100"
+      refute has_element?(lv, "#test-api-form button[aria-busy]")
+
+      # A lookup in flight disables both controls and marks the button busy.
+      # `__changed__` must be touched too, or LiveView's change tracking omits
+      # the button's `aria-busy` binding from the next diff.
+      :sys.replace_state(lv.pid, fn state ->
+        %{assigns: assigns} = state.socket
+
+        assigns =
+          assigns
+          |> Map.put(:loading, true)
+          |> Map.update!(:__changed__, &Map.put(&1, :loading, true))
+
+        %{state | socket: %{state.socket | assigns: assigns}}
+      end)
+
+      lv
+      |> element("#test-api-form")
+      |> render_change(%{"callsign" => "K5ABC-9"})
+
+      assert has_element?(lv, ~s(#test-api-form button[aria-busy="true"]))
+      assert has_element?(lv, "#test-api-form input[disabled]")
+      assert render(lv) =~ "Test API"
+    end
+
     test "update_callsign event updates the callsign input", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 
@@ -60,9 +95,8 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       # The handler sends itself a :call_api message; after it returns the
       # result assign should contain the invalid-format error JSON.
       render(lv)
-      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
-      assert rendered =~ "Test API" or rendered =~ "Testing..."
-      # async result may show either status text depending on timing
+      # The submit button keeps a stable accessible name across loading states.
+      assert rendered =~ "Test API"
 
       # Wait for the async message handler to complete.
       :ok = Process.sleep(50)

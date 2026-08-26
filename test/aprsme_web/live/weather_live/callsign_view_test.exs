@@ -159,6 +159,64 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
     end
   end
 
+  describe "accessibility of the weather history charts" do
+    setup do
+      callsign = "WXA11Y-1"
+
+      _ =
+        packet_fixture(%{
+          sender: callsign,
+          base_callsign: "WXA11Y",
+          ssid: "1",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.0"),
+          has_position: true,
+          has_weather: true,
+          data_type: "weather",
+          temperature: 72.5,
+          humidity: 55.0,
+          pressure: 1013.0,
+          wind_speed: 5.5,
+          wind_direction: 180,
+          rain_1h: 0.0,
+          rain_24h: 0.25
+        })
+
+      {:ok, callsign: callsign}
+    end
+
+    test "every chart canvas has an image role and an accessible name", %{conn: conn, callsign: callsign} do
+      {:ok, _lv, html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+
+      assert html =~ ~s(role="img")
+      assert html =~ ~s(aria-describedby="weather-charts-table-hint")
+      assert html =~ "Temperature and dew point over the last 48 hours"
+      assert html =~ "Humidity over the last 48 hours"
+      assert html =~ "Barometric pressure over the last 48 hours"
+      assert html =~ "Wind speed over the last 48 hours"
+      assert html =~ "Rainfall over the last 48 hours"
+    end
+
+    test "chart values are also rendered as a text table", %{conn: conn, callsign: callsign} do
+      {:ok, _lv, html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+
+      assert html =~ "View data as table"
+      assert html =~ ~s(id="weather-history-table")
+      assert html =~ "Weather observations over the last 48 hours"
+      assert html =~ "(1 most recent sample)"
+      assert html =~ ~s(scope="row")
+    end
+
+    test "the action row stacks below the sm breakpoint", %{conn: conn, callsign: callsign} do
+      {:ok, _lv, html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+
+      assert html =~ "flex flex-col gap-2 sm:flex-row"
+      assert html =~ "w-full items-center justify-center"
+      assert html =~ "sm:w-auto"
+    end
+  end
+
   describe "compare_timestamps branches via :weather_packet broadcasts" do
     setup do
       callsign = "TS-#{System.unique_integer([:positive])}"

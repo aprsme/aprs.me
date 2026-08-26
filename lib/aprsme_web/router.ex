@@ -66,7 +66,11 @@ defmodule AprsmeWeb.Router do
     pipe_through [:browser, :require_authenticated_user, :require_admin_user]
 
     live_session :require_admin_user,
-      on_mount: [{AprsmeWeb.UserAuth, :ensure_admin}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      on_mount: [
+        {AprsmeWeb.UserAuth, :ensure_admin},
+        {AprsmeWeb.LocaleHook, :set_locale},
+        {AprsmeWeb.CurrentPathHook, :set_current_path}
+      ] do
       live "/badpackets", BadPacketsLive.Index, :index
     end
   end
@@ -77,7 +81,11 @@ defmodule AprsmeWeb.Router do
     delete "/users/log_out", UserSessionController, :delete
 
     live_session :current_user,
-      on_mount: [{AprsmeWeb.UserAuth, :mount_current_user}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      on_mount: [
+        {AprsmeWeb.UserAuth, :mount_current_user},
+        {AprsmeWeb.LocaleHook, :set_locale},
+        {AprsmeWeb.CurrentPathHook, :set_current_path}
+      ] do
       live "/users/confirm/:token", UserConfirmationLive, :edit
       live "/users/confirm", UserConfirmationInstructionsLive, :new
     end
@@ -109,7 +117,11 @@ defmodule AprsmeWeb.Router do
     pipe_through [:browser, :auth, :no_store, :redirect_if_user_is_authenticated]
 
     live_session :redirect_if_user_is_authenticated,
-      on_mount: [{AprsmeWeb.UserAuth, :redirect_if_user_is_authenticated}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      on_mount: [
+        {AprsmeWeb.UserAuth, :redirect_if_user_is_authenticated},
+        {AprsmeWeb.LocaleHook, :set_locale},
+        {AprsmeWeb.CurrentPathHook, :set_current_path}
+      ] do
       live "/users/register", UserRegistrationLive, :new
       live "/users/log_in", UserLoginLive, :new
       live "/users/reset_password", UserForgotPasswordLive, :new
@@ -123,7 +135,11 @@ defmodule AprsmeWeb.Router do
     pipe_through [:browser, :no_store, :require_authenticated_user]
 
     live_session :require_authenticated_user,
-      on_mount: [{AprsmeWeb.UserAuth, :ensure_authenticated}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      on_mount: [
+        {AprsmeWeb.UserAuth, :ensure_authenticated},
+        {AprsmeWeb.LocaleHook, :set_locale},
+        {AprsmeWeb.CurrentPathHook, :set_current_path}
+      ] do
       live "/users/settings", UserSettingsLive, :edit
       live "/users/settings/confirm_email/:token", UserSettingsLive, :confirm_email
     end
@@ -134,7 +150,11 @@ defmodule AprsmeWeb.Router do
 
     live_session :regular_pages,
       session: {__MODULE__, :regular_pages_session, []},
-      on_mount: [{AprsmeWeb.UserAuth, :mount_current_user}, {AprsmeWeb.LocaleHook, :set_locale}] do
+      on_mount: [
+        {AprsmeWeb.UserAuth, :mount_current_user},
+        {AprsmeWeb.LocaleHook, :set_locale},
+        {AprsmeWeb.CurrentPathHook, :set_current_path}
+      ] do
       live "/status", StatusLive.Index, :index
       live "/packets", PacketsLive.Index, :index
       live "/packets/:callsign", PacketsLive.CallsignView, :index

@@ -172,11 +172,9 @@ defmodule AprsmeWeb.MapLive.Components do
         box-sizing: border-box;
       }
 
-      @media (prefers-color-scheme: dark) {
-        .slideover-panel {
-          background: rgb(15 23 42); /* slate-900 */
-          box-shadow: -4px 0 16px rgba(0, 0, 0, 0.3);
-        }
+      [data-theme="dark"] .slideover-panel {
+        background: rgb(15 23 42); /* slate-900 */
+        box-shadow: -4px 0 16px rgba(0, 0, 0, 0.3);
       }
 
       /* Ensure proper box-sizing for all children */

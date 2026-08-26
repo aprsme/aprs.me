@@ -32,40 +32,57 @@ defmodule AprsmeWeb.UserSettingsLive do
               phx-submit="update_email"
               phx-change="validate_email"
             >
-              <div :if={@email_changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
+              <div
+                :if={@email_changeset.action == :insert}
+                role="alert"
+                class="rounded-md bg-red-50 p-4 dark:bg-red-500/10"
+              >
                 <p class="text-sm text-red-700 dark:text-red-400">
                   Oops, something went wrong! Please check the errors below.
                 </p>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Email</label>
+                <label for="user_email" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                  Email
+                </label>
                 <div class="mt-2">
                   <input
                     type="email"
+                    id="user_email"
                     name={Phoenix.HTML.Form.input_name(f, :email)}
                     value={Phoenix.HTML.Form.input_value(f, :email) || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@email_changeset.action && Keyword.has_key?(@email_changeset.errors, :email),
+                      if(field_error?(@email_changeset, :email),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter your email"
+                    autocomplete="email"
                     required
+                    {field_aria(@email_changeset, :email, "user_email")}
                   />
                 </div>
-                <p
-                  :if={@email_changeset.action && Keyword.has_key?(@email_changeset.errors, :email)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@email_changeset.errors, :email))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@email_changeset, :email)}
+                    id="user_email-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@email_changeset.errors, :email))}
+                  </p>
+                </div>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Current password</label>
+                <label
+                  for="current_password_for_email"
+                  class="block text-sm/6 font-medium text-gray-900 dark:text-white"
+                >
+                  Current password
+                </label>
                 <div class="mt-2">
                   <input
                     type="password"
@@ -74,21 +91,26 @@ defmodule AprsmeWeb.UserSettingsLive do
                     value={@email_form_current_password || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@email_changeset.action && Keyword.has_key?(@email_changeset.errors, :current_password),
+                      if(field_error?(@email_changeset, :current_password),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter current password"
+                    autocomplete="current-password"
                     required
+                    {field_aria(@email_changeset, :current_password, "current_password_for_email")}
                   />
                 </div>
-                <p
-                  :if={@email_changeset.action && Keyword.has_key?(@email_changeset.errors, :current_password)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@email_changeset.errors, :current_password))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@email_changeset, :current_password)}
+                    id="current_password_for_email-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@email_changeset.errors, :current_password))}
+                  </p>
+                </div>
               </div>
 
               <div>
@@ -114,40 +136,56 @@ defmodule AprsmeWeb.UserSettingsLive do
               phx-submit="update_callsign"
               phx-change="validate_callsign"
             >
-              <div :if={@callsign_changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
+              <div
+                :if={@callsign_changeset.action == :insert}
+                role="alert"
+                class="rounded-md bg-red-50 p-4 dark:bg-red-500/10"
+              >
                 <p class="text-sm text-red-700 dark:text-red-400">
                   Oops, something went wrong! Please check the errors below.
                 </p>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Callsign</label>
+                <label for="user_callsign" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                  Callsign
+                </label>
                 <div class="mt-2">
                   <input
                     type="text"
+                    id="user_callsign"
                     name={Phoenix.HTML.Form.input_name(f, :callsign)}
                     value={Phoenix.HTML.Form.input_value(f, :callsign) || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@callsign_changeset.action && Keyword.has_key?(@callsign_changeset.errors, :callsign),
+                      if(field_error?(@callsign_changeset, :callsign),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter your callsign"
                     required
+                    {field_aria(@callsign_changeset, :callsign, "user_callsign")}
                   />
                 </div>
-                <p
-                  :if={@callsign_changeset.action && Keyword.has_key?(@callsign_changeset.errors, :callsign)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@callsign_changeset.errors, :callsign))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@callsign_changeset, :callsign)}
+                    id="user_callsign-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@callsign_changeset.errors, :callsign))}
+                  </p>
+                </div>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Current password</label>
+                <label
+                  for="current_password_for_callsign"
+                  class="block text-sm/6 font-medium text-gray-900 dark:text-white"
+                >
+                  Current password
+                </label>
                 <div class="mt-2">
                   <input
                     type="password"
@@ -156,21 +194,26 @@ defmodule AprsmeWeb.UserSettingsLive do
                     value={@callsign_form_current_password || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@callsign_changeset.action && Keyword.has_key?(@callsign_changeset.errors, :current_password),
+                      if(field_error?(@callsign_changeset, :current_password),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter current password"
+                    autocomplete="current-password"
                     required
+                    {field_aria(@callsign_changeset, :current_password, "current_password_for_callsign")}
                   />
                 </div>
-                <p
-                  :if={@callsign_changeset.action && Keyword.has_key?(@callsign_changeset.errors, :current_password)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@callsign_changeset.errors, :current_password))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@callsign_changeset, :current_password)}
+                    id="current_password_for_callsign-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@callsign_changeset.errors, :current_password))}
+                  </p>
+                </div>
               </div>
 
               <div>
@@ -199,7 +242,11 @@ defmodule AprsmeWeb.UserSettingsLive do
               phx-submit="update_password"
               phx-trigger-action={@trigger_submit}
             >
-              <div :if={@password_changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
+              <div
+                :if={@password_changeset.action == :insert}
+                role="alert"
+                class="rounded-md bg-red-50 p-4 dark:bg-red-500/10"
+              >
                 <p class="text-sm text-red-700 dark:text-red-400">
                   Oops, something went wrong! Please check the errors below.
                 </p>
@@ -208,59 +255,83 @@ defmodule AprsmeWeb.UserSettingsLive do
               <input type="hidden" name={Phoenix.HTML.Form.input_name(f, :email)} value={@current_email} />
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">New password</label>
+                <label for="user_password" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                  New password
+                </label>
                 <div class="mt-2">
                   <input
                     type="password"
+                    id="user_password"
                     name={Phoenix.HTML.Form.input_name(f, :password)}
                     value={Phoenix.HTML.Form.input_value(f, :password) || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :password),
+                      if(field_error?(@password_changeset, :password),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter new password"
+                    autocomplete="new-password"
                     required
+                    {field_aria(@password_changeset, :password, "user_password")}
                   />
                 </div>
-                <p
-                  :if={@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :password)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@password_changeset.errors, :password))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@password_changeset, :password)}
+                    id="user_password-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@password_changeset.errors, :password))}
+                  </p>
+                </div>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Confirm new password</label>
+                <label
+                  for="user_password_confirmation"
+                  class="block text-sm/6 font-medium text-gray-900 dark:text-white"
+                >
+                  Confirm new password
+                </label>
                 <div class="mt-2">
                   <input
                     type="password"
+                    id="user_password_confirmation"
                     name={Phoenix.HTML.Form.input_name(f, :password_confirmation)}
                     value={Phoenix.HTML.Form.input_value(f, :password_confirmation) || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :password_confirmation),
+                      if(field_error?(@password_changeset, :password_confirmation),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Confirm new password"
+                    autocomplete="new-password"
                     required
+                    {field_aria(@password_changeset, :password_confirmation, "user_password_confirmation")}
                   />
                 </div>
-                <p
-                  :if={@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :password_confirmation)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@password_changeset.errors, :password_confirmation))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@password_changeset, :password_confirmation)}
+                    id="user_password_confirmation-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@password_changeset.errors, :password_confirmation))}
+                  </p>
+                </div>
               </div>
 
               <div>
-                <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Current password</label>
+                <label
+                  for="current_password_for_password"
+                  class="block text-sm/6 font-medium text-gray-900 dark:text-white"
+                >
+                  Current password
+                </label>
                 <div class="mt-2">
                   <input
                     type="password"
@@ -269,21 +340,26 @@ defmodule AprsmeWeb.UserSettingsLive do
                     value={@current_password || ""}
                     class={[
                       "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                      if(@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :current_password),
+                      if(field_error?(@password_changeset, :current_password),
                         do: "outline-red-500 dark:outline-red-400",
                         else: "outline-gray-300 dark:outline-white/10"
                       )
                     ]}
                     placeholder="Enter current password"
+                    autocomplete="current-password"
                     required
+                    {field_aria(@password_changeset, :current_password, "current_password_for_password")}
                   />
                 </div>
-                <p
-                  :if={@password_changeset.action && Keyword.has_key?(@password_changeset.errors, :current_password)}
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
-                >
-                  {translate_error(Keyword.get(@password_changeset.errors, :current_password))}
-                </p>
+                <div class="min-h-[1.75rem]">
+                  <p
+                    :if={field_error?(@password_changeset, :current_password)}
+                    id="current_password_for_password-error"
+                    class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  >
+                    {translate_error(Keyword.get(@password_changeset.errors, :current_password))}
+                  </p>
+                </div>
               </div>
 
               <div>
@@ -438,6 +514,20 @@ defmodule AprsmeWeb.UserSettingsLive do
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
+    end
+  end
+
+  # A non-nil changeset action marks a form that has been validated or
+  # submitted, which is the only point at which errors should be surfaced.
+  defp field_error?(changeset, field), do: !!(changeset.action && Keyword.has_key?(changeset.errors, field))
+
+  # aria-invalid and aria-describedby are omitted entirely while a field is
+  # valid, so assistive technology only hears about live errors.
+  defp field_aria(changeset, field, id) do
+    if field_error?(changeset, field) do
+      ["aria-invalid": "true", "aria-describedby": id <> "-error"]
+    else
+      []
     end
   end
 end

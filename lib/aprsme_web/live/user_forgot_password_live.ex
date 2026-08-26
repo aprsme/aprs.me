@@ -20,13 +20,15 @@ defmodule AprsmeWeb.UserForgotPasswordLive do
         <div class="bg-white px-6 py-12 shadow-sm sm:rounded-lg sm:px-12 dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
           <.simple_form :let={_f} id="reset_password_form" for={%{}} as={:user} phx-submit="send_email">
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Email</label>
+              <label for="user_email" class="block text-sm/6 font-medium text-gray-900 dark:text-white">Email</label>
               <div class="mt-2">
                 <input
                   type="email"
+                  id="user_email"
                   name="user[email]"
                   class="block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
                   placeholder="Enter your email"
+                  autocomplete="email"
                   required
                 />
               </div>

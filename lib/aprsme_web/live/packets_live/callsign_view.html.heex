@@ -1,4 +1,10 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 my-8">
+  <div class="mb-6">
+    <h1 class="text-xl font-bold leading-7 sm:text-2xl">{gettext("Packets for %{callsign}", callsign: @callsign)}</h1>
+    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      {gettext("Up to 100 most recent packets, newest first, updating live as they arrive.")}
+    </p>
+  </div>
   <%= if @error do %>
     <div class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
       <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
@@ -9,17 +15,21 @@
         />
       </svg>
       <div>
-        <h3 class="font-medium">Error</h3>
+        <h2 class="font-medium">{gettext("Error")}</h2>
         <div class="text-sm">
           {@error}
         </div>
       </div>
     </div>
   <% else %>
+    <p class="sr-only" aria-live="polite" role="status">
+      {ngettext("Showing %{count} packet", "Showing %{count} packets", length(@all_packets))}
+    </p>
     <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
       <div class="px-6 py-6">
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
+            <caption class="sr-only">{gettext("Packets for %{callsign}, newest first", callsign: @callsign)}</caption>
             <thead>
               <tr>
                 <th class="sticky top-0 bg-white py-3 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:bg-gray-800/50 dark:text-gray-400">
@@ -73,17 +83,20 @@
                       {packet.data_type}
                     </span>
                   </td>
-                  <td class="whitespace-nowrap py-3 pr-3">
-                    <span class="text-sm font-mono text-gray-700 dark:text-gray-300">
+                  <td class="py-3 pr-3">
+                    <div class="text-sm font-mono text-gray-700 dark:text-gray-300">
                       <% info_field = (Map.get(packet, :data) || %{})["information_field"] || "" %>
                       <%= if String.length(info_field) > 50 do %>
-                        <span title={info_field}>
-                          {String.slice(info_field, 0, 50)}...
-                        </span>
+                        <details class="max-w-md">
+                          <summary class="cursor-pointer whitespace-nowrap" title={info_field}>
+                            {String.slice(info_field, 0, 50)}...
+                          </summary>
+                          <span class="mt-1 block whitespace-normal break-all select-all">{info_field}</span>
+                        </details>
                       <% else %>
                         {info_field}
                       <% end %>
-                    </span>
+                    </div>
                   </td>
                   <td class="whitespace-nowrap py-3 pr-3">
                     <span class="text-xs font-mono text-gray-500 dark:text-gray-400">
@@ -125,7 +138,7 @@
             />
           </svg>
         </div>
-        <h3 class="text-lg font-medium mb-2">No packets found for {@callsign}</h3>
+        <h2 class="text-lg font-medium mb-2">{gettext("No packets found for %{callsign}", callsign: @callsign)}</h2>
         <p class="text-gray-500 dark:text-gray-400">
           Packets will appear here as they are received live or if there are stored packets for this callsign.
         </p>

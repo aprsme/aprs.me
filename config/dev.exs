@@ -12,7 +12,7 @@ config :aprsme, Aprsme.Repo,
   # Matches POSTGRES_PASSWORD in .devcontainer/.env when running in the
   # devcontainer; falls back to the local default on a bare workstation.
   password: System.get_env("POSTGRES_PASSWORD", "postgres"),
-  hostname: "localhost",
+  hostname: System.get_env("PGHOST", "localhost"),
   database: "aprsme_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,

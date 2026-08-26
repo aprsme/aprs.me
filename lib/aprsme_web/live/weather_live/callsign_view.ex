@@ -7,8 +7,15 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
   alias Aprsme.Callsign
   alias AprsmeWeb.MapLive.PacketUtils
+  alias AprsmeWeb.TimeHelpers
   alias AprsmeWeb.TimeUtils
   alias AprsmeWeb.WeatherUnits
+
+  # The charts and their text-table alternative cover the same window as default_time_range/0.
+  @history_hours 48
+
+  # Cap the text alternative: the history query returns up to 500 samples.
+  @table_row_limit 48
 
   @impl true
   def mount(%{"callsign" => callsign}, _session, socket) do
@@ -56,6 +63,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
       |> assign(:weather_history, weather_history)
       |> assign(:weather_history_json, weather_history_json)
       |> assign(:chart_labels, chart_labels)
+      |> assign(:unit_labels, unit_labels)
+      |> assign(:weather_history_hours, @history_hours)
+      |> assign(:weather_table_rows, build_table_rows(weather_history, locale))
 
     {:ok, socket}
   end
@@ -124,6 +134,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
       |> assign(:weather_packet, weather_packet)
       |> assign(:weather_history, weather_history)
       |> assign(:weather_history_json, weather_history_json)
+      |> assign(:weather_table_rows, build_table_rows(weather_history, locale))
 
     # Push event to update all charts with new data
     socket = push_event(socket, "update_weather_charts", %{weather_history: weather_history_json})
@@ -153,36 +164,76 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
   defp convert_weather_history_to_json(weather_history, locale) do
     weather_history
-    |> Enum.map(fn pkt ->
-      dew_point =
-        if is_number(pkt.temperature) and is_number(pkt.humidity) do
-          calc_dew_point(pkt.temperature, pkt.humidity)
-        end
-
-      # Convert units based on locale
-      {temp_value, _} = WeatherUnits.format_temperature(pkt.temperature, locale)
-      {dew_value, _} = if dew_point, do: WeatherUnits.format_temperature(dew_point, locale), else: {nil, nil}
-      {wind_speed_value, _} = WeatherUnits.format_wind_speed(pkt.wind_speed, locale)
-      {rain_1h_value, _} = WeatherUnits.format_rain(pkt.rain_1h, locale)
-      {rain_24h_value, _} = WeatherUnits.format_rain(pkt.rain_24h, locale)
-      {rain_since_midnight_value, _} = WeatherUnits.format_rain(pkt.rain_since_midnight, locale)
-
-      %{
-        timestamp: pkt.received_at,
-        temperature: temp_value,
-        dew_point: dew_value,
-        humidity: pkt.humidity,
-        pressure: pkt.pressure,
-        wind_direction: pkt.wind_direction,
-        wind_speed: wind_speed_value,
-        rain_1h: rain_1h_value,
-        rain_24h: rain_24h_value,
-        rain_since_midnight: rain_since_midnight_value,
-        luminosity: get_in(pkt.data || %{}, ["luminosity"])
-      }
-    end)
+    |> Enum.map(&normalize_sample(&1, locale))
     |> Jason.encode!()
   end
+
+  defp normalize_sample(pkt, locale) do
+    dew_point =
+      if is_number(pkt.temperature) and is_number(pkt.humidity) do
+        calc_dew_point(pkt.temperature, pkt.humidity)
+      end
+
+    # Convert units based on locale
+    {temp_value, _} = WeatherUnits.format_temperature(pkt.temperature, locale)
+    {dew_value, _} = if dew_point, do: WeatherUnits.format_temperature(dew_point, locale), else: {nil, nil}
+    {wind_speed_value, _} = WeatherUnits.format_wind_speed(pkt.wind_speed, locale)
+    {rain_1h_value, _} = WeatherUnits.format_rain(pkt.rain_1h, locale)
+    {rain_24h_value, _} = WeatherUnits.format_rain(pkt.rain_24h, locale)
+    {rain_since_midnight_value, _} = WeatherUnits.format_rain(pkt.rain_since_midnight, locale)
+
+    %{
+      timestamp: pkt.received_at,
+      temperature: temp_value,
+      dew_point: dew_value,
+      humidity: pkt.humidity,
+      pressure: pkt.pressure,
+      wind_direction: pkt.wind_direction,
+      wind_speed: wind_speed_value,
+      rain_1h: rain_1h_value,
+      rain_24h: rain_24h_value,
+      rain_since_midnight: rain_since_midnight_value,
+      luminosity: get_in(pkt.data || %{}, ["luminosity"])
+    }
+  end
+
+  # Text alternative for the canvas charts. The history query returns newest samples first,
+  # so taking the head of the list yields the most recent @table_row_limit samples.
+  defp build_table_rows(weather_history, locale) do
+    na = gettext("N/A")
+
+    weather_history
+    |> Enum.take(@table_row_limit)
+    |> Enum.map(fn pkt ->
+      sample = normalize_sample(pkt, locale)
+
+      %{
+        time: format_sample_time(sample.timestamp, na),
+        temperature: format_sample_value(sample.temperature, na),
+        dew_point: format_sample_value(sample.dew_point, na),
+        humidity: format_sample_value(sample.humidity, na),
+        pressure: format_sample_value(sample.pressure, na),
+        wind_direction: format_sample_value(sample.wind_direction, na),
+        wind_speed: format_sample_value(sample.wind_speed, na),
+        rain_1h: format_sample_value(sample.rain_1h, na),
+        rain_24h: format_sample_value(sample.rain_24h, na),
+        luminosity: format_sample_value(sample.luminosity, na)
+      }
+    end)
+  end
+
+  defp format_sample_time(timestamp, na) do
+    case TimeHelpers.to_datetime(timestamp) do
+      nil -> na
+      dt -> Calendar.strftime(dt, "%Y-%m-%d %H:%M UTC")
+    end
+  end
+
+  defp format_sample_value(value, _na) when is_float(value), do: value |> Float.round(1) |> Float.to_string()
+  defp format_sample_value(value, _na) when is_integer(value), do: Integer.to_string(value)
+  defp format_sample_value("", na), do: na
+  defp format_sample_value(value, _na) when is_binary(value), do: value
+  defp format_sample_value(_value, na), do: na
 
   @doc """
   Gets weather field value, returning "0" instead of "N/A" for missing numeric data.

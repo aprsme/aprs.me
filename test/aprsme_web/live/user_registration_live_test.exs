@@ -24,6 +24,17 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
       assert html =~ "Log in"
     end
 
+    test "every field label is associated with its control", %{conn: conn} do
+      {:ok, _lv, html} = live(conn, ~p"/users/register", on_error: :warn)
+
+      for id <- ["user_email", "user_callsign", "user_password"] do
+        assert html =~ ~s(for="#{id}")
+        assert length(Regex.scan(~r/id="#{id}"/, html)) == 1
+      end
+
+      refute html =~ ~s(aria-invalid="true")
+    end
+
     test "redirects if already logged in", %{conn: conn} do
       result =
         conn
@@ -46,6 +57,11 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
       assert result =~ "must have the @ sign and no spaces"
       assert result =~ "should be at least 12 character"
       assert result =~ "must be a valid amateur radio callsign"
+      assert result =~ ~s(aria-invalid="true")
+      assert result =~ ~s(aria-describedby="user_email-error")
+      assert result =~ ~s(id="user_email-error")
+      assert result =~ ~s(aria-describedby="user_callsign-error")
+      assert result =~ ~s(aria-describedby="user_password-error")
     end
   end
 

@@ -14,6 +14,9 @@ defmodule AprsmeWeb.UserForgotPasswordLiveTest do
       assert html =~ "Forgot your password?"
       assert html =~ "Log in"
       assert html =~ "Register"
+      assert html =~ ~s(for="user_email")
+      assert html =~ ~s(id="user_email")
+      assert html =~ ~s(autocomplete="email")
     end
   end
 

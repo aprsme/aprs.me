@@ -29,6 +29,14 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
       {:ok, _view, html} = live(conn, "/packets/LIVEPKT-1", on_error: :warn)
       assert html =~ "LIVEPKT-1"
     end
+
+    test "names the callsign in the page heading and captions the table", %{conn: conn} do
+      {:ok, _view, html} = live(conn, "/packets/CAPTION1", on_error: :warn)
+
+      assert html =~ ~r{<h1[^>]*>\s*Packets for CAPTION1\s*</h1>}
+      assert html =~ "<caption"
+      assert html =~ ~s(aria-live="polite")
+    end
   end
 
   describe "live packet broadcast edge cases" do

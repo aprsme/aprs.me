@@ -22,6 +22,26 @@ defmodule AprsmeWeb.LayoutsTest do
     end
   end
 
+  describe "html_lang/0" do
+    setup do
+      original_locale = Gettext.get_locale(AprsmeWeb.Gettext)
+      on_exit(fn -> Gettext.put_locale(AprsmeWeb.Gettext, original_locale) end)
+      :ok
+    end
+
+    test "returns the active Gettext locale" do
+      for locale <- ["en", "es", "fr", "de"] do
+        Gettext.put_locale(AprsmeWeb.Gettext, locale)
+        assert Layouts.html_lang() == locale
+      end
+    end
+
+    test "falls back to 'en' for a blank locale" do
+      Gettext.put_locale(AprsmeWeb.Gettext, "")
+      assert Layouts.html_lang() == "en"
+    end
+  end
+
   describe "app/1 template" do
     test "renders the site header and inner content" do
       html =
@@ -65,6 +85,23 @@ defmodule AprsmeWeb.LayoutsTest do
       assert html =~ "root-layout-marker"
       assert html =~ "<html"
       assert html =~ "</html>"
+    end
+
+    test "sets <html lang> from the active Gettext locale" do
+      original_locale = Gettext.get_locale(AprsmeWeb.Gettext)
+      on_exit(fn -> Gettext.put_locale(AprsmeWeb.Gettext, original_locale) end)
+      Gettext.put_locale(AprsmeWeb.Gettext, "es")
+
+      html =
+        render_component(&Layouts.root/1, %{
+          current_user: nil,
+          inner_content: Phoenix.HTML.raw(""),
+          conn: %Plug.Conn{},
+          page_title: nil
+        })
+
+      assert html =~ ~s(lang="es")
+      refute html =~ ~s(lang="en")
     end
   end
 end

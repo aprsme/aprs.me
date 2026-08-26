@@ -25,37 +25,65 @@ defmodule AprsmeWeb.UserResetPasswordLive do
             phx-submit="reset_password"
             phx-change="validate"
           >
-            <div :if={@changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
+            <div :if={@changeset.action == :insert} role="alert" class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
               <p class="text-sm text-red-700 dark:text-red-400">
                 Oops, something went wrong! Please check the errors below.
               </p>
             </div>
 
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">New password</label>
+              <label for="user_password" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                New password
+              </label>
               <div class="mt-2">
                 <input
                   type="password"
+                  id="user_password"
                   name={Phoenix.HTML.Form.input_name(f, :password)}
                   value={Phoenix.HTML.Form.input_value(f, :password) || ""}
                   class="block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
                   placeholder="Enter new password"
+                  autocomplete="new-password"
                   required
+                  {field_aria(@changeset, :password, "user_password")}
                 />
+              </div>
+              <div class="min-h-[1.75rem]">
+                <p
+                  :if={field_error?(@changeset, :password)}
+                  id="user_password-error"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                >
+                  {translate_error(Keyword.get(@changeset.errors, :password))}
+                </p>
               </div>
             </div>
 
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">Confirm new password</label>
+              <label for="user_password_confirmation" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                Confirm new password
+              </label>
               <div class="mt-2">
                 <input
                   type="password"
+                  id="user_password_confirmation"
                   name={Phoenix.HTML.Form.input_name(f, :password_confirmation)}
                   value={Phoenix.HTML.Form.input_value(f, :password_confirmation) || ""}
                   class="block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
                   placeholder="Confirm new password"
+                  autocomplete="new-password"
                   required
+                  {field_aria(@changeset, :password_confirmation, "user_password_confirmation")}
                 />
+              </div>
+              <div class="min-h-[1.75rem]">
+                <p
+                  :if={field_error?(@changeset, :password_confirmation)}
+                  id="user_password_confirmation-error"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                >
+                  {translate_error(Keyword.get(@changeset.errors, :password_confirmation))}
+                </p>
               </div>
             </div>
 
@@ -142,6 +170,20 @@ defmodule AprsmeWeb.UserResetPasswordLive do
       socket
       |> put_flash(:error, "Reset password link is invalid or it has expired.")
       |> redirect(to: ~p"/")
+    end
+  end
+
+  # A non-nil changeset action marks a form that has been validated or
+  # submitted, which is the only point at which errors should be surfaced.
+  defp field_error?(changeset, field), do: !!(changeset.action && Keyword.has_key?(changeset.errors, field))
+
+  # aria-invalid and aria-describedby are omitted entirely while a field is
+  # valid, so assistive technology only hears about live errors.
+  defp field_aria(changeset, field, id) do
+    if field_error?(changeset, field) do
+      ["aria-invalid": "true", "aria-describedby": id <> "-error"]
+    else
+      []
     end
   end
 end

@@ -3,6 +3,7 @@ defmodule AprsmeWeb.LocaleHookTest do
   # serialize with anything else that does the same.
   use ExUnit.Case, async: false
 
+  alias AprsmeWeb.CurrentPathHook
   alias AprsmeWeb.LocaleHook
   alias Phoenix.LiveView.Socket
 
@@ -82,6 +83,23 @@ defmodule AprsmeWeb.LocaleHookTest do
 
       {:cont, socket} = LocaleHook.on_mount(:set_locale, %{}, %{}, socket)
       assert socket.assigns.map_page == true
+    end
+  end
+
+  describe "AprsmeWeb.CurrentPathHook.on_mount/4" do
+    test "assigns a nil current_path and tracks the path on handle_params" do
+      socket = %Socket{
+        assigns: %{__changed__: %{}},
+        router: AprsmeWeb.Router,
+        private: %{lifecycle: %Phoenix.LiveView.Lifecycle{}, live_temp: %{}}
+      }
+
+      {:cont, socket} = CurrentPathHook.on_mount(:set_current_path, %{}, %{}, socket)
+      assert socket.assigns.current_path == nil
+
+      [hook] = socket.private.lifecycle.handle_params
+      {:cont, socket} = hook.function.(%{}, "https://aprs.me/packets?limit=10", socket)
+      assert socket.assigns.current_path == "/packets"
     end
   end
 end

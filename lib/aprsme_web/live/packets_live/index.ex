@@ -26,6 +26,7 @@ defmodule AprsmeWeb.PacketsLive.Index do
      socket
      |> put_private(:packet_buffer, [])
      |> put_private(:flush_timer, nil)
+     |> assign(:packet_count, 0)
      |> stream(:packets, [], at: 0)}
   end
 
@@ -55,6 +56,11 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
     # Trim stream to keep at most @max_stream_size items.
     socket = trim_stream(socket)
+
+    # Track the visible row count for the page's aria-live status region. The
+    # stream itself only carries pending inserts between renders, so it cannot
+    # be counted directly.
+    socket = update(socket, :packet_count, &min(&1 + length(packets), @max_stream_size))
 
     {:noreply, socket}
   end

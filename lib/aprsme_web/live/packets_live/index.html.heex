@@ -1,8 +1,18 @@
-<div class="container mx-auto max-w-7xl py-8">
+<div class="container mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+  <div class="mb-6">
+    <h1 class="text-xl font-bold leading-7 sm:text-2xl">{gettext("Live packets")}</h1>
+    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      {gettext("Packets received from the APRS-IS network, newest first, updating live as they arrive.")}
+    </p>
+  </div>
+  <p class="sr-only" aria-live="polite" role="status">
+    {ngettext("Showing %{count} packet", "Showing %{count} packets", @packet_count)}
+  </p>
   <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
     <div class="px-6 py-6">
       <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
+          <caption class="sr-only">{gettext("Live APRS packets, newest first")}</caption>
           <thead>
             <tr>
               <th class="sticky top-0 bg-white py-3 pr-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:bg-gray-800/50 dark:text-gray-400">
@@ -99,7 +109,7 @@
     </div>
   </div>
 
-  <%= if Enum.count(@streams.packets) == 0 do %>
+  <%= if @packet_count == 0 do %>
     <div class="text-center py-12">
       <div class="flex justify-center mb-4">
         <svg class="w-16 h-16 text-gray-400 dark:text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -111,7 +121,7 @@
           />
         </svg>
       </div>
-      <h3 class="text-lg font-medium mb-2">{gettext("No packets")}</h3>
+      <h2 class="text-lg font-medium mb-2">{gettext("No packets")}</h2>
       <p class="text-gray-500 dark:text-gray-400">{gettext("Packets will appear here as they are received.")}</p>
     </div>
   <% end %>

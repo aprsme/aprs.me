@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.PacketsLive.IndexTest do
-  use ExUnit.Case, async: true
+  use AprsmeWeb.ConnCase, async: true
 
   alias AprsmeWeb.PacketsLive.Index
 
@@ -74,6 +74,16 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
 
     test "returns empty string for nil" do
       assert Index.format_coordinate(nil) == ""
+    end
+  end
+
+  describe "page rendering" do
+    test "renders one page heading, a table caption, and a polite status region", %{conn: conn} do
+      {:ok, _view, html} = live(conn, ~p"/packets", on_error: :warn)
+
+      assert html =~ ~r{<h1[^>]*>Live packets</h1>}
+      assert html =~ "<caption"
+      assert html =~ ~s(aria-live="polite")
     end
   end
 end

@@ -1079,4 +1079,82 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
   end
+
+  describe "map drawer accessibility" do
+    test "open drawer is labelled, hook-driven and stays in the tab order", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      # The server renders the honest non-modal default; the MapDrawer hook
+      # upgrades it to role="dialog" + aria-modal only below the lg breakpoint,
+      # where the backdrop actually makes it a modal.
+      assert has_element?(view, ~s(#slideover-panel[role="complementary"]))
+      assert has_element?(view, ~s(#slideover-panel[phx-hook="MapDrawer"]))
+      assert has_element?(view, ~s(#slideover-panel[data-slideover-open="true"]))
+      assert has_element?(view, ~s(#slideover-panel[aria-labelledby="slideover-title"]))
+      assert has_element?(view, "#slideover-title")
+
+      # Escape only closes while open.
+      assert has_element?(view, ~s(#slideover-panel[phx-window-keydown][phx-key="escape"]))
+
+      refute has_element?(view, "#slideover-panel[inert]")
+      refute has_element?(view, "#slideover-panel[aria-hidden]")
+      refute has_element?(view, "#slideover-panel[aria-modal]")
+    end
+
+    test "closed drawer is inert and hidden from assistive technology", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_hook(view, "toggle_slideover", %{})
+
+      assert has_element?(view, "#slideover-panel[inert]")
+      assert has_element?(view, ~s(#slideover-panel[aria-hidden="true"]))
+      assert has_element?(view, ~s(#slideover-panel[data-slideover-open="false"]))
+      refute has_element?(view, "#slideover-panel[aria-modal]")
+      refute has_element?(view, "#slideover-panel[phx-window-keydown]")
+    end
+
+    test "drawer toggle announces its name and state", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(
+               view,
+               ~s(button.slideover-toggle[aria-controls="slideover-panel"][aria-expanded="true"][aria-label="Hide controls"])
+             )
+
+      render_hook(view, "toggle_slideover", %{})
+
+      assert has_element?(
+               view,
+               ~s(button.slideover-toggle[aria-controls="slideover-panel"][aria-expanded="false"][aria-label="Show controls"])
+             )
+    end
+
+    test "icon-only map controls carry explicit names", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, ~s(button.locate-button[type="button"][aria-label="Locate me"]))
+      assert has_element?(view, ~s(#slideover-panel button[aria-label="Close controls"]))
+    end
+
+    test "drawer form controls are associated with their labels", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, ~s(label[for="callsign-search"]))
+      assert has_element?(view, ~s(input#callsign-search[name="callsign"]))
+
+      assert has_element?(view, ~s(label[for="trail-duration"]))
+      assert has_element?(view, ~s(select#trail-duration[name="trail_duration"]))
+
+      assert has_element?(view, ~s(label[for="historical-hours"]))
+      assert has_element?(view, ~s(select#historical-hours[name="historical_hours"]))
+    end
+
+    test "the navigation section is a heading, not a label", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, "h3#map-navigation-heading")
+      assert has_element?(view, ~s(nav[aria-labelledby="map-navigation-heading"]))
+      refute render(view) =~ ~s(<label class="mb-3 flex items-center gap-2)
+    end
+  end
 end

@@ -51,5 +51,12 @@ defmodule AprsmeWeb.MapLive.ComponentsTest do
       assert html =~ "#aprs-map"
       assert html =~ ".slideover-panel"
     end
+
+    test "ties dark slideover styling to the app theme, not the OS preference" do
+      html = render_component(&Components.map_styles/1, %{})
+
+      assert html =~ ~s([data-theme="dark"] .slideover-panel {)
+      refute html =~ "prefers-color-scheme"
+    end
   end
 end

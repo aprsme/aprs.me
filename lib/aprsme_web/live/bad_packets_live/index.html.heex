@@ -1,4 +1,13 @@
 <div class="container mx-auto px-4 py-8">
+  <div class="mb-6">
+    <h1 class="text-xl font-bold leading-7 sm:text-2xl">{gettext("Bad packets")}</h1>
+    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+      {gettext("The 100 most recent packets that failed to parse, newest first.")}
+    </p>
+  </div>
+  <p class="sr-only" aria-live="polite" role="status">
+    {ngettext("Showing %{count} bad packet", "Showing %{count} bad packets", length(@bad_packets))}
+  </p>
   <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
     <div class="px-6 py-6">
       <div class="flex items-center justify-between mb-4">
@@ -27,6 +36,7 @@
 
       <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+          <caption class="sr-only">{gettext("Packets that failed to parse, newest first")}</caption>
           <thead>
             <tr>
               <th>{gettext("Attempted At")}</th>
@@ -95,7 +105,7 @@
             </svg>
           </div>
         </div>
-        <h3 class="text-lg font-semibold">{gettext("No bad packets")}</h3>
+        <h2 class="text-lg font-semibold">{gettext("No bad packets")}</h2>
         <p class="text-gray-500 dark:text-gray-400">{gettext("All packets are parsing successfully!")}</p>
       </div>
     </div>

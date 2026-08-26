@@ -21,6 +21,13 @@ defmodule AprsmeWeb.UserResetPasswordLiveTest do
     test "renders reset password with valid token", %{conn: conn, token: token} do
       {:ok, _lv, html} = live(conn, ~p"/users/reset_password/#{token}", on_error: :warn)
       assert html =~ "Reset Password"
+
+      for id <- ["user_password", "user_password_confirmation"] do
+        assert html =~ ~s(for="#{id}")
+        assert length(Regex.scan(~r/id="#{id}"/, html)) == 1
+      end
+
+      refute html =~ ~s(aria-invalid="true")
     end
 
     test "does not render reset password with invalid token", %{conn: conn} do
@@ -78,10 +85,16 @@ defmodule AprsmeWeb.UserResetPasswordLiveTest do
         )
         |> render_submit()
 
-      # The template shows a generic "Oops, something went wrong!" banner when
-      # the changeset action is :insert, rather than per-field errors.
+      # The summary banner is announced, and each failing field now points at
+      # its own error message.
       assert result =~ "Reset Password"
       assert result =~ "Oops, something went wrong!"
+      assert result =~ ~s(<div role="alert" class="rounded-md bg-red-50 p-4)
+      assert result =~ ~s(aria-invalid="true")
+      assert result =~ ~s(aria-describedby="user_password-error")
+      assert result =~ ~s(id="user_password-error")
+      assert result =~ ~s(aria-describedby="user_password_confirmation-error")
+      assert result =~ ~s(id="user_password_confirmation-error")
     end
   end
 end

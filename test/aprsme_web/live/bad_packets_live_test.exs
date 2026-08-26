@@ -37,6 +37,14 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       assert html =~ "rounded-md"
     end
 
+    test "renders one page heading, a table caption, and a polite status region", %{conn: conn} do
+      {:ok, _index_live, html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      assert html =~ ~r{<h1[^>]*>Bad packets</h1>}
+      assert html =~ "<caption"
+      assert html =~ ~s(aria-live="polite")
+    end
+
     test "displays empty state when no bad packets", %{conn: conn} do
       {:ok, _index_live, html} = live(conn, ~p"/badpackets", on_error: :warn)
 

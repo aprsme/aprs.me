@@ -36,88 +36,111 @@ defmodule AprsmeWeb.UserRegistrationLive do
             phx-change="validate"
             as={:user}
           >
-            <div :if={@changeset.action == :insert} class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
+            <div :if={@changeset.action == :insert} role="alert" class="rounded-md bg-red-50 p-4 dark:bg-red-500/10">
               <p class="text-sm text-red-700 dark:text-red-400">
                 {gettext("Oops, something went wrong! Please check the errors below.")}
               </p>
             </div>
 
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">{gettext("Email")}</label>
+              <label for="user_email" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                {gettext("Email")}
+              </label>
               <div class="mt-2">
                 <input
                   type="email"
+                  id="user_email"
                   name={Phoenix.HTML.Form.input_name(f, :email)}
                   value={Phoenix.HTML.Form.input_value(f, :email) || ""}
                   class={[
                     "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                    if(@changeset.action && Keyword.has_key?(@changeset.errors, :email),
+                    if(field_error?(@changeset, :email),
                       do: "outline-red-500 dark:outline-red-400",
                       else: "outline-gray-300 dark:outline-white/10"
                     )
                   ]}
                   placeholder={gettext("Enter your email")}
+                  autocomplete="email"
                   required
+                  {field_aria(@changeset, :email, "user_email")}
                 />
               </div>
-              <p
-                :if={@changeset.action && Keyword.has_key?(@changeset.errors, :email)}
-                class="mt-1 text-sm text-red-600 dark:text-red-400"
-              >
-                {translate_error(Keyword.get(@changeset.errors, :email))}
-              </p>
+              <div class="min-h-[1.75rem]">
+                <p
+                  :if={field_error?(@changeset, :email)}
+                  id="user_email-error"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                >
+                  {translate_error(Keyword.get(@changeset.errors, :email))}
+                </p>
+              </div>
             </div>
 
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">{gettext("Callsign")}</label>
+              <label for="user_callsign" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                {gettext("Callsign")}
+              </label>
               <div class="mt-2">
                 <input
                   type="text"
+                  id="user_callsign"
                   name={Phoenix.HTML.Form.input_name(f, :callsign)}
                   value={Phoenix.HTML.Form.input_value(f, :callsign) || ""}
                   class={[
                     "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                    if(@changeset.action && Keyword.has_key?(@changeset.errors, :callsign),
+                    if(field_error?(@changeset, :callsign),
                       do: "outline-red-500 dark:outline-red-400",
                       else: "outline-gray-300 dark:outline-white/10"
                     )
                   ]}
                   placeholder={gettext("Enter your amateur radio callsign")}
                   required
+                  {field_aria(@changeset, :callsign, "user_callsign")}
                 />
               </div>
-              <p
-                :if={@changeset.action && Keyword.has_key?(@changeset.errors, :callsign)}
-                class="mt-1 text-sm text-red-600 dark:text-red-400"
-              >
-                {translate_error(Keyword.get(@changeset.errors, :callsign))}
-              </p>
+              <div class="min-h-[1.75rem]">
+                <p
+                  :if={field_error?(@changeset, :callsign)}
+                  id="user_callsign-error"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                >
+                  {translate_error(Keyword.get(@changeset.errors, :callsign))}
+                </p>
+              </div>
             </div>
 
             <div>
-              <label class="block text-sm/6 font-medium text-gray-900 dark:text-white">{gettext("Password")}</label>
+              <label for="user_password" class="block text-sm/6 font-medium text-gray-900 dark:text-white">
+                {gettext("Password")}
+              </label>
               <div class="mt-2">
                 <input
                   type="password"
+                  id="user_password"
                   name={Phoenix.HTML.Form.input_name(f, :password)}
                   value={Phoenix.HTML.Form.input_value(f, :password) || ""}
                   class={[
                     "block w-full rounded-md bg-white px-3 py-1.5 text-base text-gray-900 outline-1 -outline-offset-1 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 sm:text-sm/6 dark:bg-white/5 dark:text-white dark:placeholder:text-gray-500 dark:focus:outline-indigo-500",
-                    if(@changeset.action && Keyword.has_key?(@changeset.errors, :password),
+                    if(field_error?(@changeset, :password),
                       do: "outline-red-500 dark:outline-red-400",
                       else: "outline-gray-300 dark:outline-white/10"
                     )
                   ]}
                   placeholder={gettext("Enter your password")}
+                  autocomplete="new-password"
                   required
+                  {field_aria(@changeset, :password, "user_password")}
                 />
               </div>
-              <p
-                :if={@changeset.action && Keyword.has_key?(@changeset.errors, :password)}
-                class="mt-1 text-sm text-red-600 dark:text-red-400"
-              >
-                {translate_error(Keyword.get(@changeset.errors, :password))}
-              </p>
+              <div class="min-h-[1.75rem]">
+                <p
+                  :if={field_error?(@changeset, :password)}
+                  id="user_password-error"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                >
+                  {translate_error(Keyword.get(@changeset.errors, :password))}
+                </p>
+              </div>
             </div>
 
             <div>
@@ -167,5 +190,19 @@ defmodule AprsmeWeb.UserRegistrationLive do
     gettext(
       "If this email or callsign is already registered, you will receive further instructions. Otherwise, check your inbox to confirm your account."
     )
+  end
+
+  # A non-nil changeset action marks a form that has been validated or
+  # submitted, which is the only point at which errors should be surfaced.
+  defp field_error?(changeset, field), do: !!(changeset.action && Keyword.has_key?(changeset.errors, field))
+
+  # aria-invalid and aria-describedby are omitted entirely while a field is
+  # valid, so assistive technology only hears about live errors.
+  defp field_aria(changeset, field, id) do
+    if field_error?(changeset, field) do
+      ["aria-invalid": "true", "aria-describedby": id <> "-error"]
+    else
+      []
+    end
   end
 end

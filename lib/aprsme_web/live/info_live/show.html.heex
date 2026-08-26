@@ -320,6 +320,7 @@
                 </div>
                 <div class="overflow-x-auto">
                   <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10 text-sm">
+                    <caption class="sr-only">{gettext("Other SSIDs")}</caption>
                     <thead>
                       <tr>
                         <th class="text-left text-xs font-medium uppercase tracking-wider">
@@ -433,6 +434,7 @@
           </div>
           <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
+              <caption class="sr-only">{gettext("Stations Near Current Position")}</caption>
               <thead>
                 <tr>
                   <th class="text-left text-xs font-medium uppercase tracking-wider">
@@ -533,6 +535,9 @@
             </div>
             <div class="overflow-x-auto">
               <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
+                <caption class="sr-only">
+                  {gettext("Stations which heard %{callsign} directly on radio", callsign: @callsign)}
+                </caption>
                 <thead>
                   <tr>
                     <th class="text-left text-xs font-medium uppercase tracking-wider">
@@ -638,6 +643,9 @@
             </div>
             <div class="overflow-x-auto">
               <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
+                <caption class="sr-only">
+                  {gettext("Stations heard directly by %{callsign}", callsign: @callsign)}
+                </caption>
                 <thead>
                   <tr>
                     <th class="text-left text-xs font-medium uppercase tracking-wider">

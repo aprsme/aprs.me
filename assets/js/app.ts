@@ -34,6 +34,7 @@ if (!csrfToken) {
 import MapAPRSMap from "./map";
 import ErrorBoundary from "./hooks/error_boundary";
 import { InfoMap } from "./hooks/info_map";
+import MapDrawer from "./hooks/map_drawer";
 import TimeAgoHook from "./hooks/time_ago_hook";
 
 interface HookDef {
@@ -192,6 +193,7 @@ Object.keys(WeatherChartHooks).forEach((hookName) => {
 // Core hooks - no bundle loading needed
 Hooks.ErrorBoundary = ErrorBoundary;
 Hooks.TimeAgoHook = TimeAgoHook;
+Hooks.MapDrawer = MapDrawer;
 
 // Theme management
 const applyTheme = (theme: string | null) => {

@@ -6,6 +6,18 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
   alias Aprsme.Accounts
 
+  # Every control the settings page renders. The three forms share one page, so
+  # these ids also have to stay unique across it.
+  @field_ids [
+    "user_email",
+    "current_password_for_email",
+    "user_callsign",
+    "current_password_for_callsign",
+    "user_password",
+    "user_password_confirmation",
+    "current_password_for_password"
+  ]
+
   setup do
     # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
     case :ets.info(Aprsme.RateLimiter) do
@@ -37,6 +49,26 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       refute html =~ "did not change"
       refute html =~ "can&#39;t be blank"
       refute html =~ "can&apos;t be blank"
+    end
+
+    test "labels are associated with their controls and ids stay unique", %{conn: conn} do
+      {:ok, _lv, html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      for id <- @field_ids do
+        assert html =~ ~s(for="#{id}")
+        assert length(Regex.scan(~r/id="#{id}"/, html)) == 1
+      end
+    end
+
+    test "does not describe any field as invalid on initial load", %{conn: conn} do
+      {:ok, _lv, html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      refute html =~ ~s(aria-invalid="true")
+
+      for id <- @field_ids do
+        refute html =~ ~s(aria-describedby="#{id}-error")
+        refute html =~ ~s(id="#{id}-error")
+      end
     end
 
     test "redirects if user is not logged in" do
@@ -87,6 +119,10 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
         |> render_submit()
 
       assert result =~ "must be a valid amateur radio callsign"
+      assert result =~ ~s(aria-describedby="user_callsign-error")
+      assert result =~ ~s(id="user_callsign-error")
+      # the summary banner is announced when a submit fails
+      assert result =~ ~s(<div role="alert" class="rounded-md bg-red-50 p-4)
     end
 
     test "renders errors with invalid password", %{conn: conn, user: user} do
@@ -141,6 +177,9 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
         })
 
       assert result =~ "must have the @ sign and no spaces"
+      assert result =~ ~s(aria-invalid="true")
+      assert result =~ ~s(aria-describedby="user_email-error")
+      assert result =~ ~s(id="user_email-error")
     end
   end
 
@@ -234,6 +273,10 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
       assert result =~ "should be at least 12 character"
       assert result =~ "does not match password"
+      assert result =~ ~s(aria-describedby="user_password-error")
+      assert result =~ ~s(id="user_password-error")
+      assert result =~ ~s(aria-describedby="user_password_confirmation-error")
+      assert result =~ ~s(id="user_password_confirmation-error")
     end
   end
 
