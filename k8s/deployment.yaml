@@ -78,6 +78,15 @@ spec:
                 secretKeyRef:
                   name: aprs-secrets
                   key: SECRET_KEY_BASE
+            # runtime.exs raises without this, so the release cannot boot
+            # without it — including this initContainer, which fails before the
+            # app container is ever reached. Required, not optional: failing to
+            # start is better than silently signing with a different salt.
+            - name: LIVE_VIEW_SIGNING_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-secrets
+                  key: LIVE_VIEW_SIGNING_SALT
             - name: RELEASE_VALIDATE_COMPILE_ENV
               value: "false"
             - name: DB_SSL
@@ -187,6 +196,12 @@ spec:
                 secretKeyRef:
                   name: aprs-secrets
                   key: RESEND_API_KEY
+            # See the note on the migrate initContainer above. Both need it.
+            - name: LIVE_VIEW_SIGNING_SALT
+              valueFrom:
+                secretKeyRef:
+                  name: aprs-secrets
+                  key: LIVE_VIEW_SIGNING_SALT
             - name: DB_SSL
               # Database TLS is required; fail closed rather than fall back to
               # plaintext. Kept literal so the repository states the
