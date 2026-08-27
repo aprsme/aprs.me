@@ -462,22 +462,23 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
-  describe "handle_info(:process_batch, state)" do
+  describe "handle_info batch timeout" do
     test "empty batch just restarts the timer" do
       {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
-      Process.cancel_timer(state.timer)
-      state = %{state | timer: nil}
 
-      assert {:noreply, [], new_state} = PacketConsumer.handle_info(:process_batch, state)
+      assert {:noreply, [], new_state} =
+               PacketConsumer.handle_info({:timeout, state.timer, :process_batch}, state)
+
       assert new_state.batch == []
       assert new_state.batch_length == 0
       assert is_reference(new_state.timer)
+      assert new_state.timer != state.timer
+      Process.cancel_timer(state.timer)
       Process.cancel_timer(new_state.timer)
     end
 
     test "non-empty batch processes and then resets timer" do
       {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
-      Process.cancel_timer(state.timer)
 
       # A packet with minimal required fields. process_batch will try to
       # insert — that may fail, but handle_info should still return :noreply.
@@ -489,13 +490,40 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: DateTime.utc_now()
       }
 
-      state = %{state | batch: [packet], batch_length: 1, timer: nil}
+      state = %{state | batch: [packet], batch_length: 1}
 
-      assert {:noreply, [], new_state} = PacketConsumer.handle_info(:process_batch, state)
+      assert {:noreply, [], new_state} =
+               PacketConsumer.handle_info({:timeout, state.timer, :process_batch}, state)
+
       assert new_state.batch == []
       assert new_state.batch_length == 0
       assert is_reference(new_state.timer)
+      assert new_state.timer != state.timer
+      Process.cancel_timer(state.timer)
       Process.cancel_timer(new_state.timer)
+    end
+
+    test "a timeout from a cancelled timer does not flush the current batch" do
+      {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
+
+      packet = %{
+        sender: "STALE-1",
+        base_callsign: "STALE",
+        ssid: "1",
+        raw_packet: "STALE-1>APRS:>test",
+        received_at: DateTime.utc_now()
+      }
+
+      state = %{state | batch: [packet], batch_length: 1}
+
+      # Message from a timer that was already cancelled and replaced: it reached
+      # the mailbox before the cancellation, so it must be ignored instead of
+      # flushing a batch that is still filling up.
+      assert {:noreply, [], new_state} =
+               PacketConsumer.handle_info({:timeout, make_ref(), :process_batch}, state)
+
+      assert new_state == state
+      Process.cancel_timer(state.timer)
     end
   end
 
@@ -1006,6 +1034,117 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "insert and broadcast correspondence" do
+    setup do
+      Repo.delete_all(Packet)
+      :ok
+    end
+
+    test "a packet skipped by ON CONFLICT is not broadcast again" do
+      subscribe_to_bounds(%{north: 40.0, south: 30.0, east: -70.0, west: -80.0})
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      event = %{
+        sender: "CONFLICT1",
+        lat: 35.0,
+        lon: -75.0,
+        data_type: "position",
+        destination: "APRS",
+        path: "WIDE1-1",
+        information_field: "Test conflict",
+        raw_packet: "CONFLICT1>APRS,WIDE1-1:Test conflict",
+        received_at: now
+      }
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+
+      {:noreply, [], _} = PacketConsumer.handle_events([event], nil, state)
+      assert receive_spatial_packet().sender == "CONFLICT1"
+
+      # Same raw packet in the same second: PostgreSQL skips the row, so no
+      # second event may reach subscribers.
+      {:noreply, [], _} = PacketConsumer.handle_events([event], nil, state)
+
+      refute_receive {:spatial_packet, _}, 100
+      assert Repo.aggregate(from(p in Packet, where: p.sender == "CONFLICT1"), :count) == 1
+    end
+
+    test "duplicates within one batch are stored and broadcast once" do
+      subscribe_to_bounds(%{north: 40.0, south: 30.0, east: -70.0, west: -80.0})
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      event = %{
+        sender: "CONFLICT2",
+        lat: 35.0,
+        lon: -75.0,
+        data_type: "position",
+        destination: "APRS",
+        path: "WIDE1-1",
+        information_field: "Test conflict",
+        raw_packet: "CONFLICT2>APRS,WIDE1-1:Test conflict",
+        received_at: now
+      }
+
+      state = %{batch: [], batch_length: 0, batch_size: 2, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+
+      {:noreply, [], _} = PacketConsumer.handle_events([event, event], nil, state)
+
+      assert receive_spatial_packet().sender == "CONFLICT2"
+      refute_receive {:spatial_packet, _}, 100
+      assert Repo.aggregate(from(p in Packet, where: p.sender == "CONFLICT2"), :count) == 1
+    end
+
+    test "individual-insert fallback broadcasts only newly inserted rows" do
+      subscribe_to_bounds(%{north: 40.0, south: 30.0, east: -70.0, west: -80.0})
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      stored = %{
+        sender: "FBSTORED",
+        lat: 35.0,
+        lon: -75.0,
+        data_type: "position",
+        destination: "APRS",
+        path: "WIDE1-1",
+        information_field: "Already stored",
+        raw_packet: "FBSTORED>APRS,WIDE1-1:Already stored",
+        received_at: now
+      }
+
+      fresh = %{stored | sender: "FBFRESH", raw_packet: "FBFRESH>APRS,WIDE1-1:Fresh", information_field: "Fresh"}
+
+      # `course` is an int4 column: a value beyond the int4 range makes the batch
+      # insert raise, which is the only path into the per-row fallback.
+      broken =
+        Map.merge(stored, %{
+          sender: "FBBROKEN",
+          raw_packet: "FBBROKEN>APRS,WIDE1-1:Broken",
+          information_field: "Broken",
+          course: 3_000_000_000
+        })
+
+      single = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _} = PacketConsumer.handle_events([stored], nil, single)
+      assert receive_spatial_packet().sender == "FBSTORED"
+
+      batched = %{single | batch_size: 3}
+
+      log =
+        capture_log(fn ->
+          {:noreply, [], _} = PacketConsumer.handle_events([stored, fresh, broken], nil, batched)
+        end)
+
+      assert log =~ "falling back to individual inserts"
+
+      # Only the genuinely new row is stored and broadcast: the replay conflicts
+      # and the broken row never reaches the table.
+      assert receive_spatial_packet().sender == "FBFRESH"
+      refute_receive {:spatial_packet, _}, 100
+
+      senders = Packet |> Repo.all() |> Enum.map(& &1.sender) |> Enum.sort()
+      assert senders == ["FBFRESH", "FBSTORED"]
+    end
+  end
+
   describe "packet deduplication" do
     setup do
       Repo.delete_all(Packet)
@@ -1139,12 +1278,12 @@ defmodule Aprsme.PacketConsumerTest do
     :ok
   end
 
-  # Receives a spatial packet, ignoring :process_batch messages
-  # that may be in the mailbox from handle_events scheduling.
+  # Receives a spatial packet, ignoring batch timeout messages that may be in
+  # the mailbox because handle_events schedules timers against the test process.
   defp receive_spatial_packet(timeout \\ 2000) do
     receive do
       {:spatial_packet, packet} -> packet
-      :process_batch -> receive_spatial_packet(timeout)
+      {:timeout, _ref, :process_batch} -> receive_spatial_packet(timeout)
     after
       timeout -> flunk("Expected {:spatial_packet, _} but did not receive one within #{timeout}ms")
     end

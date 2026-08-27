@@ -12,6 +12,26 @@ defmodule Aprsme.PacketConsumer do
 
   require Logger
 
+  # PostgreSQL insert options tuned for synchronous_commit=off.
+  # `returning` yields the composite primary key of the rows that were actually
+  # inserted. `on_conflict: :nothing` silently skips replays, so this is the only
+  # way to broadcast exactly the packets that became new database rows.
+  @insert_opts [
+    returning: [:id, :received_at],
+    on_conflict: :nothing,
+    conflict_target: [:id, :received_at],
+    timeout: 60_000
+  ]
+
+  # Per-row fallback options: the returned count alone distinguishes a real
+  # insert from a conflict that was skipped.
+  @individual_insert_opts [
+    returning: false,
+    on_conflict: :nothing,
+    conflict_target: [:id, :received_at],
+    timeout: 60_000
+  ]
+
   defstruct batch: [],
             batch_length: 0,
             batch_size: 100,
@@ -59,8 +79,10 @@ defmodule Aprsme.PacketConsumer do
       Keyword.get(opts, :cluster_enabled, Application.get_env(:aprsme, :cluster_enabled, false))
 
     test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
-    # Start a timer for batch processing
-    timer = Process.send_after(self(), :process_batch, batch_timeout)
+    # Start a timer for batch processing. `:erlang.start_timer/3` tags the
+    # timeout message with the timer reference so a message that was already in
+    # the mailbox when the timer was cancelled can be recognized and ignored.
+    timer = :erlang.start_timer(batch_timeout, self(), :process_batch)
 
     # Extract subscription options if provided
     subscribe_to = opts[:subscribe_to] || [{Aprsme.PacketProducer, max_demand: opts[:max_demand] || 250}]
@@ -133,7 +155,7 @@ defmodule Aprsme.PacketConsumer do
       )
     end
 
-    new_state = %{reset_batch_timer(state) | batch: carryover_batch, batch_length: carryover_length}
+    new_state = %{restart_batch_timer(state) | batch: carryover_batch, batch_length: carryover_length}
 
     {:noreply, [], new_state}
   end
@@ -143,7 +165,7 @@ defmodule Aprsme.PacketConsumer do
     # Reverse once for processing
     process_batch(Enum.reverse(batch), state)
 
-    new_state = reset_batch_timer(state)
+    new_state = restart_batch_timer(%{state | batch: [], batch_length: 0})
     {:noreply, [], new_state}
   end
 
@@ -153,29 +175,27 @@ defmodule Aprsme.PacketConsumer do
     {:noreply, [], %{state | batch: batch, batch_length: new_batch_length}}
   end
 
-  # Helper functions with pattern matching
-  @spec reset_batch_timer(t()) :: t()
-  defp reset_batch_timer(%{timer: nil} = state) do
-    new_timer = Process.send_after(self(), :process_batch, state.batch_timeout)
-    %{state | batch: [], batch_length: 0, timer: new_timer}
-  end
+  # Cancel the in-flight batch timer, if any, and schedule a fresh one. A stale
+  # timeout already sitting in the mailbox is identified by its timer reference
+  # and ignored by handle_info/2.
+  defp restart_batch_timer(%{timer: nil} = state), do: start_batch_timer(state)
 
-  defp reset_batch_timer(%{timer: timer} = state) do
+  defp restart_batch_timer(%{timer: timer} = state) do
     _ = Process.cancel_timer(timer)
-    new_timer = Process.send_after(self(), :process_batch, state.batch_timeout)
-    %{state | batch: [], batch_length: 0, timer: new_timer}
+    start_batch_timer(state)
   end
 
   @impl true
   # Pattern matching for empty batch
-  def handle_info(:process_batch, %{batch: []} = state) do
+  def handle_info({:timeout, timer, :process_batch}, %{timer: timer, batch: []} = state) do
     # Just restart the timer for empty batch
     new_state = start_batch_timer(state)
     {:noreply, [], new_state}
   end
 
   # Pattern matching for non-empty batch
-  def handle_info(:process_batch, %{batch: batch, batch_length: batch_length} = state) when is_list(batch) do
+  def handle_info({:timeout, timer, :process_batch}, %{timer: timer, batch: batch, batch_length: batch_length} = state)
+      when is_list(batch) do
     check_batch_utilization(batch_length, state.max_batch_size)
     # Remember to reverse the batch since we keep it in reverse order
     process_batch(Enum.reverse(batch), state)
@@ -184,10 +204,18 @@ defmodule Aprsme.PacketConsumer do
     {:noreply, [], new_state}
   end
 
+  # Timeout from a timer that has already been cancelled and replaced.
+  # Process.cancel_timer/1 cannot retract a message that already reached the
+  # mailbox, and flushing the current batch here would defeat the batching
+  # window entirely.
+  def handle_info({:timeout, _stale_timer, :process_batch}, state) do
+    {:noreply, [], state}
+  end
+
   # Helper to start batch timer
   @spec start_batch_timer(t()) :: t()
   defp start_batch_timer(%{batch_timeout: timeout} = state) do
-    timer = Process.send_after(self(), :process_batch, timeout)
+    timer = :erlang.start_timer(timeout, self(), :process_batch)
     %{state | timer: timer}
   end
 
@@ -283,6 +311,18 @@ defmodule Aprsme.PacketConsumer do
 
   @spec process_chunk(list(map()), boolean(), boolean()) :: {non_neg_integer(), non_neg_integer()}
   defp process_chunk(packets, cluster_enabled, test_env) do
+    {rows, invalid_count} = classify_packets(packets)
+    insert_and_broadcast(rows, invalid_count, cluster_enabled, test_env)
+  end
+
+  # Prepare packets and split them into insertable rows and a count of rows that
+  # failed validation. Rows are kept as `{pk_key, insert_attrs, broadcast_info}`
+  # so a broadcast can be tied back to the database row it belongs to.
+  # Duplicates inside the chunk are dropped: the composite primary key is
+  # derived from the raw packet, so a replay in the same second would otherwise
+  # appear twice in one statement and produce two broadcasts for one row.
+  @spec classify_packets(list(map())) :: {list({tuple(), map(), map()}), non_neg_integer()}
+  defp classify_packets(packets) do
     # Use Stream for memory-efficient packet preparation.
     # prepare_packet_for_insert returns {insert_attrs, broadcast_info} or nil
     packet_stream =
@@ -290,35 +330,40 @@ defmodule Aprsme.PacketConsumer do
       |> Stream.map(&prepare_packet_for_insert/1)
       |> Stream.reject(&is_nil/1)
 
-    # Single pass: classify valid/invalid and split insert/bcasts
-    {valid_inserts_rev, valid_bcasts_rev, invalid_count} =
-      Enum.reduce(packet_stream, {[], [], 0}, fn {insert_attrs, bcast}, {inserts, bcasts, invalid} ->
-        if valid_packet?(insert_attrs) do
-          {[insert_attrs | inserts], [bcast | bcasts], invalid}
-        else
-          {inserts, bcasts, invalid + 1}
-        end
-      end)
+    {rows_rev, invalid_count, _seen} = Enum.reduce(packet_stream, {[], 0, MapSet.new()}, &classify_packet/2)
 
-    valid_inserts = Enum.reverse(valid_inserts_rev)
-    valid_bcasts = Enum.reverse(valid_bcasts_rev)
+    {Enum.reverse(rows_rev), invalid_count}
+  end
 
-    # Insert valid packets in batch
-    # Optimized for PostgreSQL with synchronous_commit=off
-    insert_opts = [
-      # Don't return IDs for better performance
-      returning: false,
-      # Skip conflicts on the composite PK; any other error surfaces to the rescue below
-      on_conflict: :nothing,
-      conflict_target: [:id, :received_at],
-      # Increased timeout for large batches
-      timeout: 60_000
-    ]
+  defp classify_packet({insert_attrs, bcast}, {rows, invalid, seen}) do
+    if valid_packet?(insert_attrs) do
+      collect_row(packet_key(insert_attrs), insert_attrs, bcast, {rows, invalid, seen})
+    else
+      {rows, invalid + 1, seen}
+    end
+  end
+
+  # Keep the first row for a composite primary key and drop later duplicates so
+  # one key is never inserted twice in the same statement.
+  defp collect_row(key, insert_attrs, bcast, {rows, invalid, seen}) do
+    if MapSet.member?(seen, key) do
+      {rows, invalid, seen}
+    else
+      {[{key, insert_attrs, bcast} | rows], invalid, MapSet.put(seen, key)}
+    end
+  end
+
+  @spec insert_and_broadcast(list({tuple(), map(), map()}), non_neg_integer(), boolean(), boolean()) ::
+          {non_neg_integer(), non_neg_integer()}
+  defp insert_and_broadcast([], invalid_count, _cluster_enabled, _test_env), do: {0, invalid_count}
+
+  defp insert_and_broadcast(rows, invalid_count, cluster_enabled, test_env) do
+    insert_attrs = Enum.map(rows, fn {_key, attrs, _bcast} -> attrs end)
 
     try do
-      {inserted_count, _} = Repo.insert_all(Aprsme.Packet, valid_inserts, insert_opts)
+      {inserted_count, inserted_rows} = Repo.insert_all(Aprsme.Packet, insert_attrs, @insert_opts)
 
-      _ = broadcast_packets_async(valid_bcasts, cluster_enabled, test_env)
+      _ = broadcast_inserted(rows, inserted_rows, cluster_enabled, test_env)
 
       {inserted_count, invalid_count}
     rescue
@@ -326,40 +371,68 @@ defmodule Aprsme.PacketConsumer do
         Logger.error("Batch insert failed: #{inspect(error)}, falling back to individual inserts")
 
         # Fall back to individual inserts so partial success is possible
-        valid_pairs = Enum.zip(valid_inserts, valid_bcasts)
-        {fallback_inserted, fallback_bcasts} = insert_individually(valid_pairs)
+        {fallback_inserted, conflicts, fallback_bcasts} = insert_individually(rows)
 
-        # Broadcast whatever was successfully inserted
+        # Broadcast whatever was actually inserted
         _ =
           if fallback_bcasts != [] do
             broadcast_packets_async(fallback_bcasts, cluster_enabled, test_env)
           end
 
-        {fallback_inserted, invalid_count + length(valid_inserts) - fallback_inserted}
+        {fallback_inserted, invalid_count + length(rows) - fallback_inserted - conflicts}
     end
   end
 
-  # Fall back to inserting packets one at a time when batch insert fails.
-  # Returns {inserted_count, list_of_broadcast_infos_for_successes}.
-  @spec insert_individually(list({map(), map()})) :: {non_neg_integer(), list(map())}
-  defp insert_individually(pairs) do
-    Enum.reduce(pairs, {0, []}, fn {insert_attrs, bcast}, {count, inserted} ->
-      try do
-        changeset = Aprsme.Packet.changeset(%Aprsme.Packet{id: insert_attrs[:id]}, insert_attrs)
+  # Broadcast only the rows PostgreSQL reported as inserted. Rows skipped by
+  # `on_conflict: :nothing` are replays of an already stored packet and must not
+  # be published as new packets.
+  defp broadcast_inserted(rows, inserted_rows, cluster_enabled, test_env) do
+    inserted_keys = MapSet.new(inserted_rows, &packet_key/1)
 
-        case Repo.insert(changeset, on_conflict: :nothing, conflict_target: [:id, :received_at]) do
-          {:ok, _record} ->
-            {count + 1, [bcast | inserted]}
-
-          {:error, _changeset} ->
-            {count, inserted}
-        end
-      rescue
-        error ->
-          Logger.error("Individual insert failed: #{inspect(error)}")
-          {count, inserted}
+    bcasts =
+      for {key, _attrs, bcast} <- rows, MapSet.member?(inserted_keys, key) do
+        bcast
       end
-    end)
+
+    if bcasts != [] do
+      broadcast_packets_async(bcasts, cluster_enabled, test_env)
+    end
+  end
+
+  # Composite primary key of a packet row, normalized so a value about to be
+  # inserted and the value PostgreSQL returns compare equal: `received_at` is a
+  # `:utc_datetime` column, so sub-second precision is dropped on the way in.
+  @spec packet_key(map()) :: {binary() | nil, integer() | nil}
+  defp packet_key(%{id: id, received_at: received_at}), do: {id, to_unix_second(received_at)}
+  defp packet_key(attrs), do: {Map.get(attrs, :id), to_unix_second(Map.get(attrs, :received_at))}
+
+  defp to_unix_second(%DateTime{} = at), do: DateTime.to_unix(at, :second)
+  defp to_unix_second(%NaiveDateTime{} = at), do: NaiveDateTime.diff(at, ~N[1970-01-01 00:00:00])
+  defp to_unix_second(other), do: other
+
+  # Fall back to inserting packets one at a time when the batch insert fails.
+  # Per-row `insert_all` is used instead of `Repo.insert/2` because its returned
+  # count distinguishes a real insert from a skipped conflict — `Repo.insert/2`
+  # with `on_conflict: :nothing` answers `{:ok, struct}` either way.
+  # Returns {inserted_count, conflict_count, broadcast_infos_for_inserted_rows}.
+  @spec insert_individually(list({tuple(), map(), map()})) ::
+          {non_neg_integer(), non_neg_integer(), list(map())}
+  defp insert_individually(rows) do
+    {inserted, conflicts, bcasts_rev} =
+      Enum.reduce(rows, {0, 0, []}, fn {_key, insert_attrs, bcast}, {inserted, conflicts, bcasts} ->
+        try do
+          case Repo.insert_all(Aprsme.Packet, [insert_attrs], @individual_insert_opts) do
+            {0, _} -> {inserted, conflicts + 1, bcasts}
+            {_inserted_count, _} -> {inserted + 1, conflicts, [bcast | bcasts]}
+          end
+        rescue
+          error ->
+            Logger.error("Individual insert failed: #{inspect(error)}")
+            {inserted, conflicts, bcasts}
+        end
+      end)
+
+    {inserted, conflicts, Enum.reverse(bcasts_rev)}
   end
 
   # Broadcast packets asynchronously using supervised task pool.

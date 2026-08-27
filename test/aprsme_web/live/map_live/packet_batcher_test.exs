@@ -76,6 +76,40 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
     end
   end
 
+  describe "batch timeout messages" do
+    # Process.cancel_timer/1 cannot retract a timeout that already reached the
+    # mailbox, so the timeout carries its timer reference and only the active
+    # one may flush.
+    test "the active timer's timeout flushes the buffer" do
+      timer_ref = make_ref()
+
+      state = %PacketBatcher{
+        parent_pid: self(),
+        buffer: [%{sender: "LIVE-1"}],
+        buffer_size: 1,
+        timer_ref: timer_ref
+      }
+
+      assert {:noreply, new_state} = PacketBatcher.handle_info({:timeout, timer_ref, :batch_timeout}, state)
+      assert_receive {:packet_batch, [%{sender: "LIVE-1"}]}
+      assert new_state.buffer == []
+      assert new_state.buffer_size == 0
+      assert new_state.timer_ref == nil
+    end
+
+    test "a cancelled timer's timeout leaves the filling batch alone" do
+      state = %PacketBatcher{
+        parent_pid: self(),
+        buffer: [%{sender: "STALE-1"}],
+        buffer_size: 1,
+        timer_ref: make_ref()
+      }
+
+      assert {:noreply, ^state} = PacketBatcher.handle_info({:timeout, make_ref(), :batch_timeout}, state)
+      refute_receive {:packet_batch, _}, 100
+    end
+  end
+
   describe "crash recovery" do
     test "batcher stops when parent dies" do
       # Start a temporary parent process that traps exits

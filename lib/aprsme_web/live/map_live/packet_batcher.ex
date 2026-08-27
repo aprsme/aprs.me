@@ -73,7 +73,7 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
           process_batch(new_buffer, state.parent_pid)
           {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
         else
-          timer_ref = Process.send_after(self(), :batch_timeout, @batch_timeout)
+          timer_ref = :erlang.start_timer(@batch_timeout, self(), :batch_timeout)
           {:noreply, %{state | buffer: new_buffer, buffer_size: new_size, timer_ref: timer_ref}}
         end
     end
@@ -91,12 +91,19 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   end
 
   @impl true
-  def handle_info(:batch_timeout, state) do
+  def handle_info({:timeout, timer_ref, :batch_timeout}, %{timer_ref: timer_ref} = state) do
     if state.buffer_size > 0 do
       process_batch(state.buffer, state.parent_pid)
     end
 
     {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
+  end
+
+  # Timeout from a timer that was cancelled after its message already reached the
+  # mailbox. Flushing here would coalesce nothing and shorten the batching window
+  # for the batch that is currently filling up.
+  def handle_info({:timeout, _stale_ref, :batch_timeout}, state) do
+    {:noreply, state}
   end
 
   @impl true

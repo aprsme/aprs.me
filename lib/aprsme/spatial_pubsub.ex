@@ -129,7 +129,7 @@ defmodule Aprsme.SpatialPubSub do
 
   @impl true
   def handle_call({:register_viewport, client_id, bounds}, {pid, _}, state) do
-    if map_size(state.clients) >= @max_clients do
+    if at_capacity?(state, client_id) do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
       case validate_bounds(bounds) do
@@ -163,7 +163,7 @@ defmodule Aprsme.SpatialPubSub do
 
   @impl true
   def handle_call({:register_unbounded, client_id}, {pid, _}, state) do
-    if map_size(state.clients) >= @max_clients do
+    if at_capacity?(state, client_id) do
       {:reply, {:error, :client_limit_exceeded}, state}
     else
       topic = subscriber_topic(client_id)
@@ -624,6 +624,14 @@ defmodule Aprsme.SpatialPubSub do
       nil -> state
       _client_info -> remove_client(state, client_id)
     end
+  end
+
+  # The client limit only applies to new client ids: an already-registered
+  # client replacing its own viewport/unbounded registration does not grow the
+  # client map, and refusing it would break reconnect and mode switches at
+  # exactly @max_clients.
+  defp at_capacity?(state, client_id) do
+    map_size(state.clients) >= @max_clients and not Map.has_key?(state.clients, client_id)
   end
 
   defp calculate_avg_clients_per_cell(spatial_index) do

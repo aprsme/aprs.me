@@ -213,6 +213,49 @@ defmodule Aprsme.SpatialPubSubTest do
     end
   end
 
+  describe "client limit" do
+    # 10_000 registered clients is the cap. Driving the real server there would
+    # be 10_000 GenServer round trips, so the callback is exercised directly on
+    # a saturated state built from the server's own init/1.
+    setup do
+      {:ok, state} = SpatialPubSub.init([])
+
+      clients =
+        Map.new(1..10_000, fn i ->
+          {"filler-#{i}", %{bounds: :unbounded, topic: "spatial:filler-#{i}", pid: self(), monitor_ref: make_ref()}}
+        end)
+
+      %{state: %{state | clients: clients}, bounds: %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}}
+    end
+
+    test "a new client is refused at capacity", %{state: state, bounds: bounds} do
+      from = {self(), make_ref()}
+
+      assert {:reply, {:error, :client_limit_exceeded}, _} =
+               SpatialPubSub.handle_call({:register_viewport, "newcomer", bounds}, from, state)
+
+      assert {:reply, {:error, :client_limit_exceeded}, _} =
+               SpatialPubSub.handle_call({:register_unbounded, "newcomer"}, from, state)
+    end
+
+    test "an already-registered client can replace its registration at capacity", %{state: state, bounds: bounds} do
+      from = {self(), make_ref()}
+
+      assert {:reply, {:ok, _topic}, viewport_state} =
+               SpatialPubSub.handle_call({:register_viewport, "filler-1", bounds}, from, state)
+
+      # Replacement, not growth: the client map stays at the cap.
+      assert map_size(viewport_state.clients) == 10_000
+      assert viewport_state.clients["filler-1"].bounds == bounds
+
+      assert {:reply, {:ok, _topic}, unbounded_state} =
+               SpatialPubSub.handle_call({:register_unbounded, "filler-1"}, from, state)
+
+      assert map_size(unbounded_state.clients) == 10_000
+      assert unbounded_state.clients["filler-1"].bounds == :unbounded
+    end
+  end
+
   describe "coordinate coercion via register_viewport" do
     test "accepts integer bounds" do
       client = "int-bounds-#{System.unique_integer([:positive])}"
