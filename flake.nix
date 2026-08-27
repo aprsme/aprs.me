@@ -43,21 +43,39 @@
             inherit system;
             overlays = [
               # Pin specific Elixir and Erlang versions to match .tool-versions
-              # Elixir 1.20.2-otp-29, Erlang 29.0.1
-              (final: prev: {
-                # Use Erlang 29 — no top-level erlang_29 yet, use beam.interpreters
-                erlang = prev.beam.interpreters.erlang_29;
+              # Elixir 1.20.2-otp-29, Erlang 29.0.4
+              (
+                final: prev:
+                let
+                  # The pinned nixpkgs ships OTP 29.0.3, whose bundled ERTS the
+                  # container scan flags for CVE-2026-59251, CVE-2026-55737 and
+                  # CVE-2026-55953 — all fixed in 29.0.4. Only the source tarball
+                  # moves: same nixpkgs, same build recipe, one patch version.
+                  erlang29 = prev.beam.interpreters.erlang_29.overrideAttrs (_old: rec {
+                    version = "29.0.4";
 
-                # Use Elixir 1.20 with Erlang 29 (1.20.2-otp-29)
-                elixir = prev.beam.packages.erlang_29.elixir_1_20;
+                    src = prev.fetchzip {
+                      url = "https://github.com/erlang/otp/archive/refs/tags/OTP-${version}.tar.gz";
+                      hash = "sha256-Wq1aQ5a8IBJfY/N3f4AnfoSvodgdFo9lYEWpBy5YYTU=";
+                    };
+                  });
 
-                # Ensure beam packages use our pinned versions
-                beamPackages = prev.beam.packages.erlang_29.extend (
-                  self: super: {
-                    elixir = super.elixir_1_20;
-                  }
-                );
-              })
+                  # Elixir and every mixRelease build must be built against the
+                  # same interpreter, or the release bundles 29.0.3's ERTS again.
+                  beam29 = prev.beam.packagesWith erlang29;
+                in
+                {
+                  erlang = erlang29;
+
+                  elixir = beam29.elixir_1_20;
+
+                  beamPackages = beam29.extend (
+                    self: super: {
+                      elixir = super.elixir_1_20;
+                    }
+                  );
+                }
+              )
             ];
           };
 
