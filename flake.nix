@@ -42,34 +42,23 @@
           _module.args.pkgs = import nixpkgs {
             inherit system;
             overlays = [
-              # Pin specific Elixir and Erlang versions to match .tool-versions
-              # Elixir 1.20.2-otp-29, Erlang 29.0.4
+              # Pin the BEAM toolchain to OTP 29 / Elixir 1.20, matching the
+              # Dockerfile build args: Elixir 1.20.3, Erlang 29.0.5.
               (
                 final: prev:
                 let
-                  # The pinned nixpkgs ships OTP 29.0.3, whose bundled ERTS the
-                  # container scan flags for CVE-2026-59251, CVE-2026-55737 and
-                  # CVE-2026-55953 — all fixed in 29.0.4. Only the source tarball
-                  # moves: same nixpkgs, same build recipe, one patch version.
-                  erlang29 = prev.beam.interpreters.erlang_29.overrideAttrs (_old: rec {
-                    version = "29.0.4";
-
-                    src = prev.fetchzip {
-                      url = "https://github.com/erlang/otp/archive/refs/tags/OTP-${version}.tar.gz";
-                      hash = "sha256-Wq1aQ5a8IBJfY/N3f4AnfoSvodgdFo9lYEWpBy5YYTU=";
-                    };
-                  });
-
-                  # Elixir and every mixRelease build must be built against the
-                  # same interpreter, or the release bundles 29.0.3's ERTS again.
-                  beam29 = prev.beam.packagesWith erlang29;
+                  # nixpkgs' OTP 29 set is 29.0.5, which carries the ERTS fixes
+                  # for CVE-2026-59251, CVE-2026-55737 and CVE-2026-55953 that
+                  # the container scan flagged in 29.0.3.
+                  #
+                  # Elixir and every beamPackages build must come from this same
+                  # set, or they link against the default OTP 28 ERTS.
+                  beam29 = prev.beam29Packages;
                 in
                 {
-                  erlang = erlang29;
-
+                  erlang = beam29.erlang;
                   elixir = beam29.elixir_1_20;
-
-                  beamPackages = beam29.extend (
+                  beamPackages = beam29.overrideScope (
                     self: super: {
                       elixir = super.elixir_1_20;
                     }

@@ -72,7 +72,7 @@ jobs:
     container: git.mcintire.me/graham/elixir-base:latest
     env:
       MIX_ENV: dev
-      OTP_VERSION: "29.0.4"
+      OTP_VERSION: "29.0.5"
       ELIXIR_VERSION: "1.20"
 
     steps:
