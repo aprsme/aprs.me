@@ -1,0 +1,53 @@
+# Pre-commit hooks for aprs.me.
+#
+# This file is the source of truth and is tracked in git so that the hooks are
+# identical for Nix and non-Nix contributors. The Nix devShell runs
+# `pre-commit install` on entry; outside Nix, install pre-commit yourself and
+# run `pre-commit install` once.
+#
+# Every hook uses `language: system`, so the executables (mix, nixfmt,
+# shellcheck) must be on PATH. The devShell provides all three.
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      - id: mix-format
+        name: mix format
+        entry: mix format --check-formatted
+        language: system
+        files: \.(ex|exs)$
+        pass_filenames: false
+
+      - id: credo
+        name: credo
+        entry: mix credo --strict
+        language: system
+        files: \.(ex|exs)$
+        pass_filenames: false
+
+      - id: dialyzer
+        name: dialyzer
+        entry: mix dialyzer
+        language: system
+        files: \.(ex|exs)$
+        pass_filenames: false
+
+      - id: mix-audit
+        name: mix deps.audit
+        entry: mix deps.audit
+        language: system
+        files: ^mix\.(exs|lock)$
+        pass_filenames: false
+
+      - id: nixfmt
+        name: nixfmt
+        entry: nixfmt
+        language: system
+        files: \.nix$
+
+      - id: shellcheck
+        name: shellcheck
+        entry: shellcheck
+        language: system
+        types: [shell]

@@ -17,8 +17,9 @@
   elixir-ls,
   nixfmt,
   shellcheck,
-  # Pre-commit hooks
-  pre-commit-hooks,
+  # Pre-commit hook runner; config lives in the tracked .pre-commit-config.yaml
+  pre-commit,
+  git,
 }:
 
 let
@@ -163,58 +164,6 @@ let
 
     echo "✓ Services stopped successfully"
   '';
-
-  # Pre-commit hooks configuration
-  pre-commit-check = pre-commit-hooks.run {
-    src = ../.;
-    hooks = {
-      # Elixir formatting
-      mix-format = {
-        enable = true;
-        name = "mix format";
-        entry = "mix format --check-formatted";
-        files = "\\.(ex|exs)$";
-        pass_filenames = false;
-      };
-
-      # Credo linting
-      credo = {
-        enable = true;
-        name = "credo";
-        entry = "mix credo --strict";
-        files = "\\.(ex|exs)$";
-        pass_filenames = false;
-      };
-
-      # Dialyzer type checking
-      dialyzer = {
-        enable = true;
-        name = "dialyzer";
-        entry = "mix dialyzer";
-        files = "\\.(ex|exs)$";
-        pass_filenames = false;
-      };
-
-      # Hex dependency vulnerability scanning
-      mix-audit = {
-        enable = true;
-        name = "mix deps.audit";
-        entry = "mix deps.audit";
-        files = "^mix\\.(exs|lock)$";
-        pass_filenames = false;
-      };
-
-      # Nix formatting
-      nixfmt = {
-        enable = true;
-        entry = "${nixfmt}/bin/nixfmt";
-      };
-
-      # Shellcheck for shell scripts
-      shellcheck.enable = true;
-    };
-  };
-
 in
 mkShell {
   name = "aprsme-dev";
@@ -232,10 +181,12 @@ mkShell {
     gnumake
     pkg-config
 
-    # LSPs and formatters
+    # LSPs and formatters (also the executables the pre-commit hooks invoke)
     elixir-ls
     nixfmt
     shellcheck
+    pre-commit
+    git
 
     # Service management scripts
     startServices
@@ -296,8 +247,17 @@ mkShell {
         ( ${startServices}/bin/start-services </dev/null & )
       fi
 
-      # Install pre-commit hooks
-      ${pre-commit-check.shellHook}
+      # Install the git hook from the tracked .pre-commit-config.yaml.
+      # Idempotent: rewrites .git/hooks/pre-commit to point at this pre-commit.
+      #
+      # git-hooks.nix (previously used to generate the config) pinned
+      # core.hooksPath to the default hooks dir, and `pre-commit install`
+      # refuses to run while it is set. Drop it only when it still holds that
+      # redundant value, so a deliberate custom hooksPath is left alone.
+      if [ "$(${git}/bin/git config --local --get core.hooksPath)" = ".git/hooks" ]; then
+        ${git}/bin/git config --local --unset-all core.hooksPath
+      fi
+      ${pre-commit}/bin/pre-commit install > /dev/null
 
       # Welcome message
       echo ""

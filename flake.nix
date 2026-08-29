@@ -10,11 +10,6 @@
     };
 
     systems.url = "github:nix-systems/default";
-
-    pre-commit-hooks = {
-      url = "github:cachix/pre-commit-hooks.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -23,7 +18,6 @@
       nixpkgs,
       flake-parts,
       systems,
-      pre-commit-hooks,
     }:
     flake-parts.lib.mkFlake { inherit inputs; } {
       # nixpkgs 26.11 dropped x86_64-darwin support
@@ -69,9 +63,7 @@
           };
 
           # Development shell with PostgreSQL (PostGIS), LSPs, formatters
-          devShells.default = pkgs.callPackage ./nix/shell.nix {
-            pre-commit-hooks = inputs.pre-commit-hooks.lib.${system};
-          };
+          devShells.default = pkgs.callPackage ./nix/shell.nix { };
 
           # Nix formatter for flake files
           formatter = pkgs.nixfmt;
