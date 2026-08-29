@@ -195,6 +195,15 @@ let
         pass_filenames = false;
       };
 
+      # Hex dependency vulnerability scanning
+      mix-audit = {
+        enable = true;
+        name = "mix deps.audit";
+        entry = "mix deps.audit";
+        files = "^mix\\.(exs|lock)$";
+        pass_filenames = false;
+      };
+
       # Nix formatting
       nixfmt = {
         enable = true;

@@ -115,6 +115,7 @@ defmodule Aprsme.MixProject do
       {:hammer, "~> 7.0"},
       {:jump_credo_checks, "~> 0.5", only: [:dev, :test], runtime: false},
       {:ex_slop, "~> 0.4", only: [:dev, :test], runtime: false},
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
       {:inet_cidr, "~> 1.0"}
     ]
   end
@@ -132,7 +133,7 @@ defmodule Aprsme.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "test.cover": ["cmd MIX_TEST_COVERAGE=1 mix test --cover"],
-      precommit: ["format --check-formatted", "credo --strict", "test"],
+      precommit: ["format --check-formatted", "credo --strict", "deps.audit", "test"],
       "assets.deploy": [
         "tailwind default --minify",
         "esbuild vendor_css",
