@@ -4,9 +4,11 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
 
-  alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.UserToken
   alias Aprsme.Repo
+
+  # Mirrors the private per-address limit in Aprsme.Accounts.ConfirmationThrottle.
+  @confirm_email_limit 3
 
   setup do
     # The resend buckets live in the shared Hammer ETS table, so clear it to
@@ -74,8 +76,7 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
     end
 
     test "repeated resends for one address are refused by the cooldown", %{conn: conn, user: user} do
-      responses =
-        for _ <- 1..ConfirmationThrottle.email_limit(), do: response_for(conn, user.email)
+      responses = for _ <- 1..@confirm_email_limit, do: response_for(conn, user.email)
 
       settled = Repo.get_by!(UserToken, user_id: user.id, context: "confirm")
 

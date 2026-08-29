@@ -149,9 +149,8 @@ defmodule Aprsme.Accounts.LoginThrottle do
     min(count * delay_step_ms(), @delay_max_ms)
   end
 
-  @doc "Normalized email, matching the form used for bucket keys."
-  @spec normalize_email(String.t()) :: String.t()
-  def normalize_email(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
+  # Normalized email, matching the form used for bucket keys.
+  defp normalize_email(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
 
   defp ip_account_key(ip, hash), do: "login:ip_account:#{ip}:#{hash}"
   defp ip_key(ip), do: "login:ip:#{ip}"

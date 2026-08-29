@@ -5,6 +5,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts
+  alias Aprsme.Accounts.User
 
   # Every control the settings page renders. The three forms share one page, so
   # these ids also have to stay unique across it.
@@ -103,7 +104,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       flash = assert_redirect(lv, ~p"/users/settings")
       assert flash["info"] == "Callsign updated successfully."
 
-      updated_user = Accounts.get_user!(user.id)
+      updated_user = Repo.get!(User, user.id)
       assert updated_user.callsign == "W9NEW"
     end
 
@@ -138,7 +139,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
       assert result =~ "is not valid"
 
-      updated_user = Accounts.get_user!(user.id)
+      updated_user = Repo.get!(User, user.id)
       assert updated_user.callsign == user.callsign
     end
   end
@@ -312,7 +313,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
         |> render_submit()
 
       assert result =~ "Too many password attempts"
-      assert Accounts.get_user!(user.id).callsign == user.callsign
+      assert Repo.get!(User, user.id).callsign == user.callsign
     end
 
     test "a proven password releases the budget", %{conn: conn, user: user} do
@@ -331,7 +332,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       # releases it again.
       flash = assert_redirect(lv, ~p"/users/settings")
       assert flash["info"] == "Callsign updated successfully."
-      assert Accounts.get_user!(user.id).callsign == "W9NEW"
+      assert Repo.get!(User, user.id).callsign == "W9NEW"
     end
   end
 

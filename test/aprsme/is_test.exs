@@ -50,16 +50,11 @@ defmodule Aprsme.IsTest do
     Map.merge(base, overrides)
   end
 
-  # Ensure ETS table exists for tests that need it
-  defp ensure_ets_table do
-    case :ets.info(:aprsme) do
-      :undefined ->
-        :ets.new(:aprsme, [:set, :public, :named_table, write_concurrency: true])
-        :ets.insert(:aprsme, {:message_number, 0})
-
-      _ ->
-        :ok
-    end
+  # dispatch/1 is private. Drive it the way production does: hand a complete,
+  # newline-terminated line to the TCP data callback.
+  defp feed(raw) do
+    {:noreply, _state} = Aprsme.Is.handle_info({:tcp, :fake_port, raw <> "\r\n"}, build_state())
+    :ok
   end
 
   describe "init/1" do
@@ -74,15 +69,12 @@ defmodule Aprsme.IsTest do
     end
   end
 
-  describe "dispatch/1" do
+  # dispatch/1 is private; these exercise it through the real TCP data path.
+  describe "line dispatch via handle_info({:tcp, ...})" do
     test "handles unverified login response" do
       Logger.configure(level: :warning)
 
-      log =
-        capture_log(fn ->
-          result = Aprsme.Is.dispatch("# logresp TEST unverified, server T2TEXAS")
-          assert result == :ok
-        end)
+      log = capture_log(fn -> feed("# logresp TEST unverified, server T2TEXAS") end)
 
       Logger.configure(level: :error)
 
@@ -92,11 +84,7 @@ defmodule Aprsme.IsTest do
     test "handles accepted login response" do
       Logger.configure(level: :info)
 
-      log =
-        capture_log(fn ->
-          result = Aprsme.Is.dispatch("# logresp TEST verified, server T2TEXAS")
-          assert result == :ok
-        end)
+      log = capture_log(fn -> feed("# logresp TEST verified, server T2TEXAS") end)
 
       Logger.configure(level: :error)
 
@@ -106,31 +94,27 @@ defmodule Aprsme.IsTest do
     test "handles comment lines" do
       Logger.configure(level: :debug)
 
-      log =
-        capture_log(fn ->
-          result = Aprsme.Is.dispatch("# some server comment")
-          assert result == :ok
-        end)
+      log = capture_log(fn -> feed("# some server comment") end)
 
       Logger.configure(level: :error)
 
       assert log =~ "COMMENT"
     end
 
-    test "handles empty string" do
-      assert Aprsme.Is.dispatch("") == nil
+    test "blank lines are skipped instead of dispatched" do
+      state = build_state()
+
+      capture_log(fn ->
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "\r\n"}, state)
+        assert new_state.buffer == ""
+      end)
     end
 
     test "dispatches valid APRS position packet" do
-      ensure_ets_table()
-
       # A real APRS position packet
       raw = "W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#PHG2360 Testing"
 
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed(raw) end)
 
       # Should not log a parse error
       refute log =~ "PARSE ERROR"
@@ -139,10 +123,7 @@ defmodule Aprsme.IsTest do
     test "dispatches invalid packet and stores bad packet" do
       Logger.configure(level: :debug)
 
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch("totally invalid data that cannot be parsed")
-        end)
+      log = capture_log(fn -> feed("totally invalid data that cannot be parsed") end)
 
       Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
@@ -154,12 +135,9 @@ defmodule Aprsme.IsTest do
     test "handles minimal valid APRS packet with empty body" do
       Logger.configure(level: :debug)
 
-      log =
-        capture_log(fn ->
-          # "X>Y:" is a minimal valid APRS packet (sender X, destination Y, empty body).
-          # Aprs.parse/1 returns {:ok, ...} for this input, so no PARSE ERROR is emitted.
-          Aprsme.Is.dispatch("X>Y:")
-        end)
+      # "X>Y:" is a minimal valid APRS packet (sender X, destination Y, empty body).
+      # Aprs.parse/1 returns {:ok, ...} for this input, so no PARSE ERROR is emitted.
+      log = capture_log(fn -> feed("X>Y:") end)
 
       Logger.configure(level: :warning)
 
@@ -206,54 +184,6 @@ defmodule Aprsme.IsTest do
 
       assert status.server == "dallas.aprs2.net"
     end
-  end
-
-  describe "handle_call({:send_message, ...}, ...)" do
-    test "returns error when not connected (socket nil)" do
-      state = build_state(%{socket: nil})
-
-      {:reply, result, ^state} =
-        Aprsme.Is.handle_call({:send_message, "test"}, {self(), make_ref()}, state)
-
-      assert result == {:error, :not_connected}
-    end
-  end
-
-  describe "send_message/1 when GenServer is not running" do
-    test "returns not_connected instead of crashing" do
-      assert Aprsme.Is.send_message("test message") == {:error, :not_connected}
-    end
-  end
-
-  describe "send_message/1 when GenServer is running" do
-    test "calls into the live process" do
-      # Spawn a tiny GenServer registered as Aprsme.Is so send_message/1 hits
-      # the `_pid -> GenServer.call(__MODULE__, ...)` branch.
-      original = Process.whereis(Aprsme.Is)
-      if original, do: :erlang.unregister(Aprsme.Is)
-
-      {:ok, fake_pid} =
-        GenServer.start(__MODULE__.FakeIs, :ok)
-
-      Process.register(fake_pid, Aprsme.Is)
-
-      try do
-        # The fake responds with :ok to {:send_message, _} calls.
-        assert Aprsme.Is.send_message("hello") == :ok
-      after
-        if Process.whereis(Aprsme.Is) == fake_pid, do: :erlang.unregister(Aprsme.Is)
-        if original && !Process.whereis(Aprsme.Is), do: Process.register(original, Aprsme.Is)
-        if Process.alive?(fake_pid), do: GenServer.stop(fake_pid)
-      end
-    end
-  end
-
-  defmodule FakeIs do
-    @moduledoc false
-    use GenServer
-
-    def init(state), do: {:ok, state}
-    def handle_call({:send_message, _msg}, _from, state), do: {:reply, :ok, state}
   end
 
   describe "init/1 disable_connection branch in non-test env" do
@@ -325,7 +255,6 @@ defmodule Aprsme.IsTest do
 
   describe "handle_info({:tcp, ...}, ...)" do
     test "processes complete lines from TCP data" do
-      ensure_ets_table()
       state = build_state()
 
       # Send a comment line that won't trigger external deps
@@ -477,95 +406,58 @@ defmodule Aprsme.IsTest do
     end
   end
 
-  describe "dispatch/1 with various APRS formats" do
+  describe "line dispatch with various APRS formats" do
     setup do
-      ensure_ets_table()
       Logger.configure(level: :error)
       on_exit(fn -> Logger.configure(level: :error) end)
       :ok
     end
 
     test "dispatches a position-with-timestamp packet" do
-      raw = "N0CALL>APRS,WIDE1-1:/092345z3300.00N/09600.00W>Test"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1:/092345z3300.00N/09600.00W>Test") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a telemetry packet" do
-      raw = "N0CALL>APRS,WIDE1-1:T#001,000,000,000,000,000,00000000"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1:T#001,000,000,000,000,000,00000000") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a status packet" do
-      raw = "N0CALL>APRS,WIDE1-1:>Status update text"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1:>Status update text") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a message packet" do
-      raw = "N0CALL>APRS,WIDE1-1::KE5ABC   :Hello{001"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1::KE5ABC   :Hello{001") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches an object packet" do
-      raw = "N0CALL>APRS,WIDE1-1:;MyObj    *111111z3300.00N/09600.00W-"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1:;MyObj    *111111z3300.00N/09600.00W-") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches an item packet" do
-      raw = "N0CALL>APRS,WIDE1-1:)MyItem!3300.00N/09600.00W-"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,WIDE1-1:)MyItem!3300.00N/09600.00W-") end)
 
       refute log =~ "PARSE ERROR"
     end
 
-    test "dispatches an empty string (no-op)" do
-      assert Aprsme.Is.dispatch("") == nil
-    end
-
     test "dispatches a comment (starts with #)" do
-      capture_log(fn ->
-        # dispatch returns :ok for server comments without crashing.
-        assert Aprsme.Is.dispatch("# server comment") in [nil, :ok]
-      end)
+      log = capture_log(fn -> feed("# server comment") end)
+
+      refute log =~ "PARSE ERROR"
     end
   end
 
   describe "handle_info({:tcp, socket, data}, state) buffer edge cases" do
     test "routes a single newline-terminated line through dispatch" do
-      ensure_ets_table()
       state = build_state()
 
       raw_line = "N0CALL>APRS,WIDE1-1:>Hello\r\n"
@@ -577,7 +469,6 @@ defmodule Aprsme.IsTest do
     end
 
     test "keeps incomplete trailing data in buffer" do
-      ensure_ets_table()
       state = build_state()
 
       capture_log(fn ->
@@ -587,7 +478,6 @@ defmodule Aprsme.IsTest do
     end
 
     test "concatenates previous buffer + new data for a complete line" do
-      ensure_ets_table()
       state = build_state(%{buffer: "prefix"})
 
       capture_log(fn ->
@@ -708,39 +598,6 @@ defmodule Aprsme.IsTest do
     end
 
     {client, listen, on_exit}
-  end
-
-  describe "handle_call({:send_message, _}, _, state) with active socket" do
-    setup do
-      ensure_ets_table()
-      {client, _listen, cleanup} = loopback_socket()
-      on_exit(cleanup)
-      {:ok, socket: client}
-    end
-
-    test "sends a message and returns :ok", %{socket: socket} do
-      state = build_state(%{socket: socket})
-
-      capture_log(fn ->
-        assert {:reply, :ok, ^state} =
-                 Aprsme.Is.handle_call({:send_message, "hello"}, self(), state)
-      end)
-    end
-
-    test "handles send error by closing socket and scheduling reconnect", %{socket: socket} do
-      # Close the socket before send; the send call will return an error.
-      :gen_tcp.close(socket)
-      state = build_state(%{socket: socket})
-
-      capture_log(fn ->
-        assert {:reply, {:error, _reason}, new_state} =
-                 Aprsme.Is.handle_call({:send_message, "fail"}, self(), state)
-
-        assert is_nil(new_state.socket)
-        assert is_nil(new_state.timer)
-        assert is_nil(new_state.keepalive_timer)
-      end)
-    end
   end
 
   describe "handle_info(:send_keepalive) with active socket" do
@@ -1092,21 +949,6 @@ defmodule Aprsme.IsTest do
     end
   end
 
-  describe "send_message/3 and /1 helpers" do
-    test "three-arg send_message delegates to send_message/1 without server running" do
-      # GenServer not running → send_message/1 returns {:error, :not_connected}.
-      assert {:error, :not_connected} = Aprsme.Is.send_message("FROM", "TO", "hi")
-    end
-
-    test "set_filter/1 without server running returns not_connected" do
-      assert {:error, :not_connected} = Aprsme.Is.set_filter("r/0/0/1")
-    end
-
-    test "list_active_filters/0 without server running returns not_connected" do
-      assert {:error, :not_connected} = Aprsme.Is.list_active_filters()
-    end
-  end
-
   describe "backpressure handling" do
     test "activate with nil socket is a no-op" do
       state = build_state(%{socket: nil, backpressure_active: false})
@@ -1401,30 +1243,16 @@ defmodule Aprsme.IsTest do
     end
   end
 
-  describe "dispatch/1 with APRS packets" do
-    setup do
-      ensure_ets_table()
-      :ok
-    end
-
+  describe "line dispatch with APRS packets" do
     test "dispatches a valid position packet without crashing" do
-      raw = "N0CALL>APRS,TCPIP*:!3300.00N/09600.00W#Test station"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,TCPIP*:!3300.00N/09600.00W#Test station") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "dispatches a weather packet" do
-      raw = "N0CALL>APRS,TCPIP*:@092345z3300.00N/09600.00W_090/000g005t077"
-
       log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+        capture_log(fn -> feed("N0CALL>APRS,TCPIP*:@092345z3300.00N/09600.00W_090/000g005t077") end)
 
       refute log =~ "PARSE ERROR"
     end
@@ -1432,10 +1260,7 @@ defmodule Aprsme.IsTest do
     test "handles rescue in dispatch when packet processing raises" do
       Logger.configure(level: :debug)
 
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch("???")
-        end)
+      log = capture_log(fn -> feed("???") end)
 
       Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
@@ -1443,16 +1268,13 @@ defmodule Aprsme.IsTest do
       assert log =~ "PARSE ERROR"
     end
 
-    test "stores bad packet asynchronously on parse error without blocking dispatch/1" do
+    test "stores bad packet asynchronously on parse error without blocking the socket callback" do
       Logger.configure(level: :debug)
       Repo.delete_all(Aprsme.BadPacket)
 
       raw = "not a valid aprs packet at all"
 
-      log =
-        capture_log(fn ->
-          assert Aprsme.Is.dispatch(raw) == :ok
-        end)
+      log = capture_log(fn -> feed(raw) end)
 
       Logger.configure(level: :warning)
 
@@ -1469,25 +1291,20 @@ defmodule Aprsme.IsTest do
     end
 
     test "dispatches a status packet" do
-      raw = "N0CALL>APRS,TCPIP*:>Test status message"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
+      log = capture_log(fn -> feed("N0CALL>APRS,TCPIP*:>Test status message") end)
 
       refute log =~ "PARSE ERROR"
     end
 
     test "handles comment with only whitespace after hash" do
-      result = Aprsme.Is.dispatch("#   ")
-      assert result == :ok
+      log = capture_log(fn -> feed("#   ") end)
+
+      refute log =~ "PARSE ERROR"
     end
   end
 
   describe "malformed packet flood" do
     setup do
-      ensure_ets_table()
       Repo.delete_all(Aprsme.BadPacket)
 
       unique = Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
@@ -1509,7 +1326,7 @@ defmodule Aprsme.IsTest do
     test "sheds distinct malformed lines beyond the budget", %{unique: unique} do
       capture_log(fn ->
         for i <- 1..20 do
-          assert Aprsme.Is.dispatch("totally invalid data #{unique} #{i}") == :ok
+          feed("totally invalid data #{unique} #{i}")
         end
       end)
 
@@ -1523,7 +1340,7 @@ defmodule Aprsme.IsTest do
 
       capture_log(fn ->
         for _ <- 1..5 do
-          assert Aprsme.Is.dispatch(raw) == :ok
+          feed(raw)
         end
       end)
 
@@ -1538,14 +1355,12 @@ defmodule Aprsme.IsTest do
       flood_log =
         capture_log(fn ->
           for i <- 1..20 do
-            Aprsme.Is.dispatch("totally invalid data #{unique} #{i}")
+            feed("totally invalid data #{unique} #{i}")
           end
         end)
 
       valid_log =
-        capture_log(fn ->
-          assert Aprsme.Is.dispatch("W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#PHG2360 Testing") == :ok
-        end)
+        capture_log(fn -> feed("W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#PHG2360 Testing") end)
 
       Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
@@ -1607,31 +1422,7 @@ defmodule Aprsme.IsTest do
     end
   end
 
-  describe "dispatch/1 processes TCP data through full pipeline" do
-    setup do
-      ensure_ets_table()
-      :ok
-    end
-
-    test "valid packet is processed through struct_to_map and submitted to pipeline" do
-      # A packet with an SSID and path that exercises full dispatch path
-      raw = "W5ISP-9>APRS,TCPIP*,qAR,W5ISP:!3300.00N/09600.00W>PHG2360 Mobile"
-
-      log =
-        capture_log(fn ->
-          Aprsme.Is.dispatch(raw)
-        end)
-
-      refute log =~ "PARSE ERROR"
-    end
-  end
-
   describe "TCP data with real APRS packets" do
-    setup do
-      ensure_ets_table()
-      :ok
-    end
-
     test "processes a complete APRS packet arriving via TCP" do
       state = build_state()
       raw = "W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#Test\r\n"

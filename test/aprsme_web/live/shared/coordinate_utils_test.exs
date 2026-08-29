@@ -55,7 +55,7 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
     end
   end
 
-  describe "get_coordinates_from_mic_e/1" do
+  describe "MicE coordinate extraction via get_coordinates/1" do
     test "combines degrees, minutes, and fractional minutes" do
       # lat = deg + min/60 + frac/6000 = 30 + 30/60 + 3000/6000 = 31.0
       mic_e = %MicE{
@@ -69,7 +69,7 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
         lon_direction: :east
       }
 
-      {lat, lon} = CoordinateUtils.get_coordinates_from_mic_e(mic_e)
+      {lat, lon, _ext} = CoordinateUtils.get_coordinates(%{data_extended: mic_e})
       assert_in_delta lat, 31.0, 0.0001
       assert_in_delta lon, 95.25, 0.0001
     end
@@ -86,12 +86,12 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
         lon_direction: :west
       }
 
-      {lat, lon} = CoordinateUtils.get_coordinates_from_mic_e(mic_e)
+      {lat, lon, _ext} = CoordinateUtils.get_coordinates(%{data_extended: mic_e})
       assert lat == -30.0
       assert lon == -95.0
     end
 
-    test "returns {nil, nil} for out-of-range coordinates" do
+    test "returns nil coordinates for out-of-range values" do
       mic_e = %MicE{
         lat_degrees: 200,
         lat_minutes: 0,
@@ -103,7 +103,7 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
         lon_direction: :east
       }
 
-      assert CoordinateUtils.get_coordinates_from_mic_e(mic_e) == {nil, nil}
+      assert CoordinateUtils.get_coordinates(%{data_extended: mic_e}) == {nil, nil, mic_e}
     end
   end
 
@@ -156,83 +156,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
     end
   end
 
-  describe "valid_coordinates_any_type?/2" do
-    test "accepts Decimal coordinates" do
-      assert CoordinateUtils.valid_coordinates_any_type?(Decimal.new("30.5"), Decimal.new("-95.0"))
-    end
-
-    test "accepts mixed numeric types" do
-      assert CoordinateUtils.valid_coordinates_any_type?(30, -95.0)
-    end
-
-    test "rejects Decimal out of range" do
-      refute CoordinateUtils.valid_coordinates_any_type?(Decimal.new("200"), Decimal.new("0"))
-    end
-
-    test "rejects non-numeric inputs" do
-      refute CoordinateUtils.valid_coordinates_any_type?(nil, nil)
-      refute CoordinateUtils.valid_coordinates_any_type?("abc", "xyz")
-    end
-  end
-
-  describe "normalize_coordinate/1" do
-    test "converts Decimal to float" do
-      assert CoordinateUtils.normalize_coordinate(Decimal.new("30.5")) == 30.5
-    end
-
-    test "passes through non-Decimal" do
-      assert CoordinateUtils.normalize_coordinate(42) == 42
-      assert CoordinateUtils.normalize_coordinate(30.5) == 30.5
-      assert CoordinateUtils.normalize_coordinate(nil) == nil
-    end
-  end
-
-  describe "normalize_longitude/1" do
-    test "leaves in-range longitude alone" do
-      assert CoordinateUtils.normalize_longitude(0) == 0
-      assert CoordinateUtils.normalize_longitude(100.5) == 100.5
-      assert CoordinateUtils.normalize_longitude(-170) == -170
-    end
-
-    test "wraps positive longitude > 180" do
-      assert CoordinateUtils.normalize_longitude(190) == -170
-    end
-
-    test "wraps negative longitude < -180" do
-      assert CoordinateUtils.normalize_longitude(-190) == 170
-    end
-
-    test "handles multiple wraps" do
-      assert CoordinateUtils.normalize_longitude(540) == 180
-      assert CoordinateUtils.normalize_longitude(-540) == -180
-    end
-
-    test "passes through non-numbers" do
-      assert CoordinateUtils.normalize_longitude(nil) == nil
-      assert CoordinateUtils.normalize_longitude("170") == "170"
-    end
-  end
-
-  describe "normalize_latitude/1" do
-    test "leaves in-range latitude alone" do
-      assert CoordinateUtils.normalize_latitude(0) == 0
-      assert CoordinateUtils.normalize_latitude(45.5) == 45.5
-    end
-
-    test "clamps above 90" do
-      assert CoordinateUtils.normalize_latitude(91) == 90.0
-      assert CoordinateUtils.normalize_latitude(100.0) == 90.0
-    end
-
-    test "clamps below -90" do
-      assert CoordinateUtils.normalize_latitude(-91) == -90.0
-    end
-
-    test "passes through non-numbers" do
-      assert CoordinateUtils.normalize_latitude(nil) == nil
-    end
-  end
-
   describe "calculate_distance_meters/4" do
     test "returns 0 for identical points" do
       assert CoordinateUtils.calculate_distance_meters(0.0, 0.0, 0.0, 0.0) == 0.0
@@ -253,24 +176,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
     test "gives positive distance for distinct points" do
       d = CoordinateUtils.calculate_distance_meters(0.0, 0.0, 0.01, 0.01)
       assert d > 0
-    end
-  end
-
-  describe "property: normalize_longitude wraps into [-180, 180]" do
-    property "result is always within [-180, 180]" do
-      check all(lon <- float(min: -1080.0, max: 1080.0)) do
-        result = CoordinateUtils.normalize_longitude(lon)
-        assert result >= -180 and result <= 180
-      end
-    end
-  end
-
-  describe "property: normalize_latitude clamps into [-90, 90]" do
-    property "result is always within [-90, 90]" do
-      check all(lat <- float(min: -500.0, max: 500.0)) do
-        result = CoordinateUtils.normalize_latitude(lat)
-        assert result >= -90 and result <= 90
-      end
     end
   end
 

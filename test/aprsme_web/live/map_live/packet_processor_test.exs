@@ -213,33 +213,28 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
     end
   end
 
-  describe "handle_packet_visibility/5" do
-    test "returns socket unchanged when coordinates are nil" do
+  describe "process_packet_for_display/2 visibility handling" do
+    test "leaves visible_packets untouched when the packet has no coordinates" do
       socket = build_socket()
-      packet = build_packet()
-      result = PacketProcessor.handle_packet_visibility(packet, nil, nil, "K5GVL-10", socket)
-      assert result == socket
+      packet = build_packet(%{lat: nil, lon: nil})
+
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+
+      assert %{assigns: %{visible_packets: visible}} = new_socket
+      assert visible == %{}
     end
 
-    test "removes an existing marker when packet goes out of bounds" do
-      existing = build_packet()
-      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
-      # Out-of-bounds coords.
-      result = PacketProcessor.handle_packet_visibility(existing, 40.0, -80.0, "K5GVL-10", socket)
-      assert %{assigns: %{visible_packets: visible}} = result
-      refute Map.has_key?(visible, "K5GVL-10")
-    end
-  end
-
-  describe "remove_marker_from_map/2" do
-    test "removes the callsign key from visible_packets" do
+    test "removes only the out-of-bounds station's marker" do
       existing = build_packet()
 
       socket =
         build_socket(%{visible_packets: %{"K5GVL-10" => existing, "OTHER-1" => existing}})
 
-      result = PacketProcessor.remove_marker_from_map("K5GVL-10", socket)
-      assert %{assigns: %{visible_packets: visible}} = result
+      out_of_bounds = build_packet(%{lat: 40.0, lon: -80.0})
+
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(out_of_bounds, socket)
+
+      assert %{assigns: %{visible_packets: visible}} = new_socket
       refute Map.has_key?(visible, "K5GVL-10")
       assert Map.has_key?(visible, "OTHER-1")
     end
@@ -271,13 +266,12 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
     end
   end
 
-  describe "handle_valid_postgres_packet/4 at marker zoom" do
-    test "adds marker to visible_packets and returns a socket" do
+  describe "process_packet_for_display/2 at marker zoom" do
+    test "adds the marker to visible_packets" do
       socket = build_socket(%{map_zoom: 12})
       packet = build_packet()
 
-      new_socket =
-        PacketProcessor.handle_valid_postgres_packet(packet, packet.lat, packet.lon, socket)
+      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
 
       assert %{assigns: %{visible_packets: visible}} = new_socket
       assert Map.has_key?(visible, "K5GVL-10")

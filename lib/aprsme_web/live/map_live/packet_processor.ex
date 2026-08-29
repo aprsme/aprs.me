@@ -25,7 +25,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     callsign_key = SharedPacketUtils.get_callsign_key(packet)
 
     # Handle packet visibility logic
-    socket = handle_packet_visibility(packet, lat, lon, callsign_key, socket)
+    socket = visibility_action(packet, lat, lon, callsign_key, socket)
 
     # Update last update timestamp for real-time display in map sidebar
     socket = assign(socket, :last_update_at, DateTime.utc_now())
@@ -48,14 +48,6 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     batch_visibility_action(packet, lat, lon, callsign_key, socket)
   end
 
-  @doc """
-  Handle packet visibility logic based on bounds and existing markers.
-  """
-  @spec handle_packet_visibility(map(), number() | nil, number() | nil, binary(), Socket.t()) :: Socket.t()
-  def handle_packet_visibility(packet, lat, lon, callsign_key, socket) do
-    visibility_action(packet, lat, lon, callsign_key, socket)
-  end
-
   defp visibility_action(packet, lat, lon, callsign_key, socket) when not is_nil(lat) and not is_nil(lon) do
     if GeoUtils.bogus_position?(lat, lon) do
       socket
@@ -72,15 +64,15 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     remove_marker_from_map(callsign_key, socket)
   end
 
-  defp dispatch_visibility({true, false}, packet, lat, lon, _callsign_key, socket) do
-    handle_valid_postgres_packet(packet, lat, lon, socket)
+  defp dispatch_visibility({true, false}, packet, _lat, _lon, _callsign_key, socket) do
+    handle_valid_postgres_packet(packet, socket)
   end
 
   defp dispatch_visibility({true, true}, packet, lat, lon, callsign_key, socket) do
     existing = socket.assigns.visible_packets[callsign_key]
 
     if moved_significantly?(existing, lat, lon) do
-      handle_valid_postgres_packet(packet, lat, lon, socket)
+      handle_valid_postgres_packet(packet, socket)
     else
       new_visible_packets = Map.put(socket.assigns.visible_packets, callsign_key, packet)
       assign(socket, :visible_packets, new_visible_packets)
@@ -102,11 +94,8 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     end
   end
 
-  @doc """
-  Handle valid postgres packet by adding it to visible packets and displaying it.
-  """
-  @spec handle_valid_postgres_packet(map(), number() | nil, number() | nil, Socket.t()) :: Socket.t()
-  def handle_valid_postgres_packet(packet, _lat, _lon, socket) do
+  @spec handle_valid_postgres_packet(map(), Socket.t()) :: Socket.t()
+  defp handle_valid_postgres_packet(packet, socket) do
     {socket, marker_data} = prepare_packet_state(packet, socket)
     render_for_zoom(socket.assigns.map_zoom, marker_data, socket)
   end
@@ -119,11 +108,9 @@ defmodule AprsmeWeb.MapLive.PacketProcessor do
     send_marker_with_popup_check(socket, marker_data)
   end
 
-  @doc """
-  Remove marker from map and update visible packets.
-  """
+  # Remove marker from map and update visible packets.
   @spec remove_marker_from_map(binary(), Socket.t()) :: Socket.t()
-  def remove_marker_from_map(callsign_key, socket) do
+  defp remove_marker_from_map(callsign_key, socket) do
     socket = LiveView.push_event(socket, "remove_marker", %{id: callsign_key})
     new_visible_packets = Map.delete(socket.assigns.visible_packets, callsign_key)
     assign(socket, :visible_packets, new_visible_packets)

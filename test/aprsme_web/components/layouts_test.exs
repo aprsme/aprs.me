@@ -5,43 +5,6 @@ defmodule AprsmeWeb.LayoutsTest do
 
   alias AprsmeWeb.Layouts
 
-  describe "body_class/1" do
-    test "returns the default light/dark-aware class list" do
-      result = Layouts.body_class(%{})
-      [classes] = result
-      assert classes =~ "bg-white"
-      assert classes =~ "dark:bg-gray-900"
-      assert classes =~ "text-gray-900"
-      assert classes =~ "dark:text-white"
-      assert classes =~ "antialiased"
-    end
-
-    test "ignores assigns content" do
-      assert Layouts.body_class(%{theme: "dark"}) == Layouts.body_class(%{})
-      assert Layouts.body_class(%{whatever: 42}) == Layouts.body_class(%{})
-    end
-  end
-
-  describe "html_lang/0" do
-    setup do
-      original_locale = Gettext.get_locale(AprsmeWeb.Gettext)
-      on_exit(fn -> Gettext.put_locale(AprsmeWeb.Gettext, original_locale) end)
-      :ok
-    end
-
-    test "returns the active Gettext locale" do
-      for locale <- ["en", "es", "fr", "de"] do
-        Gettext.put_locale(AprsmeWeb.Gettext, locale)
-        assert Layouts.html_lang() == locale
-      end
-    end
-
-    test "falls back to 'en' for a blank locale" do
-      Gettext.put_locale(AprsmeWeb.Gettext, "")
-      assert Layouts.html_lang() == "en"
-    end
-  end
-
   describe "app/1 template" do
     test "renders the site header and inner content" do
       html =
@@ -85,6 +48,38 @@ defmodule AprsmeWeb.LayoutsTest do
       assert html =~ "root-layout-marker"
       assert html =~ "<html"
       assert html =~ "</html>"
+    end
+
+    test "sets the light/dark-aware body class" do
+      html =
+        render_component(&Layouts.root/1, %{
+          current_user: nil,
+          inner_content: Phoenix.HTML.raw(""),
+          conn: %Plug.Conn{},
+          page_title: nil
+        })
+
+      assert html =~ "bg-white"
+      assert html =~ "dark:bg-gray-900"
+      assert html =~ "text-gray-900"
+      assert html =~ "dark:text-white"
+      assert html =~ "antialiased"
+    end
+
+    test "falls back to <html lang=\"en\"> for a blank locale" do
+      original_locale = Gettext.get_locale(AprsmeWeb.Gettext)
+      on_exit(fn -> Gettext.put_locale(AprsmeWeb.Gettext, original_locale) end)
+      Gettext.put_locale(AprsmeWeb.Gettext, "")
+
+      html =
+        render_component(&Layouts.root/1, %{
+          current_user: nil,
+          inner_content: Phoenix.HTML.raw(""),
+          conn: %Plug.Conn{},
+          page_title: nil
+        })
+
+      assert html =~ ~s(lang="en")
     end
 
     test "sets <html lang> from the active Gettext locale" do

@@ -29,77 +29,63 @@ defmodule Aprsme.ErrorHandlerTest do
     %Req.TransportError{reason: reason}
   end
 
-  # ── handle_database_error/2 ──
+  # handle_database_error/2 and handle_network_error/3 are private; they are
+  # reached through with_error_handling/2, which rescues and categorizes.
 
-  describe "handle_database_error/2" do
+  describe "with_error_handling/2 database error categorization" do
     test "CastError returns {:error, :invalid_data}" do
-      assert {:error, :invalid_data} = ErrorHandler.handle_database_error(cast_error())
+      assert {:error, :invalid_data} =
+               ErrorHandler.with_error_handling(fn -> raise cast_error() end)
     end
 
     test "ConstraintError returns {:error, :constraint_violation}" do
       assert {:error, :constraint_violation} =
-               ErrorHandler.handle_database_error(constraint_error())
+               ErrorHandler.with_error_handling(fn -> raise constraint_error() end)
     end
 
     test "Postgrex.Error with unique_violation returns {:error, :duplicate_record}" do
       assert {:error, :duplicate_record} =
-               ErrorHandler.handle_database_error(postgrex_unique_violation())
+               ErrorHandler.with_error_handling(fn -> raise postgrex_unique_violation() end)
     end
 
     test "DBConnection.ConnectionError returns {:error, :database_unavailable}" do
       assert {:error, :database_unavailable} =
-               ErrorHandler.handle_database_error(db_connection_error())
+               ErrorHandler.with_error_handling(fn -> raise db_connection_error() end)
     end
 
     test "Ecto.QueryError returns {:error, :query_failed}" do
-      assert {:error, :query_failed} = ErrorHandler.handle_database_error(query_error())
-    end
-
-    test "catch-all returns {:error, :database_error}" do
-      assert {:error, :database_error} =
-               ErrorHandler.handle_database_error(%RuntimeError{message: "boom"})
+      assert {:error, :query_failed} =
+               ErrorHandler.with_error_handling(fn -> raise query_error() end)
     end
 
     test "passes context through" do
       assert {:error, :invalid_data} =
-               ErrorHandler.handle_database_error(cast_error(), %{table: "users"})
+               ErrorHandler.with_error_handling(fn -> raise cast_error() end,
+                 context: %{table: "users"}
+               )
     end
   end
 
-  # ── handle_network_error/3 ──
-
-  describe "handle_network_error/3" do
+  describe "with_error_handling/2 network error categorization" do
     test "Req.TransportError with :timeout returns {:error, :timeout}" do
       assert {:error, :timeout} =
-               ErrorHandler.handle_network_error(transport_error(:timeout), :aprs_is)
+               ErrorHandler.with_error_handling(fn -> raise transport_error(:timeout) end)
     end
 
     test "Req.TransportError with :econnrefused returns {:error, :service_unavailable}" do
       assert {:error, :service_unavailable} =
-               ErrorHandler.handle_network_error(transport_error(:econnrefused), :aprs_is)
+               ErrorHandler.with_error_handling(fn -> raise transport_error(:econnrefused) end)
     end
 
     test "Req.TransportError with other reason returns {:error, :network_error}" do
       assert {:error, :network_error} =
-               ErrorHandler.handle_network_error(transport_error(:nxdomain), :geocoder)
-    end
-
-    test "{:error, :circuit_open} returns {:error, :service_unavailable}" do
-      assert {:error, :service_unavailable} =
-               ErrorHandler.handle_network_error({:error, :circuit_open}, :weather_api)
-    end
-
-    test "catch-all returns {:error, :network_error}" do
-      assert {:error, :network_error} =
-               ErrorHandler.handle_network_error(:some_unknown_error, :some_service)
+               ErrorHandler.with_error_handling(fn -> raise transport_error(:nxdomain) end)
     end
 
     test "passes context through" do
       assert {:error, :timeout} =
-               ErrorHandler.handle_network_error(
-                 transport_error(:timeout),
-                 :aprs_is,
-                 %{attempt: 1}
+               ErrorHandler.with_error_handling(fn -> raise transport_error(:timeout) end,
+                 context: %{attempt: 1}
                )
     end
   end
@@ -179,24 +165,6 @@ defmodule Aprsme.ErrorHandlerTest do
         end)
 
       assert {:error, :unexpected_error} = result
-    end
-
-    test "database error routes through handle_database_error" do
-      result =
-        ErrorHandler.with_error_handling(fn ->
-          raise DBConnection.ConnectionError, "connection refused"
-        end)
-
-      assert {:error, :database_unavailable} = result
-    end
-
-    test "network error routes through handle_network_error" do
-      result =
-        ErrorHandler.with_error_handling(fn ->
-          raise Req.TransportError, reason: :timeout
-        end)
-
-      assert {:error, :timeout} = result
     end
 
     test "CastError is categorized as a database error" do

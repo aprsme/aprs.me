@@ -301,15 +301,4 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       assert [["remove_markers_batch", %{ids: ^ids}]] = push_events
     end
   end
-
-  describe "send_heat_map_data/2 routes through send_heat_map_for_packets" do
-    test "calls send_heat_map_for_packets with the values of the packet map", %{socket: socket} do
-      socket = update_assigns(socket, %{map_zoom: 5})
-
-      result =
-        DisplayManager.send_heat_map_data(socket, %{"a" => %{lat: 33.0, lon: -96.0}, "b" => %{lat: 34.0, lon: -97.0}})
-
-      assert %Socket{} = result
-    end
-  end
 end

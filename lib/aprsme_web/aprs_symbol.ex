@@ -70,25 +70,17 @@ defmodule AprsmeWeb.AprsSymbol do
     }
   end
 
-  @doc """
-  Gets sprite information for overlay symbols (A-Z, 0-9).
-  These symbols display the base symbol from the overlay table.
-  """
+  # Sprite information for overlay symbols (A-Z, 0-9): these render the base
+  # symbol from the overlay table.
   @spec get_overlay_base_symbol_info(String.t()) :: sprite_info()
-  def get_overlay_base_symbol_info(base_symbol_code) do
+  defp get_overlay_base_symbol_info(base_symbol_code) do
     build_sprite_info(get_overlay_base_table_id(base_symbol_code), base_symbol_code)
   end
 
-  @doc """
-  Determines which sprite table to use for overlay base symbols.
-  Some symbols are in the alternate table (1), others in overlay table (2).
-  """
+  # All overlay symbols take their base symbol from the alternate table (1) per
+  # the APRS specification — digipeaters, diamonds, squares, arrows, etc.
   @spec get_overlay_base_table_id(String.t()) :: String.t()
-  def get_overlay_base_table_id(_base_symbol_code) do
-    # All overlay symbols are in the alternate table (1) per APRS specification
-    # This includes digipeaters, diamonds, squares, arrows, etc.
-    "1"
-  end
+  defp get_overlay_base_table_id(_base_symbol_code), do: "1"
 
   @doc """
   Gets sprite information for overlay characters (A-Z, 0-9).
@@ -144,25 +136,13 @@ defmodule AprsmeWeb.AprsSymbol do
   def normalize_symbol_code(""), do: ">"
   def normalize_symbol_code(symbol_code), do: symbol_code
 
-  @doc """
-  Maps a symbol table to its sprite file ID.
-
-  ## Examples
-
-      iex> AprsmeWeb.AprsSymbol.get_table_id("/")
-      "0"
-      
-      iex> AprsmeWeb.AprsSymbol.get_table_id("\\\\")
-      "1"
-      
-      iex> AprsmeWeb.AprsSymbol.get_table_id("]")
-      "2"
-  """
+  # Maps a normalized symbol table ("/", "\\", "]") to its sprite file ID;
+  # any other value falls back to the primary table.
   @spec get_table_id(String.t()) :: String.t()
-  def get_table_id("/"), do: "0"
-  def get_table_id("\\"), do: "1"
-  def get_table_id("]"), do: "2"
-  def get_table_id(_), do: "0"
+  defp get_table_id("/"), do: "0"
+  defp get_table_id("\\"), do: "1"
+  defp get_table_id("]"), do: "2"
+  defp get_table_id(_), do: "0"
 
   @doc """
   Renders an APRS symbol as HTML for use in Leaflet markers.

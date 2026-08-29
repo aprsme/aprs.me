@@ -28,22 +28,28 @@ defmodule AprsmeWeb.MapLive.UrlParamsTest do
     end
   end
 
-  describe "parse_latitude/1 / parse_longitude/1 / parse_zoom/1" do
-    test "individual parsers accept valid values" do
-      assert UrlParams.parse_latitude("30.5") == 30.5
-      assert UrlParams.parse_longitude("-120.0") == -120.0
-      assert UrlParams.parse_zoom("10") == 10
+  describe "parse_map_params/1 per-field validation" do
+    test "an invalid field falls back independently of the valid ones" do
+      {center, zoom} = UrlParams.parse_map_params(%{"lat" => "30.5", "lng" => "bogus", "z" => "10"})
+
+      assert center.lat == 30.5
+      assert center.lng == UrlParams.default_center().lng
+      assert zoom == 10
     end
 
-    test "individual parsers return defaults for nil" do
-      assert UrlParams.parse_latitude(nil) == UrlParams.default_center().lat
-      assert UrlParams.parse_longitude(nil) == UrlParams.default_center().lng
-      assert UrlParams.parse_zoom(nil) == UrlParams.default_zoom()
+    test "out-of-range zoom falls back to the default" do
+      {_center, too_high} = UrlParams.parse_map_params(%{"z" => "25"})
+      {_center, too_low} = UrlParams.parse_map_params(%{"z" => "0"})
+
+      assert too_high == UrlParams.default_zoom()
+      assert too_low == UrlParams.default_zoom()
     end
 
-    test "individual parsers clamp invalid strings to defaults" do
-      assert UrlParams.parse_latitude("garbage") == UrlParams.default_center().lat
-      assert UrlParams.parse_zoom("garbage") == UrlParams.default_zoom()
+    test "out-of-range longitude falls back while latitude is kept" do
+      {center, _zoom} = UrlParams.parse_map_params(%{"lat" => "-89.9", "lng" => "-400.0"})
+
+      assert center.lat == -89.9
+      assert center.lng == UrlParams.default_center().lng
     end
   end
 
@@ -77,32 +83,10 @@ defmodule AprsmeWeb.MapLive.UrlParamsTest do
     end
   end
 
-  describe "delegated helpers still work" do
-    test "parse_float_in_range delegates to ParamUtils" do
-      assert UrlParams.parse_float_in_range("30.5", 0.0, -90.0, 90.0) == 30.5
-    end
-
-    test "sanitize_numeric_string delegates to ParamUtils" do
-      assert UrlParams.sanitize_numeric_string("1<x>2") == "12"
-    end
-
+  describe "valid_coordinates?/2" do
     test "valid_coordinates? delegates to CoordinateUtils" do
       assert UrlParams.valid_coordinates?(30.5, -95.0)
       refute UrlParams.valid_coordinates?(200, 0)
-    end
-
-    test "parse_int_in_range delegates to ParamUtils" do
-      assert UrlParams.parse_int_in_range("8", 5, 1, 20) == 8
-      # Out-of-range falls back to default.
-      assert UrlParams.parse_int_in_range("999", 5, 1, 20) == 5
-    end
-
-    test "limit_string_length delegates to ParamUtils" do
-      assert UrlParams.limit_string_length("hello", 3) == "hel"
-    end
-
-    test "finite? delegates to ParamUtils" do
-      assert UrlParams.finite?(1.5)
     end
   end
 end

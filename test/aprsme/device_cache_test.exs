@@ -19,10 +19,6 @@ defmodule Aprsme.DeviceCacheTest do
     :ok
   end
 
-  test "refresh_cache/0 returns :ok when the cache server is not running" do
-    assert DeviceCache.refresh_cache() == :ok
-  end
-
   test "lookup_device/1 returns nil on cache miss without crashing when server is not running" do
     assert DeviceCache.lookup_device("TEST-DEVICE") == nil
   end
@@ -80,11 +76,6 @@ defmodule Aprsme.DeviceCacheTest do
       assert_receive :initial_load, 1000
     end
 
-    test "handle_call(:refresh_cache, _, state) returns :ok" do
-      state = %{initial_load_done: true}
-      assert {:reply, :ok, ^state} = DeviceCache.handle_call(:refresh_cache, self(), state)
-    end
-
     test "handle_cast(:refresh_cache_async, state) keeps the state" do
       state = %{initial_load_done: true}
       assert {:noreply, ^state} = DeviceCache.handle_cast(:refresh_cache_async, state)
@@ -98,28 +89,6 @@ defmodule Aprsme.DeviceCacheTest do
     test "handle_info(:refresh_cache, state) keeps the state and schedules a periodic refresh" do
       state = %{initial_load_done: true}
       assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)
-    end
-
-    test "refresh_cache/0 calls into the running GenServer process" do
-      # Start a temporary DeviceCache to exercise the live-process branch
-      # (line 51: _pid -> GenServer.call(...)).
-      {:ok, pid} = GenServer.start_link(DeviceCache, [])
-
-      original_pid = Process.whereis(DeviceCache)
-      if original_pid, do: :erlang.unregister(DeviceCache)
-      Process.register(pid, DeviceCache)
-
-      try do
-        assert DeviceCache.refresh_cache() == :ok
-      after
-        if Process.whereis(DeviceCache) == pid, do: :erlang.unregister(DeviceCache)
-
-        if original_pid && !Process.whereis(DeviceCache) do
-          Process.register(original_pid, DeviceCache)
-        end
-
-        Process.exit(pid, :normal)
-      end
     end
 
     test "initial_load in non-test env loads real devices from the DB" do

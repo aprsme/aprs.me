@@ -22,6 +22,9 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   @neighbor_limit 10
 
+  # Pixel size the info page renders APRS symbols at.
+  @symbol_display_size 32
+
   # Server-side statement timeout for the month-wide aggregation queries. A
   # single pathological request must not be able to hold a database connection
   # open indefinitely.
@@ -289,7 +292,7 @@ defmodule AprsmeWeb.InfoLive.Show do
          }
 
   @spec haversine(any(), any(), any(), any()) :: float()
-  def haversine(lat1, lon1, lat2, lon2) do
+  defp haversine(lat1, lon1, lat2, lon2) do
     # Returns distance in km. Decimals are converted to float; nil/invalid inputs become 0.0.
     GeoUtils.haversine_distance(to_float(lat1), to_float(lon1), to_float(lat2), to_float(lon2)) / 1000
   end
@@ -317,14 +320,12 @@ defmodule AprsmeWeb.InfoLive.Show do
   end
 
   # English locale uses imperial (ft/mi), everything else uses metric (m/km).
-  def format_distance(km, locale \\ "en")
-
-  def format_distance(km, "en") do
+  defp format_distance(km, "en") do
     miles = Aprsme.Convert.kph_to_mph(km)
     format_imperial_distance(miles)
   end
 
-  def format_distance(km, _locale), do: format_metric_distance(km)
+  defp format_distance(km, _locale), do: format_metric_distance(km)
 
   defp format_imperial_distance(miles) when miles < 1.0, do: "#{Float.round(miles * 5280, 0)} ft"
 
@@ -333,7 +334,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   defp format_metric_distance(km) when km < 1.0, do: "#{Float.round(km * 1000, 0)} m"
   defp format_metric_distance(km), do: "#{Float.round(km, 2)} km"
 
-  def calculate_course(lat1, lon1, lat2, lon2) do
+  defp calculate_course(lat1, lon1, lat2, lon2) do
     # Convert Decimal to float if needed.
     lat1 = to_float(lat1)
     lon1 = to_float(lon1)
@@ -577,10 +578,9 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
-  @doc """
-  Renders an APRS symbol as HTML for overlay symbols that need proper overlay character display.
-  """
-  def render_symbol_html(packet, size \\ 32) do
+  # Renders an APRS symbol as HTML, stacking the overlay character sprite on top
+  # of the symbol sprite for alphanumeric overlay tables.
+  defp render_symbol_html(packet) do
     if packet do
       {symbol_table_id, symbol_code} = AprsSymbol.extract_from_packet(packet)
 
@@ -589,13 +589,13 @@ defmodule AprsmeWeb.InfoLive.Show do
         overlay_sprite_info = AprsSymbol.get_overlay_character_sprite_info(symbol_table_id)
 
         style =
-          "position: relative; width: #{size}px; height: #{size}px; background-image: url(#{overlay_sprite_info.sprite_file}), url(#{sprite_info.sprite_file}); background-position: #{overlay_sprite_info.background_position}, #{sprite_info.background_position}; background-size: #{overlay_sprite_info.background_size}, #{sprite_info.background_size}; background-repeat: no-repeat, no-repeat; image-rendering: pixelated; display: inline-block; vertical-align: middle; margin-bottom: -6px;"
+          "position: relative; width: #{@symbol_display_size}px; height: #{@symbol_display_size}px; background-image: url(#{overlay_sprite_info.sprite_file}), url(#{sprite_info.sprite_file}); background-position: #{overlay_sprite_info.background_position}, #{sprite_info.background_position}; background-size: #{overlay_sprite_info.background_size}, #{sprite_info.background_size}; background-repeat: no-repeat, no-repeat; image-rendering: pixelated; display: inline-block; vertical-align: middle; margin-bottom: -6px;"
 
         escaped_style = style |> HTML.html_escape() |> HTML.safe_to_string()
 
         raw("<div style=\"#{escaped_style}\"></div>")
       else
-        style = AprsSymbol.render_style(symbol_table_id, symbol_code, size)
+        style = AprsSymbol.render_style(symbol_table_id, symbol_code, @symbol_display_size)
         escaped_style = style |> HTML.html_escape() |> HTML.safe_to_string()
 
         raw("<div style=\"#{escaped_style}\"></div>")
@@ -618,17 +618,15 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp decode_aprs_path(_), do: nil
 
-  @doc """
-  Parses the APRS path and creates linked callsigns where appropriate.
-  Returns a list of tuples: {:text, string} or {:link, callsign, display_text}
-  """
-  def parse_path_with_links(path) when is_binary(path) and path != "" do
+  # Parses the APRS path and creates linked callsigns where appropriate.
+  # Returns a list of {:text, element, element} or {:link, callsign, display_text} tuples.
+  defp parse_path_with_links(path) when is_binary(path) and path != "" do
     path
     |> String.split(",")
     |> Enum.map(&parse_path_element_with_link/1)
   end
 
-  def parse_path_with_links(_), do: []
+  defp parse_path_with_links(_), do: []
 
   defp parse_path_element_with_link(element) do
     element = String.trim(element)

@@ -1,7 +1,7 @@
 defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
   use ExUnit.Case, async: true
 
-  alias AprsmeWeb.MapLive.PacketUtils
+  alias AprsmeWeb.MapLive.DataBuilder
 
   describe "overlay symbol rendering in map" do
     test "W5MRC-15 with D& symbol emits structured marker data" do
@@ -19,7 +19,7 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "position"
       }
 
-      result = PacketUtils.build_packet_data(packet, true, "en-US")
+      result = DataBuilder.build_packet_data(packet, true, "en-US")
 
       assert result["symbol_table_id"] == "D"
       assert result["symbol_code"] == "&"
@@ -42,7 +42,7 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "position"
       }
 
-      result = PacketUtils.build_packet_data(packet, true, "en-US")
+      result = DataBuilder.build_packet_data(packet, true, "en-US")
       assert result["symbol_table_id"] == "N"
       assert result["symbol_code"] == "#"
       assert result["callsign"] == "TEST-1"
@@ -64,7 +64,7 @@ defmodule AprsmeWeb.MapLive.OverlayRenderingTest do
         data_type: "weather"
       }
 
-      result = PacketUtils.build_packet_data(packet, true, "en-US")
+      result = DataBuilder.build_packet_data(packet, true, "en-US")
       assert result["symbol_table_id"] == "/"
       assert result["symbol_code"] == "_"
       assert result["callsign"] == "WEATHER-1"

@@ -132,11 +132,8 @@ defmodule AprsmeWeb.MapLive.State do
     )
   end
 
-  @doc """
-  Determine whether the slideover should be open on initial render.
-  """
   @spec slideover_open?(Socket.t()) :: boolean()
-  def slideover_open?(socket) do
+  defp slideover_open?(socket) do
     if connected?(socket) do
       viewport_width = get_connect_params(socket)["viewport_width"] || 1024
       viewport_width >= 1024
@@ -145,26 +142,12 @@ defmodule AprsmeWeb.MapLive.State do
     end
   end
 
-  @doc """
-  Get the initial APRS connection status.
-  """
   @spec connection_status() :: String.t()
-  def connection_status do
+  defp connection_status do
     # Check if APRS connection is disabled
     connection_disabled = Application.get_env(:aprsme, :disable_aprs_connection, false)
     if connection_disabled, do: "disconnected", else: "connected"
   end
-
-  @doc """
-  Default map center used by UrlParams.
-  """
-  @spec default_center() :: %{lat: float(), lng: float()}
-  def default_center, do: UrlParams.default_center()
-
-  @doc """
-  Default map zoom used by UrlParams.
-  """
-  def default_zoom, do: UrlParams.default_zoom()
 
   @doc """
   Calculate initial bounds from center and zoom.

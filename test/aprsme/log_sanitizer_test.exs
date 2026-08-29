@@ -5,22 +5,25 @@ defmodule Aprsme.LogSanitizerTest do
   alias Aprsme.LogSanitizer
   alias Aprsme.Support.FakeSensitiveStruct
 
-  describe "sanitize_map/1" do
+  # sanitize_map/1 and sanitize_string/1 are private; both are reached through
+  # sanitize/1, which dispatches on the shape of its argument.
+
+  describe "sanitize/1 map redaction" do
     test "redacts known sensitive atom keys" do
-      result = LogSanitizer.sanitize_map(%{password: "hunter2", user: "alice"})
+      result = LogSanitizer.sanitize(%{password: "hunter2", user: "alice"})
       assert result[:password] == "[REDACTED]"
       assert result[:user] == "alice"
     end
 
     test "redacts known sensitive string keys" do
-      result = LogSanitizer.sanitize_map(%{"secret" => "xyz", "other" => "keep"})
+      result = LogSanitizer.sanitize(%{"secret" => "xyz", "other" => "keep"})
       assert result["secret"] == "[REDACTED]"
       assert result["other"] == "keep"
     end
 
     test "leaves maps without sensitive keys alone" do
       map = %{foo: 1, bar: "baz"}
-      assert LogSanitizer.sanitize_map(map) == map
+      assert LogSanitizer.sanitize(map) == map
     end
 
     test "redacts every sensitive field when all present" do
@@ -41,51 +44,43 @@ defmodule Aprsme.LogSanitizerTest do
       ]
 
       input = Map.new(fields, fn f -> {f, "value"} end)
-      result = LogSanitizer.sanitize_map(input)
+      result = LogSanitizer.sanitize(input)
 
       for f <- fields do
         assert result[f] == "[REDACTED]", "expected #{inspect(f)} to be redacted"
       end
     end
-
-    test "returns non-map input unchanged" do
-      assert LogSanitizer.sanitize_map("hello") == "hello"
-      assert LogSanitizer.sanitize_map(nil) == nil
-      assert LogSanitizer.sanitize_map(42) == 42
-    end
   end
 
-  describe "sanitize_string/1" do
+  describe "sanitize/1 string redaction" do
     test "redacts patterns like password=secret" do
-      assert LogSanitizer.sanitize_string("password=hunter2") == "password=[REDACTED]"
+      assert LogSanitizer.sanitize("password=hunter2") == "password=[REDACTED]"
     end
 
     test "redacts patterns like token: abc" do
       # Pattern is "token[=:]\s*\S+" — `:` followed by non-whitespace.
-      result = LogSanitizer.sanitize_string("token:abc123")
-      assert result == "token=[REDACTED]"
+      assert LogSanitizer.sanitize("token:abc123") == "token=[REDACTED]"
     end
 
     test "redacts multiple occurrences in a single string" do
-      input = "password=foo secret=bar"
-      result = LogSanitizer.sanitize_string(input)
+      result = LogSanitizer.sanitize("password=foo secret=bar")
       assert result =~ "password=[REDACTED]"
       assert result =~ "secret=[REDACTED]"
     end
 
     test "is case-insensitive" do
-      assert LogSanitizer.sanitize_string("PASSWORD=X") =~ "[REDACTED]"
-      assert LogSanitizer.sanitize_string("Token=Y") =~ "[REDACTED]"
+      assert LogSanitizer.sanitize("PASSWORD=X") =~ "[REDACTED]"
+      assert LogSanitizer.sanitize("Token=Y") =~ "[REDACTED]"
     end
 
-    test "returns non-binary input unchanged" do
-      assert LogSanitizer.sanitize_string(nil) == nil
-      assert LogSanitizer.sanitize_string(42) == 42
-      assert LogSanitizer.sanitize_string(%{}) == %{}
+    test "returns non-binary, non-map input unchanged" do
+      assert LogSanitizer.sanitize(nil) == nil
+      assert LogSanitizer.sanitize(42) == 42
+      assert LogSanitizer.sanitize(%{}) == %{}
     end
 
     test "leaves strings without sensitive patterns alone" do
-      assert LogSanitizer.sanitize_string("all clear here") == "all clear here"
+      assert LogSanitizer.sanitize("all clear here") == "all clear here"
     end
   end
 
@@ -127,53 +122,6 @@ defmodule Aprsme.LogSanitizerTest do
       assert LogSanitizer.sanitize(:atom) == :atom
       assert LogSanitizer.sanitize(true) == true
       assert LogSanitizer.sanitize(nil) == nil
-    end
-  end
-
-  describe "sanitize_packet_data/1" do
-    test "drops raw_packet, comment, status, and data_extended" do
-      input = %{
-        raw_packet: "should be gone",
-        comment: "also gone",
-        status: "gone",
-        data_extended: %{foo: :bar},
-        sender: "K5ABC"
-      }
-
-      result = LogSanitizer.sanitize_packet_data(input)
-      refute Map.has_key?(result, :raw_packet)
-      refute Map.has_key?(result, :comment)
-      refute Map.has_key?(result, :status)
-      refute Map.has_key?(result, :data_extended)
-      assert result[:sender] == "K5ABC"
-    end
-
-    test "also redacts sensitive keys that sneak through" do
-      result = LogSanitizer.sanitize_packet_data(%{password: "x", sender: "K5ABC"})
-      assert result[:password] == "[REDACTED]"
-    end
-
-    test "returns non-map input unchanged" do
-      assert LogSanitizer.sanitize_packet_data("raw string") == "raw string"
-    end
-  end
-
-  describe "sanitize_connection_info/1" do
-    test "always redacts password and passcode even if missing" do
-      result = LogSanitizer.sanitize_connection_info(%{host: "rotate.aprs.net"})
-      assert result[:password] == "[REDACTED]"
-      assert result[:passcode] == "[REDACTED]"
-      assert result[:host] == "rotate.aprs.net"
-    end
-
-    test "redacts pre-existing password values" do
-      result = LogSanitizer.sanitize_connection_info(%{password: "real", passcode: "12345"})
-      assert result[:password] == "[REDACTED]"
-      assert result[:passcode] == "[REDACTED]"
-    end
-
-    test "returns non-map input unchanged" do
-      assert LogSanitizer.sanitize_connection_info(nil) == nil
     end
   end
 
@@ -241,10 +189,10 @@ defmodule Aprsme.LogSanitizerTest do
       end
     end
 
-    property "running sanitize_string twice equals running it once" do
+    property "running sanitize twice equals running it once on strings" do
       check all(string <- string(:printable)) do
-        once = LogSanitizer.sanitize_string(string)
-        twice = LogSanitizer.sanitize_string(once)
+        once = LogSanitizer.sanitize(string)
+        twice = LogSanitizer.sanitize(once)
         assert once == twice
       end
     end
@@ -272,7 +220,7 @@ defmodule Aprsme.LogSanitizerTest do
               field <- member_of(sensitive_fields),
               value <- string(:printable, min_length: 1)
             ) do
-        result = LogSanitizer.sanitize_map(%{field => value})
+        result = LogSanitizer.sanitize(%{field => value})
         assert result[field] == "[REDACTED]"
       end
     end

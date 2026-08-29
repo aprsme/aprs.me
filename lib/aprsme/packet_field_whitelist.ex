@@ -57,11 +57,6 @@ defmodule Aprsme.PacketFieldWhitelist do
     updated_at
   ]
 
-  @doc """
-  Returns the list of allowed field names as atoms.
-  """
-  def allowed_fields, do: @allowed_fields
-
   @allowed_set MapSet.new(@allowed_fields)
   @allowed_atom_fields MapSet.new(Enum.map(@allowed_fields, &String.to_atom/1))
 
@@ -77,23 +72,4 @@ defmodule Aprsme.PacketFieldWhitelist do
 
   defp field_allowed_key?(key) when is_atom(key), do: MapSet.member?(@allowed_atom_fields, key)
   defp field_allowed_key?(key), do: MapSet.member?(@allowed_set, to_string(key))
-
-  @doc """
-  Checks if a field is allowed.
-  """
-  def allowed?(field) when is_atom(field), do: to_string(field) in @allowed_fields
-  def allowed?(field) when is_binary(field), do: field in @allowed_fields
-  def allowed?(_), do: false
-
-  @doc """
-  Returns a list of fields that are not allowed from the given map.
-  Useful for debugging.
-  """
-  def invalid_fields(attrs) when is_map(attrs) do
-    attrs
-    |> Map.keys()
-    |> Enum.reject(&allowed?/1)
-    |> Enum.map(&to_string/1)
-    |> Enum.sort()
-  end
 end

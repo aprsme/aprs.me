@@ -544,15 +544,17 @@ defmodule AprsmeWeb.MapLive.Index do
     ~H"""
     <.map_styles />
 
-    <.map_container
-      slideover_open={@slideover_open}
-      map_center={@map_center}
-      map_zoom={@map_zoom}
-    />
+    <AprsmeWeb.Components.ErrorBoundary.error_boundary id="map-error-boundary">
+      <.map_container
+        slideover_open={@slideover_open}
+        map_center={@map_center}
+        map_zoom={@map_zoom}
+      />
 
-    <.locate_button />
+      <.locate_button />
 
-    <.bottom_controls {assigns} />
+      <.bottom_controls {assigns} />
+    </AprsmeWeb.Components.ErrorBoundary.error_boundary>
     """
   end
 

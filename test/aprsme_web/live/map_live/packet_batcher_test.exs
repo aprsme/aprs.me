@@ -26,8 +26,8 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: newer_at})
       PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: older_at})
       PacketBatcher.add_packet(pid, %{sender: "ORDER-1", received_at: newer_at})
-      PacketBatcher.flush(pid)
 
+      # The 100ms batch timer drains the buffer; no explicit flush API exists.
       assert_receive {:packet_batch, [%{received_at: ^newer_at}]}, 1_000
       refute_receive {:packet_batch, _}, 100
 
@@ -60,17 +60,6 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       # Should receive immediately (not waiting for timeout)
       assert_receive {:packet_batch, packets}, 1000
       assert length(packets) == 10
-
-      GenServer.stop(pid)
-    end
-
-    test "flush/1 delivers buffered packets immediately" do
-      {:ok, pid} = PacketBatcher.start_link(self())
-
-      PacketBatcher.add_packet(pid, %{sender: "TEST-1"})
-      PacketBatcher.flush(pid)
-
-      assert_receive {:packet_batch, [%{sender: "TEST-1"}]}, 1000
 
       GenServer.stop(pid)
     end

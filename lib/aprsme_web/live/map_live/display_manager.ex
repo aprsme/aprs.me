@@ -68,11 +68,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
     send_heat_map_for_packets(socket, filtered_packets)
   end
 
-  @doc """
-  Send heat map data for specific packets.
-  """
   @spec send_heat_map_for_packets(Socket.t(), list()) :: Socket.t()
-  def send_heat_map_for_packets(socket, packets) do
+  defp send_heat_map_for_packets(socket, packets) do
     # Get clustering data
     case Clustering.cluster_packets(packets, socket.assigns.map_zoom) do
       {:heat_map, heat_points} ->
@@ -108,21 +105,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
     end
   end
 
-  @doc """
-  Send heat map data for filtered packets.
-  """
-  @spec send_heat_map_data(Socket.t(), map()) :: Socket.t()
-  def send_heat_map_data(socket, filtered_packets) do
-    # Convert map of packets to list
-    packet_list = Map.values(filtered_packets)
-    send_heat_map_for_packets(socket, packet_list)
-  end
-
-  @doc """
-  Trigger marker display mode.
-  """
   @spec trigger_marker_display(Socket.t()) :: Socket.t()
-  def trigger_marker_display(socket) do
+  defp trigger_marker_display(socket) do
     # Clear heat map and show markers
     socket = LiveView.push_event(socket, "show_markers", %{})
 

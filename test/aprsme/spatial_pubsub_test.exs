@@ -87,16 +87,13 @@ defmodule Aprsme.SpatialPubSubTest do
       bounds_1 = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       bounds_2 = %{north: 36.0, south: 35.0, east: -79.0, west: -80.0}
 
-      before_stats = SpatialPubSub.get_stats()
+      before_count = client_count()
 
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds_1)
-      mid_stats = SpatialPubSub.get_stats()
-      assert mid_stats.clients_count == before_stats.clients_count + 1
+      assert client_count() == before_count + 1
 
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds_2)
-      after_stats = SpatialPubSub.get_stats()
-
-      assert after_stats.clients_count == before_stats.clients_count + 1
+      assert client_count() == before_count + 1
 
       state = :sys.get_state(SpatialPubSub)
       assert state.clients[client_id].bounds == bounds_2
@@ -110,10 +107,10 @@ defmodule Aprsme.SpatialPubSubTest do
       # SpatialPubSub used to subscribe to "postgres:aprsme_packets" causing
       # duplicate broadcasts (once from PacketConsumer direct cast, once from PubSub).
       # Verify it no longer subscribes.
-      # The SpatialPubSub process should NOT be in the subscriber list for postgres topic
       spatial_pid = Process.whereis(SpatialPubSub)
 
-      assert Map.has_key?(SpatialPubSub.get_stats(), :total_packets)
+      # Synchronous call: the server has finished init and any subscriptions.
+      assert is_integer(client_count())
 
       subscribed? =
         Aprsme.PubSub
@@ -124,23 +121,23 @@ defmodule Aprsme.SpatialPubSubTest do
     end
   end
 
-  describe "stats" do
-    test "get_stats returns expected keys" do
-      stats = SpatialPubSub.get_stats()
+  describe "telemetry stats" do
+    test "emits client and broadcast measurements" do
+      stats = emitted_stats()
 
-      assert Map.has_key?(stats, :total_packets)
-      assert Map.has_key?(stats, :grid_cells)
+      assert is_integer(stats.clients.count)
+      assert is_integer(stats.clients.grid_cells)
+      assert is_integer(stats.broadcasts.packets)
     end
 
     test "grid cells increase after registering viewport" do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       client_id = "test_stats_#{:rand.uniform(100_000)}"
 
-      before_stats = SpatialPubSub.get_stats()
+      before_cells = emitted_stats().clients.grid_cells
       {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
-      after_stats = SpatialPubSub.get_stats()
 
-      assert after_stats.grid_cells >= before_stats.grid_cells
+      assert emitted_stats().clients.grid_cells >= before_cells
 
       SpatialPubSub.unregister_client(client_id)
     end
@@ -197,13 +194,13 @@ defmodule Aprsme.SpatialPubSubTest do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
 
-      before_stats = SpatialPubSub.get_stats()
+      before_count = client_count()
       SpatialPubSub.unregister_client(client_id)
-      # Give cast time to process
-      _ = SpatialPubSub.get_stats()
-      after_stats = SpatialPubSub.get_stats()
 
-      assert after_stats.clients_count <= before_stats.clients_count
+      # client_count/0 issues a synchronous :sys.get_state call, so the
+      # unregister cast is guaranteed to have been processed by then.
+      assert client_count() < before_count
+      refute Map.has_key?(:sys.get_state(SpatialPubSub).clients, client_id)
     end
 
     test "update_viewport returns error for unregistered client" do
@@ -465,12 +462,11 @@ defmodule Aprsme.SpatialPubSubTest do
       _ = task
 
       # The above register_viewport monitored the test process; force the
-      # task to exit and observe stats remain consistent.
+      # task to exit and observe the server stays consistent.
       send(task.pid, :stop)
       _ = Task.shutdown(task, :brutal_kill)
 
-      Process.sleep(50)
-      assert Map.has_key?(SpatialPubSub.get_stats(), :total_packets)
+      assert is_integer(client_count())
 
       SpatialPubSub.unregister_client(client)
     end
@@ -503,15 +499,42 @@ defmodule Aprsme.SpatialPubSubTest do
       assert {:error, :not_running} = SpatialPubSub.update_viewport("missing", bounds)
       assert :ok = SpatialPubSub.unregister_client("missing")
       assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5})
+    end
+  end
 
-      assert SpatialPubSub.get_stats() == %{
-               total_broadcasts: 0,
-               filtered_broadcasts: 0,
-               total_packets: 0,
-               clients_count: 0,
-               grid_cells: 0,
-               avg_clients_per_cell: 0.0
-             }
+  # get_stats/0 was removed; the module's observable statistics surface is the
+  # telemetry it emits on :report_telemetry, plus OTP state introspection.
+  defp client_count, do: :sys.get_state(SpatialPubSub).stats.clients_count
+
+  defp emitted_stats do
+    ref = make_ref()
+    parent = self()
+    handler_id = {__MODULE__, ref}
+
+    :telemetry.attach_many(
+      handler_id,
+      [
+        [:aprsme, :spatial_pubsub, :clients],
+        [:aprsme, :spatial_pubsub, :broadcasts]
+      ],
+      fn [_, _, key], measurements, _meta, _config ->
+        send(parent, {ref, key, measurements})
+      end,
+      nil
+    )
+
+    try do
+      send(Process.whereis(SpatialPubSub), :report_telemetry)
+
+      Enum.reduce(1..2, %{}, fn _, acc ->
+        receive do
+          {^ref, key, measurements} -> Map.put(acc, key, measurements)
+        after
+          1_000 -> flunk("timed out waiting for spatial_pubsub telemetry")
+        end
+      end)
+    after
+      :telemetry.detach(handler_id)
     end
   end
 end

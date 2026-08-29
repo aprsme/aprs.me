@@ -94,22 +94,6 @@ defmodule Aprsme.Accounts do
   defp confirmation_status(%User{confirmed_at: nil}), do: {:error, :unconfirmed}
   defp confirmation_status(%User{} = user), do: {:ok, user}
 
-  @doc """
-  Gets a single user.
-
-  Raises `Ecto.NoResultsError` if the User does not exist.
-
-  ## Examples
-
-      iex> get_user!(123)
-      %User{}
-
-      iex> get_user!(456)
-      ** (Ecto.NoResultsError)
-
-  """
-  def get_user!(id), do: Repo.get!(User, id)
-
   @doc "Changes a user's administrative role."
   def set_user_role(%User{} = user, role) when role in [:user, :admin] do
     user

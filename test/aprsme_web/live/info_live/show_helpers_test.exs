@@ -1,198 +1,164 @@
 defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
-  use ExUnit.Case, async: true
+  use AprsmeWeb.ConnCase
+
+  import Aprsme.PacketsFixtures
+  import Phoenix.LiveViewTest
 
   alias AprsmeWeb.InfoLive.Show
 
-  describe "format_distance/2 with English locale (imperial)" do
-    test "uses feet for distances under a mile" do
-      # 0.5 km → ~0.31 miles → ~1641 ft
-      result = Show.format_distance(0.5, "en")
-      assert result =~ "ft"
-      refute result =~ "mi"
+  @moduletag :capture_log
+
+  # `format_distance/2`, `haversine/4`, `calculate_course/4`, `parse_path_with_links/1`
+  # and `render_symbol_html/1` are private render helpers of AprsmeWeb.InfoLive.Show,
+  # so they are exercised here through the page that renders them: the "Nearby
+  # Stations" table (distance + bearing + symbol) and the "Path" list (path links).
+
+  defp station(sender, lat, lon, attrs \\ %{}) do
+    attrs
+    |> Map.merge(%{
+      sender: sender,
+      received_at: DateTime.utc_now(),
+      lat: Decimal.new(lat),
+      lon: Decimal.new(lon),
+      has_position: true
+    })
+    |> Map.new()
+    |> packet_fixture()
+  end
+
+  # The neighbour cell renders `{distance} @ {bearing}°`.
+  defp neighbor_cell(html) do
+    Regex.run(~r/([\d.]+ (?:m|km)) @ ([\d.]+)°/, html)
+  end
+
+  describe "nearby-station distance" do
+    test "renders kilometres with two decimals for distances of 1 km or more", %{conn: conn} do
+      station("DISTA", "33.0", "-96.0")
+      # 0.1° of latitude due north is ~11.12 km.
+      station("DISTB", "33.1", "-96.0")
+
+      {:ok, _lv, html} = live(conn, ~p"/info/DISTA", on_error: :warn)
+
+      assert [_, "11.12 km", _bearing] = neighbor_cell(html)
     end
 
-    test "uses miles for distances >= 1 mile" do
-      # 10 km → ~6.21 miles
-      result = Show.format_distance(10.0, "en")
-      assert result =~ "mi"
-      refute result =~ "ft"
-    end
+    test "renders metres with one decimal for distances under 1 km", %{conn: conn} do
+      station("NEARA", "33.0", "-96.0")
+      # 0.005° of latitude due north is ~556 m.
+      station("NEARB", "33.005", "-96.0")
 
-    test "default locale is English" do
-      assert Show.format_distance(10.0) =~ "mi"
+      {:ok, _lv, html} = live(conn, ~p"/info/NEARA", on_error: :warn)
+
+      assert [_, "556.0 m", _bearing] = neighbor_cell(html)
     end
   end
 
-  describe "format_distance/2 with non-English locale (metric)" do
-    test "uses meters for distances under 1 km" do
-      result = Show.format_distance(0.5, "de")
-      assert result =~ "m"
-      refute result =~ "km"
+  describe "nearby-station bearing" do
+    test "renders 0° for a station due north", %{conn: conn} do
+      station("CRSN1", "33.0", "-96.0")
+      station("CRSN2", "33.1", "-96.0")
+
+      {:ok, _lv, html} = live(conn, ~p"/info/CRSN1", on_error: :warn)
+
+      assert [_, _distance, "0.0"] = neighbor_cell(html)
     end
 
-    test "uses km for longer distances" do
-      result = Show.format_distance(5.0, "fr")
-      assert result =~ "km"
+    test "renders 90° for a station due east", %{conn: conn} do
+      station("CRSE1", "33.0", "-96.0")
+      station("CRSE2", "33.0", "-95.9")
+
+      {:ok, _lv, html} = live(conn, ~p"/info/CRSE1", on_error: :warn)
+
+      assert [_, _distance, "90.0"] = neighbor_cell(html)
     end
 
-    test "handles multiple metric locales" do
-      for loc <- ["es", "de", "fr", "ja"] do
-        assert Show.format_distance(10.0, loc) =~ "km"
-      end
-    end
-  end
+    test "renders 180° for a station due south", %{conn: conn} do
+      station("CRSS1", "33.0", "-96.0")
+      station("CRSS2", "32.9", "-96.0")
 
-  describe "calculate_course/4" do
-    test "returns 0 (or 360) for due north" do
-      # From (0,0) to (1,0) — moving north.
-      bearing = Show.calculate_course(0.0, 0.0, 1.0, 0.0)
-      # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
-      assert bearing == 0.0 or bearing == 360.0
-      # calculate_course for due north legitimately returns 0.0 or 360.0
+      {:ok, _lv, html} = live(conn, ~p"/info/CRSS1", on_error: :warn)
+
+      assert [_, _distance, "180.0"] = neighbor_cell(html)
     end
 
-    test "returns ~90 for due east" do
-      # From (0,0) to (0,1) — moving east.
-      bearing = Show.calculate_course(0.0, 0.0, 0.0, 1.0)
-      assert_in_delta bearing, 90.0, 0.5
-    end
+    test "normalizes a westward bearing into 0..360 instead of a negative angle", %{conn: conn} do
+      station("CRSW1", "33.0", "-96.0")
+      station("CRSW2", "33.0", "-96.1")
 
-    test "returns ~180 for due south" do
-      bearing = Show.calculate_course(1.0, 0.0, 0.0, 0.0)
-      assert_in_delta bearing, 180.0, 0.5
-    end
+      {:ok, _lv, html} = live(conn, ~p"/info/CRSW1", on_error: :warn)
 
-    test "returns ~270 for due west" do
-      bearing = Show.calculate_course(0.0, 1.0, 0.0, 0.0)
-      assert_in_delta bearing, 270.0, 0.5
-    end
-
-    test "always returns a value in 0..360" do
-      for {lat1, lon1, lat2, lon2} <- [
-            {0.0, 0.0, 45.0, 45.0},
-            {10.0, 20.0, -10.0, -20.0},
-            {0.0, 0.0, 0.0, -1.0}
-          ] do
-        b = Show.calculate_course(lat1, lon1, lat2, lon2)
-        assert b >= 0
-        assert b <= 360
-      end
-    end
-
-    test "accepts Decimal inputs" do
-      result = Show.calculate_course(Decimal.new("0.0"), Decimal.new("0.0"), Decimal.new("1.0"), Decimal.new("0.0"))
-      assert is_float(result)
+      assert [_, _distance, "270.0"] = neighbor_cell(html)
     end
   end
 
-  describe "haversine/4" do
-    test "returns 0 for identical points" do
-      assert Show.haversine(40.0, -100.0, 40.0, -100.0) == 0.0
+  describe "nearby-station symbol rendering" do
+    test "renders a two-sprite overlay style for an alphanumeric overlay table", %{conn: conn} do
+      station("SYMA", "33.0", "-96.0")
+
+      station("SYMB", "33.01", "-96.0", %{
+        symbol_table_id: "D",
+        symbol_code: "&",
+        data_extended: %{symbol_table_id: "D", symbol_code: "&"}
+      })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/SYMA", on_error: :warn)
+
+      # Overlay symbols stack the character sprite on top of the symbol sprite.
+      assert html =~ "background-repeat: no-repeat, no-repeat"
+      # The collapsed default display size.
+      assert html =~ "width: 32px; height: 32px"
     end
 
-    test "is symmetric" do
-      a = Show.haversine(40.0, -100.0, 41.0, -99.0)
-      b = Show.haversine(41.0, -99.0, 40.0, -100.0)
-      assert_in_delta a, b, 0.001
-    end
+    test "renders a single-sprite style for a standard symbol table", %{conn: conn} do
+      station("SYMC", "33.0", "-96.0")
 
-    test "returns positive distance for distinct points" do
-      d = Show.haversine(40.0, -100.0, 41.0, -99.0)
-      assert d > 0
-    end
-  end
+      station("SYMD", "33.01", "-96.0", %{
+        symbol_table_id: "/",
+        symbol_code: ">",
+        data_extended: %{symbol_table_id: "/", symbol_code: ">"}
+      })
 
-  describe "parse_path_with_links/1" do
-    test "returns empty list for non-binary input" do
-      assert Show.parse_path_with_links(nil) == []
-      assert Show.parse_path_with_links("") == []
-      assert Show.parse_path_with_links(123) == []
-    end
+      {:ok, _lv, html} = live(conn, ~p"/info/SYMC", on_error: :warn)
 
-    test "splits on commas and links plain callsigns" do
-      result = Show.parse_path_with_links("K5ABC-1,W1XYZ")
-      assert [{:link, "K5ABC-1", "K5ABC-1"}, {:link, "W1XYZ", "W1XYZ"}] = result
-    end
-
-    test "preserves the heard-via asterisk in the display text" do
-      assert [{:link, "K5ABC", "K5ABC*"}] = Show.parse_path_with_links("K5ABC*")
-    end
-
-    test "does not link WIDE/TRACE/RELAY/TCPIP path aliases" do
-      assert [{:text, "WIDE1-1", "WIDE1-1"}] = Show.parse_path_with_links("WIDE1-1")
-      assert [{:text, "TRACE3-3", "TRACE3-3"}] = Show.parse_path_with_links("TRACE3-3")
-      assert [{:text, "RELAY", "RELAY"}] = Show.parse_path_with_links("RELAY")
-      assert [{:text, "TCPIP*", "TCPIP*"}] = Show.parse_path_with_links("TCPIP*")
-    end
-
-    test "does not link q-constructs" do
-      assert [{:text, "qAC", "qAC"}] = Show.parse_path_with_links("qAC")
-      assert [{:text, "qAR", "qAR"}] = Show.parse_path_with_links("qAR")
-    end
-
-    test "trims whitespace before linking" do
-      assert [{:link, "K5ABC", "K5ABC"}] = Show.parse_path_with_links(" K5ABC ")
-    end
-
-    test "mixes links and text in a single path" do
-      result = Show.parse_path_with_links("K5ABC*,WIDE1-1,W1XYZ")
-
-      assert [
-               {:link, "K5ABC", "K5ABC*"},
-               {:text, "WIDE1-1", "WIDE1-1"},
-               {:link, "W1XYZ", "W1XYZ"}
-             ] = result
+      # AprsSymbol.render_style/3 is the single-sprite path; only it emits opacity.
+      assert html =~ "opacity: 1.0"
+      assert html =~ "width: 32px; height: 32px"
+      refute html =~ "background-repeat: no-repeat, no-repeat"
     end
   end
 
-  describe "render_symbol_html/2" do
-    test "returns an empty raw for a nil packet" do
-      result = Show.render_symbol_html(nil)
-      # raw("") — a safe-iodata pair.
-      assert {:safe, ""} = result
+  describe "path rendering" do
+    test "links real callsigns and leaves aliases and q-constructs as plain text", %{conn: conn} do
+      station("PATHA", "33.0", "-96.0", %{path: "K5ABC-1,WIDE1-1,TRACE3-3,RELAY,TCPIP*,qAC"})
+
+      {:ok, _lv, html} = live(conn, ~p"/info/PATHA", on_error: :warn)
+
+      assert html =~ ~s(href="/info/K5ABC-1")
+
+      refute html =~ ~s(href="/info/WIDE1-1")
+      refute html =~ ~s(href="/info/TRACE3-3")
+      refute html =~ ~s(href="/info/RELAY")
+      refute html =~ ~s(href="/info/TCPIP")
+      refute html =~ ~s(href="/info/qAC")
     end
 
-    test "returns an overlay div for a packet with a uppercase-letter overlay table_id" do
-      packet = %{symbol_table_id: "A", symbol_code: ">"}
-      {:safe, html} = Show.render_symbol_html(packet, 24)
-      assert html =~ "<div"
-      assert html =~ "background-image"
+    test "strips the heard-via asterisk from the link target but keeps it in the label", %{conn: conn} do
+      station("PATHB", "33.0", "-96.0", %{path: "N0XYZ*"})
+
+      {:ok, _lv, html} = live(conn, ~p"/info/PATHB", on_error: :warn)
+
+      assert html =~ ~s(href="/info/N0XYZ")
+      refute html =~ ~s(href="/info/N0XYZ*")
+      assert html =~ "N0XYZ*"
     end
 
-    test "returns a single-sprite div for a standard symbol table" do
-      packet = %{symbol_table_id: "/", symbol_code: "-"}
-      {:safe, html} = Show.render_symbol_html(packet)
-      assert html =~ "<div"
-    end
-  end
+    test "trims whitespace around path elements before linking", %{conn: conn} do
+      station("PATHC", "33.0", "-96.0", %{path: " K5DEF , WIDE2-2 "})
 
-  describe "haversine/4 with Decimal input" do
-    test "handles Decimal-valued coordinates" do
-      result =
-        Show.haversine(
-          Decimal.new("40.0"),
-          Decimal.new("-100.0"),
-          Decimal.new("41.0"),
-          Decimal.new("-99.0")
-        )
+      {:ok, _lv, html} = live(conn, ~p"/info/PATHC", on_error: :warn)
 
-      assert is_float(result)
-      assert result > 0
-    end
-  end
-
-  describe "format_distance/2 rounding" do
-    test "rounds to 2 decimal places in metric mode" do
-      # 1.234567 km → "1.23 km"
-      assert Show.format_distance(1.234567, "fr") == "1.23 km"
-    end
-
-    test "0 km in metric mode prints 0 m" do
-      assert Show.format_distance(0.0, "de") == "0.0 m"
-    end
-
-    test "0 km in English mode prints 0 ft" do
-      assert Show.format_distance(0.0, "en") == "0.0 ft"
+      assert html =~ ~s(href="/info/K5DEF")
+      refute html =~ ~s(href="/info/WIDE2-2")
     end
   end
 

@@ -42,8 +42,10 @@ Failed packets stored in `badpackets` table:
 ## Public API
 
 ### Storage
-- `store_packet/1` — Sanitize → build attrs → insert; errors → `badpackets`
+- Packets are written by the ingest pipeline, not by this context: `Aprsme.PacketConsumer`
+  batches parsed packets and `insert_all`s them (see `docs/architecture/ingestion-pipeline.md`).
 - `store_bad_packet/2` — Record parse/insert failures
+- `admit_bad_packet/1` — Rate-limited admission control for malformed-packet evidence
 
 ### Querying
 - `get_recent_packets/1` — Cursor-paginated, latest first
@@ -60,7 +62,7 @@ Failed packets stored in `badpackets` table:
 
 ### Weather
 - `get_latest_weather_packet/1` — Latest weather for station
-- `has_weather_packets?/1`, `weather_callsigns/1` — Weather presence queries
+- `weather_callsigns/1` — Batch weather-presence query
 
 ### Maintenance
 - `Aprsme.PartitionManager` owns rolling retention by dropping expired daily partitions.
@@ -69,10 +71,10 @@ Failed packets stored in `badpackets` table:
 ## Submodules
 
 ### QueryBuilder (`lib/aprsme/packets/query_builder.ex`)
-Composable Ecto query helpers: `with_position/1`, `for_callsign/2`, `within_bounds/2`, `weather_only/1`, `chronological/1`, `recent_first/1`, `select_map_fields/1`, etc.
+Composable Ecto query helpers: `with_position/1`, `for_callsign/2`, `within_bounds/2`, `with_time_range/2`, `maybe_filter_region/2`, `with_coordinates/1`, `select_map_fields/1`, `weather_packets/1`.
 
 ### PreparedQueries (`lib/aprsme/packets/prepared_queries.ex`)
-High-performance prepared statements for hot paths: KNN queries, weather queries, bounds-filtered queries, callsign lookups.
+High-performance prepared statements for hot paths: KNN nearby stations, nearby weather stations, batch latest-packet/position lookups, weather-callsign lookups.
 
 ### Clustering (`lib/aprsme/packets/clustering.ex`)
 Grid-based heatmap clustering for low-zoom map views (zoom ≤ 8). Reduces thousands of points to manageable grid cells.

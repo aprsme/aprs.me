@@ -134,20 +134,14 @@ defmodule AprsmeWeb.AprsSymbolTest do
       assert sprite_info.background_position == "-64.0px 0.0px"
     end
 
-    test "get_overlay_base_table_id mapping" do
-      # Test the table mapping for overlay base symbols
-      # Green star in alternate table
-      assert AprsSymbol.get_overlay_base_table_id("#") == "1"
-      # Diamond in alternate table
-      assert AprsSymbol.get_overlay_base_table_id("&") == "1"
-      # Black square in alternate table
-      assert AprsSymbol.get_overlay_base_table_id("i") == "1"
-      # Arrow in alternate table
-      assert AprsSymbol.get_overlay_base_table_id(">") == "1"
-      # Arrow in alternate table
-      assert AprsSymbol.get_overlay_base_table_id("^") == "1"
-      # Default to alternate table
-      assert AprsSymbol.get_overlay_base_table_id("?") == "1"
+    test "overlay base symbols all resolve to the alternate sprite table" do
+      # Overlay tables (A-Z, 0-9) always draw their base symbol from table 1 per
+      # the APRS specification: green star, diamond, black square, arrows, and
+      # the unknown-symbol fallback.
+      for base_code <- ["#", "&", "i", ">", "^", "?"] do
+        sprite_info = AprsSymbol.get_sprite_info("D", base_code)
+        assert sprite_info.sprite_file == "/aprs-symbols/aprs-symbols-128-1@2x.png"
+      end
     end
   end
 
@@ -206,12 +200,13 @@ defmodule AprsmeWeb.AprsSymbolTest do
       assert AprsSymbol.normalize_symbol_code("_") == "_"
     end
 
-    test "get_table_id supports primary, alternate, and overlay tables" do
-      assert AprsSymbol.get_table_id("/") == "0"
-      assert AprsSymbol.get_table_id("\\") == "1"
-      assert AprsSymbol.get_table_id("]") == "2"
-      # Fallback for unknown tables.
-      assert AprsSymbol.get_table_id("anything-else") == "0"
+    test "symbol tables map to the primary, alternate, and overlay sprite files" do
+      assert AprsSymbol.get_sprite_info("/", ">").sprite_file == "/aprs-symbols/aprs-symbols-128-0@2x.png"
+      assert AprsSymbol.get_sprite_info("\\", ">").sprite_file == "/aprs-symbols/aprs-symbols-128-1@2x.png"
+      assert AprsSymbol.get_sprite_info("]", ">").sprite_file == "/aprs-symbols/aprs-symbols-128-2@2x.png"
+      # Unknown tables normalize to the primary table.
+      assert AprsSymbol.get_sprite_info("anything-else", ">").sprite_file ==
+               "/aprs-symbols/aprs-symbols-128-0@2x.png"
     end
   end
 end

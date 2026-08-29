@@ -10,27 +10,6 @@ defmodule Aprsme.WeatherCache do
   @ttl_ms to_timeout(minute: 5)
 
   @doc """
-  Create the ETS table if it doesn't exist yet.
-  The table is typically created in application.ex alongside other ETS tables.
-  """
-  def setup do
-    _table =
-      if :ets.whereis(@cache_name) == :undefined do
-        :ets.new(@cache_name, [
-          :named_table,
-          :public,
-          :set,
-          read_concurrency: true,
-          write_concurrency: true
-        ])
-      end
-
-    :ok
-  rescue
-    ArgumentError -> :ok
-  end
-
-  @doc """
   Batch-populate the cache for the given list of callsigns.
   """
   def cache_weather_callsigns(callsigns) when is_list(callsigns) do

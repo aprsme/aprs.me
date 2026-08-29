@@ -44,16 +44,6 @@ defmodule Aprsme.DeviceCache do
     end
   end
 
-  @doc """
-  Refreshes the device cache from the database.
-  """
-  def refresh_cache do
-    case Process.whereis(__MODULE__) do
-      nil -> :ok
-      _pid -> GenServer.call(__MODULE__, :refresh_cache)
-    end
-  end
-
   # Server callbacks
 
   @impl true
@@ -62,12 +52,6 @@ defmodule Aprsme.DeviceCache do
     Process.send_after(self(), :initial_load, Application.get_env(:aprsme, :device_cache_initial_load_delay_ms, 1_000))
 
     {:ok, %{initial_load_done: false}}
-  end
-
-  @impl true
-  def handle_call(:refresh_cache, _from, state) do
-    result = load_devices_into_cache()
-    {:reply, result, state}
   end
 
   @impl true

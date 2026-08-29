@@ -25,7 +25,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "TCPIP*,qAC,FIFTH"
       }
 
-      _result = DataBuilder.build_packet_data(packet, true)
+      _result = DataBuilder.build_packet_data(packet, true, "en")
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -49,7 +49,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      _result = DataBuilder.build_packet_data(packet, true)
+      _result = DataBuilder.build_packet_data(packet, true, "en")
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -76,7 +76,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      _result = DataBuilder.build_packet_data(packet, true)
+      _result = DataBuilder.build_packet_data(packet, true, "en")
     end
 
     test "uses sender in popup for object packets" do
@@ -99,14 +99,14 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "TCPIP*,qAC,FIFTH"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # Popup now shows object name for objects
       # result is not nil - verified by subsequent key access["popup"] =~ "P-K5SGD"
       refute result["popup"] =~ "DB0SDA"
     end
 
-    test "build_minimal_packet_data uses sender for map label but object_name for grouping" do
+    test "historical list uses object_name for both map label and grouping" do
       packet = %{
         id: Ecto.UUID.generate(),
         sender: "DB0SDA",
@@ -126,37 +126,51 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "TCPIP*,qAC,FIFTH"
       }
 
-      result = DataBuilder.build_minimal_packet_data(packet, true, false)
+      [result] = DataBuilder.build_packet_data_list([packet])
 
-      # result is not nil - verified by subsequent key access
-      # Map label shows object name for objects
-      # result is not nil - verified by subsequent key access["callsign"] == "P-K5SGD"
-      # Grouping also uses object name
-      # result is not nil - verified by subsequent key access["callsign_group"] == "P-K5SGD"
+      assert result["callsign_group"] == "P-K5SGD"
       assert result["callsign"] == "P-K5SGD"
       refute Map.has_key?(result, "symbol_html")
     end
 
-    # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
-    test "build_minimal_packet_data uses red dot HTML for historical (non-most-recent) packets" do
-      packet = %{
-        id: Ecto.UUID.generate(),
+    test "historical (non-most-recent) packets carry lazy popup data instead of a rendered popup" do
+      now = DateTime.utc_now()
+
+      base = %{
         sender: "K5GVL-10",
         base_callsign: "K5GVL",
         ssid: "10",
-        lat: 33.1,
-        lon: -96.5,
-        received_at: DateTime.utc_now(),
         symbol_table_id: "/",
         symbol_code: "-",
         comment: "Test",
         path: "WIDE1-1"
       }
 
-      _result = DataBuilder.build_minimal_packet_data(packet, false, false)
+      # ~110 m apart, so the older packet survives filter_historical_by_distance.
+      newest = Map.merge(base, %{id: Ecto.UUID.generate(), lat: 33.1, lon: -96.5, received_at: now})
+
+      older =
+        Map.merge(base, %{
+          id: Ecto.UUID.generate(),
+          lat: 33.101,
+          lon: -96.5,
+          received_at: DateTime.shift(now, minute: -5)
+        })
+
+      results = DataBuilder.build_packet_data_list([newest, older])
+
+      current = Enum.find(results, & &1["is_most_recent_for_callsign"])
+      historical = Enum.find(results, &(not &1["is_most_recent_for_callsign"]))
+
+      assert current["historical"] == false
+      assert Map.has_key?(current, "popup")
+
+      assert historical["historical"] == true
+      refute Map.has_key?(historical, "popup")
+      assert historical["weather"] == false
     end
 
-    test "build_minimal_packet_data uses full symbol for most-recent packets" do
+    test "historical list uses the full symbol for the most-recent packet" do
       packet = %{
         id: Ecto.UUID.generate(),
         sender: "K5GVL-10",
@@ -171,32 +185,12 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      result = DataBuilder.build_minimal_packet_data(packet, true, false)
+      [result] = DataBuilder.build_packet_data_list([packet])
 
-      # result is not nil - verified by subsequent key access
-      # result is not nil - verified by subsequent key access["is_most_recent_for_callsign"] == true
+      assert result["is_most_recent_for_callsign"] == true
       assert result["symbol_table_id"] == "/"
       assert result["symbol_code"] == "-"
       refute Map.has_key?(result, "symbol_html")
-    end
-
-    # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
-    test "build_minimal_packet_data includes callsign_group field" do
-      packet = %{
-        id: Ecto.UUID.generate(),
-        sender: "K5GVL-10",
-        base_callsign: "K5GVL",
-        ssid: "10",
-        lat: 33.1,
-        lon: -96.5,
-        received_at: DateTime.utc_now(),
-        symbol_table_id: "/",
-        symbol_code: "-",
-        comment: "Test",
-        path: "WIDE1-1"
-      }
-
-      _result = DataBuilder.build_minimal_packet_data(packet, true, false)
     end
 
     # credo:disable-for-next-line Jump.CredoChecks.TestHasNoAssertions
@@ -216,7 +210,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "WIDE1-1"
       }
 
-      _result = DataBuilder.build_packet_data(packet, true)
+      _result = DataBuilder.build_packet_data(packet, true, "en")
     end
 
     test "build_packet_data_list output is sorted by callsign group then chronologically" do
@@ -330,7 +324,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
       assert Enum.all?(groups, &(&1 == "P-K5SGD"))
     end
 
-    test "build_simple_popup shows sender for object packets" do
+    test "popup for object packets shows the object name, not the sender" do
       packet = %{
         id: Ecto.UUID.generate(),
         sender: "WA0YMH-2",
@@ -350,7 +344,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
         path: "TCPIP*,qAR,WA0YMH-2"
       }
 
-      popup = DataBuilder.build_simple_popup(packet, false)
+      [%{"popup" => popup}] = DataBuilder.build_packet_data_list([packet])
 
       assert popup =~ "X3234025"
       refute popup =~ "WA0YMH-2"

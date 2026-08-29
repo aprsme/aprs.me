@@ -664,11 +664,11 @@ defmodule AprsmeWeb.MobileChannel do
     socket
   end
 
-  # Public for direct unit testing of the defensive empty-prefix guard; the
-  # channel only ever calls it with an admission-validated pattern.
-  @doc false
+  # Callers must pass an admission-validated pattern (see subscribe_callsign);
+  # do_callsign_match/2 still refuses an empty literal prefix rather than
+  # treating it as match-all.
   @spec callsign_matches?(String.t(), String.t()) :: boolean()
-  def callsign_matches?(packet_callsign, tracked_callsign) do
+  defp callsign_matches?(packet_callsign, tracked_callsign) do
     do_callsign_match(String.upcase(packet_callsign), String.upcase(tracked_callsign))
   end
 

@@ -36,11 +36,9 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
     end
   end
 
-  @doc """
-  Sanitize numeric strings to prevent injection attacks.
-  """
-  @spec sanitize_numeric_string(binary() | any()) :: binary()
-  def sanitize_numeric_string(str) when is_binary(str) do
+  # Sanitize numeric strings to prevent injection attacks.
+  @spec sanitize_numeric_string(binary()) :: binary()
+  defp sanitize_numeric_string(str) when is_binary(str) do
     # Remove any potentially dangerous characters, keeping only numbers, dots, minus, and e/E for scientific notation
     str
     |> String.trim()
@@ -49,29 +47,21 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
     |> limit_string_length(20)
   end
 
-  def sanitize_numeric_string(_), do: ""
-
-  @doc """
-  Limit string length to prevent DoS attacks.
-  """
-  @spec limit_string_length(binary(), integer()) :: binary()
-  def limit_string_length(str, max_length) when byte_size(str) > max_length do
+  # Limit string length to prevent DoS attacks.
+  defp limit_string_length(str, max_length) when byte_size(str) > max_length do
     :binary.part(str, 0, max_length)
   end
 
-  def limit_string_length(str, _), do: str
+  defp limit_string_length(str, _), do: str
 
-  @doc """
-  Check if a float is finite (not infinity or NaN).
-  """
+  # Check if a float is finite (not infinity or NaN).
   @spec finite?(float() | any()) :: boolean()
-  def finite?(float) when is_float(float) do
-    # In Elixir, we can't have infinity or NaN in regular floats
-    # This function is kept for API compatibility
+  defp finite?(float) when is_float(float) do
+    # Elixir floats can never be infinity or NaN, so a parsed float is always finite.
     true
   end
 
-  def finite?(_), do: false
+  defp finite?(_), do: false
 
   @doc """
   Safely parse and clamp coordinate values.
@@ -90,15 +80,11 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
 
   def safe_parse_coordinate(_, default, _, _), do: default
 
-  @doc """
-  Clamp coordinate value within bounds.
-  """
+  # Clamp coordinate value within bounds.
   @spec clamp_coordinate(number(), number(), number()) :: float()
-  def clamp_coordinate(value, min, max) when is_number(value) do
+  defp clamp_coordinate(value, min, max) when is_number(value) do
     value |> max(min) |> min(max)
   end
-
-  def clamp_coordinate(_, _, _), do: 0.0
 
   @doc """
   Clamp zoom level within valid range.
@@ -117,17 +103,6 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
   end
 
   def clamp_zoom(_), do: 5
-
-  @doc """
-  Check if a number is finite.
-  """
-  @spec finite_number?(number() | any()) :: boolean()
-  def finite_number?(num) when is_number(num) do
-    # Convert integer to float for check
-    finite?(num / 1.0)
-  end
-
-  def finite_number?(_), do: false
 
   @doc """
   Validate callsign format.

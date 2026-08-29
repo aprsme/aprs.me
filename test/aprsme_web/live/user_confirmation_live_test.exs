@@ -5,6 +5,7 @@ defmodule AprsmeWeb.UserConfirmationLiveTest do
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts
+  alias Aprsme.Accounts.User
   alias Aprsme.Repo
 
   setup do
@@ -34,7 +35,7 @@ defmodule AprsmeWeb.UserConfirmationLiveTest do
       assert {:ok, conn} = result
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "User confirmed successfully"
 
-      assert Accounts.get_user!(user.id).confirmed_at
+      assert Repo.get!(User, user.id).confirmed_at
       refute conn.assigns[:current_user]
       assert Repo.all(Accounts.UserToken) == []
 
@@ -65,7 +66,7 @@ defmodule AprsmeWeb.UserConfirmationLiveTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~
                "User confirmation link is invalid or it has expired"
 
-      refute Accounts.get_user!(user.id).confirmed_at
+      refute Repo.get!(User, user.id).confirmed_at
     end
   end
 end

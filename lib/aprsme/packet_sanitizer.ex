@@ -43,14 +43,6 @@ defmodule Aprsme.PacketSanitizer do
   }
 
   @doc """
-  Sanitizes a packet map by truncating string fields that exceed maximum lengths.
-  """
-  @spec sanitize_packet(map()) :: map()
-  def sanitize_packet(packet) when is_map(packet) do
-    Map.new(packet, fn {key, value} -> {key, sanitize_field(key, value)} end)
-  end
-
-  @doc """
   Sanitizes packet data by truncating strings AND encoding-sanitizing them
   in a single pass. Intended for the hot path after `data_extended` is
   deleted (no recursive map walking needed).
@@ -81,33 +73,6 @@ defmodule Aprsme.PacketSanitizer do
       {key, sanitize_data_value_with_encoding(key, value)}
     end)
   end
-
-  defp sanitize_field(:data, value) when is_map(value) do
-    sanitize_data_map(value)
-  end
-
-  defp sanitize_field(key, value) when is_binary(value) do
-    case Map.get(@max_lengths, key) do
-      nil ->
-        # No limit defined, return as-is
-        value
-
-      max_length ->
-        truncate_string(value, max_length)
-    end
-  end
-
-  defp sanitize_field(_key, value), do: value
-
-  defp sanitize_data_map(data) when is_map(data) do
-    Map.new(data, fn {key, value} -> {key, sanitize_data_value(key, value)} end)
-  end
-
-  defp sanitize_data_value(key, value) when is_binary(value) do
-    value |> strip_null_bytes() |> truncate_data_string(key)
-  end
-
-  defp sanitize_data_value(_key, value), do: value
 
   # Encoding-sanitizes string values in the `data` JSONB map in addition to
   # null-byte stripping and truncation — mirrors sanitize_field_with_encoding/2.

@@ -143,11 +143,6 @@ defmodule Aprsme.Is do
 
   # Client API
 
-  def stop do
-    Logger.info("Stopping Server")
-    GenServer.stop(__MODULE__, :stop)
-  end
-
   def get_status do
     status_from(Process.whereis(__MODULE__))
   end
@@ -193,21 +188,6 @@ defmodule Aprsme.Is do
   catch
     :exit, _ ->
       {0, nil}
-  end
-
-  def set_filter(filter_string), do: send_message("#filter #{filter_string}")
-  def list_active_filters, do: send_message("#filter?")
-
-  def send_message(from, to, message) do
-    padded_callsign = String.pad_trailing(to, 9)
-    send_message("#{from}>APRS,TCPIP*::#{padded_callsign}:#{message}")
-  end
-
-  def send_message(message) do
-    case Process.whereis(__MODULE__) do
-      nil -> {:error, :not_connected}
-      _pid -> GenServer.call(__MODULE__, {:send_message, message})
-    end
   end
 
   # Server methods
@@ -261,38 +241,6 @@ defmodule Aprsme.Is do
   @spec create_keepalive_timer(non_neg_integer()) :: reference()
   defp create_keepalive_timer(interval) do
     Process.send_after(self(), :send_keepalive, interval)
-  end
-
-  @impl true
-  def handle_call({:send_message, message}, _from, state) do
-    case state.socket do
-      nil ->
-        Logger.warning("Attempted to send message while not connected to APRS-IS")
-        {:reply, {:error, :not_connected}, state}
-
-      socket ->
-        next_ack_number = :ets.update_counter(:aprsme, :message_number, 1)
-        # Append ack number
-        message = message <> "{" <> to_string(next_ack_number) <> "\r"
-
-        Logger.info("Sending message: #{inspect(message)}")
-
-        case :gen_tcp.send(socket, message) do
-          :ok ->
-            {:reply, :ok, state}
-
-          error ->
-            Logger.error("Failed to send message to APRS-IS: #{inspect(error)}")
-            cancel_timer(state.timer)
-            cancel_keepalive_timer(state.keepalive_timer)
-            :gen_tcp.close(socket)
-            schedule_reconnect(5000)
-
-            state = track_failure(%{state | socket: nil, timer: nil, keepalive_timer: nil})
-
-            {:reply, {:error, error}, state}
-        end
-    end
   end
 
   @impl true
@@ -599,7 +547,7 @@ defmodule Aprsme.Is do
   end
 
   @spec dispatch(binary) :: nil | :ok
-  def dispatch("# logresp " <> rest) do
+  defp dispatch("# logresp " <> rest) do
     if String.contains?(rest, "unverified") do
       Logger.warning("APRS-IS login unverified: #{String.trim(rest)}")
     else
@@ -607,13 +555,11 @@ defmodule Aprsme.Is do
     end
   end
 
-  def dispatch("#" <> comment_text) do
+  defp dispatch("#" <> comment_text) do
     Logger.debug("COMMENT: " <> String.trim(comment_text))
   end
 
-  def dispatch(""), do: nil
-
-  def dispatch(message) do
+  defp dispatch(message) do
     case Aprs.parse(message) do
       {:ok, parsed_message} ->
         # Use GenStage pipeline for efficient batch processing

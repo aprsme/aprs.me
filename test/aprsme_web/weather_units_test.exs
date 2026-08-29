@@ -3,26 +3,27 @@ defmodule AprsmeWeb.WeatherUnitsTest do
 
   alias AprsmeWeb.WeatherUnits
 
-  describe "unit_system/1" do
-    test "returns :imperial for English locale" do
-      assert WeatherUnits.unit_system("en") == :imperial
+  describe "unit_labels/1 locale resolution" do
+    test "English locale resolves to imperial units" do
+      assert %{temperature: "°F", wind_speed: "mph", rain: "in"} = WeatherUnits.unit_labels("en")
     end
 
-    test "returns :metric for common metric locales" do
-      assert WeatherUnits.unit_system("es") == :metric
-      assert WeatherUnits.unit_system("de") == :metric
-      assert WeatherUnits.unit_system("fr") == :metric
+    test "returns metric units for common metric locales" do
+      for locale <- ["es", "de", "fr"] do
+        assert %{temperature: "°C", wind_speed: "km/h", rain: "mm"} = WeatherUnits.unit_labels(locale)
+      end
     end
 
-    test "defaults to :metric for other locale strings" do
-      assert WeatherUnits.unit_system("ja") == :metric
-      assert WeatherUnits.unit_system("zh") == :metric
+    test "defaults to metric for other locale strings" do
+      for locale <- ["ja", "zh"] do
+        assert %{temperature: "°C", wind_speed: "km/h", rain: "mm"} = WeatherUnits.unit_labels(locale)
+      end
     end
 
-    test "defaults to :imperial for nil and non-binary" do
-      assert WeatherUnits.unit_system(nil) == :imperial
-      assert WeatherUnits.unit_system(123) == :imperial
-      assert WeatherUnits.unit_system(:atom) == :imperial
+    test "defaults to imperial for nil and non-binary locales" do
+      for locale <- [nil, 123, :atom] do
+        assert %{temperature: "°F", wind_speed: "mph", rain: "in"} = WeatherUnits.unit_labels(locale)
+      end
     end
   end
 
@@ -72,17 +73,6 @@ defmodule AprsmeWeb.WeatherUnitsTest do
 
     test "returns value and in for non-numeric input" do
       assert WeatherUnits.format_rain(nil, "en") == {nil, "in"}
-    end
-  end
-
-  describe "format_pressure/2" do
-    test "returns hPa for any locale" do
-      assert WeatherUnits.format_pressure(1013, "en") == {1013, "hPa"}
-      assert WeatherUnits.format_pressure(1013, "de") == {1013, "hPa"}
-    end
-
-    test "returns hPa even for non-numeric input" do
-      assert WeatherUnits.format_pressure(nil, "en") == {nil, "hPa"}
     end
   end
 

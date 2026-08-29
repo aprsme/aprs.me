@@ -450,9 +450,9 @@ defmodule AprsmeWeb.StatusLive.Index do
     Process.send_after(self(), :refresh_status, @refresh_interval)
   end
 
-  def format_uptime(seconds) when seconds <= 0, do: gettext("Not connected")
+  defp format_uptime(seconds) when seconds <= 0, do: gettext("Not connected")
 
-  def format_uptime(seconds) do
+  defp format_uptime(seconds) do
     days = div(seconds, 86_400)
     hours = div(rem(seconds, 86_400), 3600)
     minutes = div(rem(seconds, 3600), 60)
@@ -472,7 +472,7 @@ defmodule AprsmeWeb.StatusLive.Index do
   defp calculate_health_score(%{uptime_seconds: s}) when s < 86_400, do: 4
   defp calculate_health_score(_), do: 5
 
-  def get_health_description(score, connected) do
+  defp get_health_description(score, connected) do
     case {score, connected} do
       {1, false} -> gettext("Disconnected - Connection issues detected")
       {2, true} -> gettext("Recently connected - Monitoring stability")
@@ -483,9 +483,9 @@ defmodule AprsmeWeb.StatusLive.Index do
     end
   end
 
-  def format_time_ago(nil), do: gettext("Never")
+  defp format_time_ago(nil), do: gettext("Never")
 
-  def format_time_ago(datetime) do
+  defp format_time_ago(datetime) do
     DateTime.utc_now() |> DateTime.diff(datetime) |> format_seconds_ago()
   end
 
@@ -494,7 +494,7 @@ defmodule AprsmeWeb.StatusLive.Index do
   defp format_seconds_ago(s) when s < 86_400, do: gettext("%{count} hours ago", count: div(s, 3_600))
   defp format_seconds_ago(s), do: gettext("%{count} days ago", count: div(s, 86_400))
 
-  def format_number(number) when is_integer(number) do
+  defp format_number(number) when is_integer(number) do
     number
     |> Integer.to_string()
     |> String.reverse()
@@ -502,5 +502,5 @@ defmodule AprsmeWeb.StatusLive.Index do
     |> String.reverse()
   end
 
-  def format_number(number), do: to_string(number)
+  defp format_number(number), do: to_string(number)
 end

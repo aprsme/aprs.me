@@ -528,21 +528,6 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
-  describe "callsign matcher" do
-    test "never treats an empty or bare-wildcard prefix as match-all" do
-      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "*")
-      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "**")
-      refute AprsmeWeb.MobileChannel.callsign_matches?("ANYTHING", "")
-      refute AprsmeWeb.MobileChannel.callsign_matches?("W5ISP", "*")
-    end
-
-    test "matches trailing wildcard prefixes and exact callsigns" do
-      assert AprsmeWeb.MobileChannel.callsign_matches?("W5ISP-9", "W5ISP*")
-      assert AprsmeWeb.MobileChannel.callsign_matches?("W5ISP-9", "W5ISP-9")
-      refute AprsmeWeb.MobileChannel.callsign_matches?("K5GVL-10", "W5ISP*")
-    end
-  end
-
   describe "unsubscribe_callsign" do
     test "unsubscribes from callsign successfully", %{socket: socket} do
       # First subscribe

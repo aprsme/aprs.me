@@ -122,17 +122,17 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     assign(socket, :pending_batch_tasks, [])
   end
 
-  @doc """
-  Historical packet budget for a viewport: a function of the validated viewport
-  area and the map zoom, hard-capped at `@max_historical_packets`.
+  # Private functions
 
-  The zoom ceiling governs how much detail a zoom level should reveal. The
-  validated area is a secondary bound: an oversized viewport — larger than the
-  whole globe, which the entrypoint validator already rejects — is floored to
-  `@min_historical_packets` so it can never inflate the database row limit.
-  """
+  # Historical packet budget for a viewport: a function of the validated viewport
+  # area and the map zoom, hard-capped at `@max_historical_packets`.
+  #
+  # The zoom ceiling governs how much detail a zoom level should reveal. The
+  # validated area is a secondary bound: an oversized viewport — larger than the
+  # whole globe, which the entrypoint validator already rejects — is floored to
+  # `@min_historical_packets` so it can never inflate the database row limit.
   @spec packet_limit(integer(), map()) :: pos_integer()
-  def packet_limit(zoom, bounds) do
+  defp packet_limit(zoom, bounds) do
     area_ceiling =
       if BoundsUpdater.viewport_area(bounds) <= BoundsUpdater.max_viewport_area() do
         @max_historical_packets
@@ -142,8 +142,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     min(get_packet_limit_for_zoom(zoom), area_ceiling)
   end
-
-  # Private functions
 
   defp get_packet_limit_for_zoom(zoom) do
     @zoom_packet_limits

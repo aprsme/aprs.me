@@ -2,6 +2,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
   use ExUnit.Case, async: true
 
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
+  alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.PacketUtils
 
   describe "weather popup generation" do
@@ -28,7 +29,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         rain_since_midnight: 0.2
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -80,7 +81,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         rain_since_midnight: nil
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -118,7 +119,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         # Missing wind, pressure, rain data
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -156,7 +157,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         comment: "Test comment"
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -193,7 +194,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         humidity: 45.0
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -226,7 +227,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         }
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]
@@ -260,7 +261,7 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         }
       }
 
-      result = PacketUtils.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       # result verified by subsequent key access
       assert result["popup"]

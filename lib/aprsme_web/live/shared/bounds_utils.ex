@@ -7,20 +7,6 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
   alias AprsmeWeb.Live.Shared.CoordinateUtils
 
   @doc """
-  Validate bounds to prevent invalid coordinates.
-
-  Requires canonical, numeric coordinates: latitude in `[-90, 90]` with
-  `north > south`, longitude in `[-180, 180]`. A wrapping viewport
-  (`west > east`) is legal and accepted.
-  """
-  @spec valid_bounds?(map()) :: boolean()
-  def valid_bounds?(%{north: north, south: south, east: east, west: west}) do
-    latitude?(north) and latitude?(south) and north > south and longitude?(east) and longitude?(west)
-  end
-
-  def valid_bounds?(_invalid_bounds), do: false
-
-  @doc """
   Compare two bounds maps for equality (with rounding for floating point comparison).
   """
   @spec compare_bounds(map() | nil, map() | nil) :: boolean()
@@ -67,26 +53,6 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
   end
 
   @doc """
-  Normalize map bounds from string keys to atom keys and convert values to floats.
-  """
-  @spec normalize_bounds(map()) :: map() | nil
-  def normalize_bounds(%{"north" => n, "south" => s, "east" => e, "west" => w}) do
-    %{
-      north: to_float(n),
-      south: to_float(s),
-      east: to_float(e),
-      west: to_float(w)
-    }
-  end
-
-  def normalize_bounds(%{north: _, south: _, east: _, west: _} = bounds) do
-    # Already normalized with atom keys
-    bounds
-  end
-
-  def normalize_bounds(_), do: nil
-
-  @doc """
   Calculate approximate bounds based on center point and zoom level.
   """
   @spec calculate_bounds_from_center_and_zoom(map(), integer()) :: map()
@@ -115,10 +81,6 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
   end
 
   # Private helper functions
-
-  defp latitude?(value), do: is_number(value) and value >= -90 and value <= 90
-
-  defp longitude?(value), do: is_number(value) and value >= -180 and value <= 180
 
   defp clamp_latitude(lat) when is_number(lat), do: lat |> max(-90.0) |> min(90.0)
 
@@ -173,8 +135,4 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
   defp round_to_4_places(n) when is_float(n), do: Float.round(n, 4)
   defp round_to_4_places(n) when is_integer(n), do: n * 1.0
   defp round_to_4_places(x), do: x
-
-  defp to_float(value) do
-    Aprsme.EncodingUtils.to_float(value) || 0.0
-  end
 end

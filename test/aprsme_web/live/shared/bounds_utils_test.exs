@@ -4,46 +4,9 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
 
   alias AprsmeWeb.Live.Shared.BoundsUtils
 
-  defp world_bounds, do: %{north: 85.0, south: -85.0, east: 180.0, west: -180.0}
   defp usa_bounds, do: %{north: 49.0, south: 25.0, east: -67.0, west: -125.0}
   # crosses antimeridian
   defp pacific_bounds, do: %{north: 60.0, south: -60.0, east: -170.0, west: 170.0}
-
-  describe "valid_bounds?/1" do
-    test "accepts valid bounds" do
-      assert BoundsUtils.valid_bounds?(world_bounds())
-      assert BoundsUtils.valid_bounds?(usa_bounds())
-    end
-
-    test "rejects bounds with north <= south" do
-      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 20.0, east: 0.0, west: -10.0})
-      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 10.0, east: 0.0, west: -10.0})
-    end
-
-    test "rejects bounds with out-of-range latitude" do
-      refute BoundsUtils.valid_bounds?(%{north: 91.0, south: 0.0, east: 10.0, west: -10.0})
-      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: -91.0, east: 10.0, west: -10.0})
-    end
-
-    test "rejects bounds with out-of-range longitude" do
-      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 0.0, east: 181.0, west: -10.0})
-      refute BoundsUtils.valid_bounds?(%{north: 10.0, south: 0.0, east: 10.0, west: -181.0})
-    end
-
-    test "accepts a wrapping viewport" do
-      assert BoundsUtils.valid_bounds?(pacific_bounds())
-    end
-
-    test "rejects non-map input" do
-      refute BoundsUtils.valid_bounds?(nil)
-      refute BoundsUtils.valid_bounds?(%{})
-      refute BoundsUtils.valid_bounds?("bounds")
-    end
-
-    test "rejects bounds with non-numeric values" do
-      refute BoundsUtils.valid_bounds?(%{north: "10", south: 0.0, east: 0.0, west: 0.0})
-    end
-  end
 
   describe "compare_bounds/2" do
     test "two nils are equal" do
@@ -147,43 +110,6 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
     end
   end
 
-  describe "normalize_bounds/1" do
-    test "converts string keys to atoms" do
-      result =
-        BoundsUtils.normalize_bounds(%{
-          "north" => 49.0,
-          "south" => 25.0,
-          "east" => -67.0,
-          "west" => -125.0
-        })
-
-      assert result == usa_bounds()
-    end
-
-    test "converts string values to floats" do
-      result =
-        BoundsUtils.normalize_bounds(%{
-          "north" => "49.0",
-          "south" => "25.0",
-          "east" => "-67.0",
-          "west" => "-125.0"
-        })
-
-      assert result.north == 49.0
-      assert result.south == 25.0
-    end
-
-    test "passes through already-atom bounds" do
-      assert BoundsUtils.normalize_bounds(usa_bounds()) == usa_bounds()
-    end
-
-    test "returns nil for unsupported input" do
-      assert BoundsUtils.normalize_bounds(nil) == nil
-      assert BoundsUtils.normalize_bounds(%{foo: "bar"}) == nil
-      assert BoundsUtils.normalize_bounds("bounds") == nil
-    end
-  end
-
   describe "calculate_bounds_from_center_and_zoom/2" do
     test "centered bounds contain the center" do
       center = %{lat: 40.0, lng: -100.0}
@@ -218,7 +144,9 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
       assert_in_delta bounds.east, -141.0, 0.0001
       assert_in_delta bounds.west, 139.0, 0.0001
       assert bounds.west > bounds.east
-      assert BoundsUtils.valid_bounds?(bounds)
+      assert bounds.south >= -90.0 and bounds.north <= 90.0 and bounds.south <= bounds.north
+      assert bounds.west >= -180.0 and bounds.west <= 180.0
+      assert bounds.east >= -180.0 and bounds.east <= 180.0
     end
 
     test "extreme southwest center at low zoom stays canonical" do
@@ -228,7 +156,9 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
       assert_in_delta bounds.north, -59.0, 0.0001
       assert_in_delta bounds.west, 141.0, 0.0001
       assert_in_delta bounds.east, -139.0, 0.0001
-      assert BoundsUtils.valid_bounds?(bounds)
+      assert bounds.south >= -90.0 and bounds.north <= 90.0 and bounds.south <= bounds.north
+      assert bounds.west >= -180.0 and bounds.west <= 180.0
+      assert bounds.east >= -180.0 and bounds.east <= 180.0
     end
 
     test "generated bounds are canonical for every center and zoom" do

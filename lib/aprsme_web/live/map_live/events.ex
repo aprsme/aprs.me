@@ -323,11 +323,8 @@ defmodule AprsmeWeb.MapLive.Events do
     assign(socket, :client_ip, ip)
   end
 
-  @doc """
-  Check whether an event handler should be rate-limited.
-  """
   @spec check_event_rate(Socket.t(), String.t(), integer()) :: :ok | {:deny, integer()}
-  def check_event_rate(socket, event_name, limit) do
+  defp check_event_rate(socket, event_name, limit) do
     ip = Map.get(socket.assigns, :client_ip, "unknown")
     key = "lv_event:#{event_name}:#{ip}"
 
@@ -345,11 +342,8 @@ defmodule AprsmeWeb.MapLive.Events do
   # URL state helpers
   # ---------------------------------------------------------------------------
 
-  @doc """
-  Update URL with current map state, trail duration, and historical hours.
-  """
   @spec update_url_with_current_state(Socket.t()) :: Socket.t()
-  def update_url_with_current_state(socket) do
+  defp update_url_with_current_state(socket) do
     lat = socket.assigns.map_center.lat
     lng = socket.assigns.map_center.lng
     zoom = socket.assigns.map_zoom

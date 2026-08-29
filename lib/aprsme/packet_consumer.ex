@@ -513,7 +513,6 @@ defmodule Aprsme.PacketConsumer do
     # Normalize data_type to string if it's an atom
     attrs = normalize_data_type(attrs)
 
-    # Apply the same processing as the original store_packet function.
     # `base_attrs` holds the fields shared by insert and broadcast payloads.
     # Insert-only fields are added after building the broadcast payload to avoid
     # Map.drop/put churn on every packet.

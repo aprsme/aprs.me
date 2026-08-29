@@ -58,45 +58,23 @@ defmodule Aprsme.Packets.QueryBuilder do
     from p in query, where: fragment("upper(?)", p.sender) == ^normalized
   end
 
-  @doc """
-  Filters query by base callsign (without SSID).
-  """
-  @spec for_base_callsign(Ecto.Query.t(), String.t()) :: Ecto.Query.t()
-  def for_base_callsign(query, base_callsign) when is_binary(base_callsign) do
-    from p in query, where: p.base_callsign == ^base_callsign
-  end
-
-  @doc """
-  Orders query by received_at descending (most recent first).
-  """
+  # Orders query by received_at descending (most recent first).
   @spec recent_first(Ecto.Query.t()) :: Ecto.Query.t()
-  def recent_first(query) do
+  defp recent_first(query) do
     from p in query, order_by: [desc: p.received_at]
   end
 
-  @doc """
-  Orders query by received_at ascending (oldest first).
-  """
-  @spec chronological(Ecto.Query.t()) :: Ecto.Query.t()
-  def chronological(query) do
-    from p in query, order_by: [asc: p.received_at]
-  end
-
-  @doc """
-  Filters query to only weather packets.
-  Uses the indexed `has_weather` boolean column.
-  """
+  # Filters query to only weather packets.
+  # Uses the indexed `has_weather` boolean column.
   @spec weather_only(Ecto.Query.t()) :: Ecto.Query.t()
-  def weather_only(query) do
+  defp weather_only(query) do
     from p in query, where: p.has_weather == true
   end
 
-  @doc """
-  Applies pagination with limit and optional offset.
-  """
-  @spec paginate(Ecto.Query.t(), integer(), integer()) :: Ecto.Query.t()
-  def paginate(query, limit, offset \\ 0) when is_integer(limit) and is_integer(offset) do
-    from p in query, limit: ^limit, offset: ^offset
+  # Applies a row limit.
+  @spec paginate(Ecto.Query.t(), integer()) :: Ecto.Query.t()
+  defp paginate(query, limit) when is_integer(limit) do
+    from p in query, limit: ^limit
   end
 
   @doc """
@@ -182,49 +160,6 @@ defmodule Aprsme.Packets.QueryBuilder do
   end
 
   def within_bounds(query, _), do: query
-
-  @doc """
-  Common query composition for recent position packets.
-
-  ## Options
-    * `:limit` - Number of packets to return (default: 100)
-    * `:start_time` - Filter packets after this time
-    * `:end_time` - Filter packets before this time
-    * `:region` - Filter by region
-  """
-  @spec recent_position_packets(map() | keyword()) :: Ecto.Query.t()
-  def recent_position_packets(opts \\ %{}) do
-    opts = normalize_opts_keys(opts)
-    limit = opts[:limit] || 100
-
-    from(p in Packet)
-    |> with_position()
-    |> with_time_range(opts)
-    |> maybe_filter_region(opts)
-    |> recent_first()
-    |> paginate(limit)
-    |> with_coordinates()
-  end
-
-  @doc """
-  Common query composition for callsign packet history.
-
-  ## Options
-    * `:limit` - Number of packets to return (default: 100)
-    * `:start_time` - Filter packets after this time
-    * `:end_time` - Filter packets before this time
-  """
-  @spec callsign_history(String.t(), map() | keyword()) :: Ecto.Query.t()
-  def callsign_history(callsign, opts \\ %{}) do
-    opts = normalize_opts_keys(opts)
-    limit = opts[:limit] || 100
-
-    from(p in Packet)
-    |> for_callsign(callsign)
-    |> with_time_range(opts)
-    |> recent_first()
-    |> paginate(limit)
-  end
 
   @doc """
   Common query composition for weather packets.

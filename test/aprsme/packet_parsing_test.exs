@@ -34,49 +34,5 @@ defmodule Aprsme.PacketParsingTest do
       # Verify comment has altitude and PHG removed
       assert extracted_attrs[:comment] == "Collin Cty Wide Digi"
     end
-
-    test "packet changeset includes altitude and PHG fields" do
-      attrs = %{
-        sender: "W5MRC-15",
-        base_callsign: "W5MRC",
-        ssid: "15",
-        data_type: "position",
-        destination: "APN391",
-        information_field: "!3317.02NN09634.37W#PHG5530 Collin Cty Wide Digi /A=000680",
-        path: "qAO,KG5JPL-1",
-        lat: Decimal.new("33.2837"),
-        lon: Decimal.new("-96.5728"),
-        location: %Geo.Point{coordinates: {-96.5728, 33.2837}},
-        has_position: true,
-        received_at: DateTime.truncate(DateTime.utc_now(), :second),
-        data_extended: %{
-          altitude: 680.0,
-          phg: %{
-            power: 25,
-            height: 320,
-            gain: 3,
-            directivity: 0
-          },
-          comment: "Collin Cty Wide Digi"
-        }
-      }
-
-      # Extract additional data
-      attrs_with_data = Packet.extract_additional_data(attrs, attrs.information_field)
-
-      # Create changeset
-      changeset = Packet.changeset(%Packet{}, attrs_with_data)
-
-      assert changeset.valid?
-
-      # Check that fields were properly set
-      changes = changeset.changes
-      assert changes.altitude == 680.0
-      assert changes.data["phg_power"] == 25
-      assert changes.data["phg_height"] == 320
-      assert changes.data["phg_gain"] == 3
-      assert changes.data["phg_directivity"] == 0
-      assert changes.comment == "Collin Cty Wide Digi"
-    end
   end
 end

@@ -28,14 +28,10 @@ defmodule Aprsme.LogSanitizer do
     ~r/authorization[=:]\s*\S+/i
   ]
 
-  @doc """
-  Sanitize a map by removing or redacting sensitive fields
-  """
-  def sanitize_map(data) when is_map(data) do
+  # Redact sensitive fields in a map by key.
+  defp sanitize_map(data) when is_map(data) do
     Enum.reduce(@sensitive_fields, data, &redact_field/2)
   end
-
-  def sanitize_map(data), do: data
 
   # Redact a sensitive field under either its atom key or its string form,
   # whichever actually exists in the map. Missing = untouched.
@@ -57,16 +53,12 @@ defmodule Aprsme.LogSanitizer do
     end
   end
 
-  @doc """
-  Sanitize a string by replacing sensitive patterns
-  """
-  def sanitize_string(data) when is_binary(data) do
+  # Sanitize a string by replacing sensitive patterns
+  defp sanitize_string(data) when is_binary(data) do
     Enum.reduce(@sensitive_patterns, data, fn pattern, acc ->
       Regex.replace(pattern, acc, &redact_match/1)
     end)
   end
-
-  def sanitize_string(data), do: data
 
   @doc """
   Sanitize any data structure recursively
@@ -96,30 +88,6 @@ defmodule Aprsme.LogSanitizer do
   end
 
   def sanitize(data), do: data
-
-  @doc """
-  Sanitize packet data for logging
-  """
-  def sanitize_packet_data(packet_data) when is_map(packet_data) do
-    # Remove potentially sensitive packet content but keep structure
-    packet_data
-    |> Map.drop([:raw_packet, :comment, :status, :data_extended])
-    |> sanitize_map()
-  end
-
-  def sanitize_packet_data(data), do: data
-
-  @doc """
-  Sanitize connection information for logging
-  """
-  def sanitize_connection_info(conn_info) when is_map(conn_info) do
-    conn_info
-    |> Map.drop([:password, :passcode])
-    |> Map.put(:password, "[REDACTED]")
-    |> Map.put(:passcode, "[REDACTED]")
-  end
-
-  def sanitize_connection_info(data), do: data
 
   @doc """
   Sanitize error information for logging

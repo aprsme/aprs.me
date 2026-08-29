@@ -101,18 +101,11 @@ defmodule Aprsme.Accounts.SettingsThrottle do
     end
   end
 
-  @doc """
-  Bounded backoff for the given client, in milliseconds.
-  """
-  @spec delay_for_failure(client_ip(), integer()) :: non_neg_integer()
-  def delay_for_failure(client_ip, user_id) do
+  # Bounded backoff for the given client, in milliseconds.
+  defp delay_for_failure(client_ip, user_id) do
     count = RateLimiter.get(key(client_ip, user_id), @window)
     min(count * delay_step_ms(), @delay_max_ms)
   end
-
-  @doc "Attempts allowed per client, per account, per window."
-  @spec limit() :: unquote(@limit)
-  def limit, do: @limit
 
   defp key(client_ip, user_id), do: "settings:credential:#{normalize_ip(client_ip)}:#{user_id}"
 

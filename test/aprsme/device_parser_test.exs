@@ -1,6 +1,5 @@
 defmodule Aprsme.DeviceParserTest do
   use ExUnit.Case, async: true
-  use ExUnitProperties
 
   alias Aprsme.DeviceParser
 
@@ -71,44 +70,6 @@ defmodule Aprsme.DeviceParserTest do
     test "returns nil when device_identifier is a non-binary truthy value" do
       assert DeviceParser.extract_device_identifier(%{device_identifier: :atom}) == nil
       assert DeviceParser.extract_device_identifier(%{device_identifier: 123}) == nil
-    end
-  end
-
-  describe "normalize_device_identifier/1" do
-    test "trims whitespace from strings" do
-      assert DeviceParser.normalize_device_identifier("  APRS123  ") == "APRS123"
-    end
-
-    test "leaves clean strings alone" do
-      assert DeviceParser.normalize_device_identifier("APRS123") == "APRS123"
-    end
-
-    test "converts atoms to strings" do
-      assert DeviceParser.normalize_device_identifier(:yaesu_ft1d) == "yaesu_ft1d"
-    end
-
-    test "returns nil for nil" do
-      assert DeviceParser.normalize_device_identifier(nil) == nil
-    end
-
-    test "returns nil for unsupported types" do
-      assert DeviceParser.normalize_device_identifier(123) == nil
-      assert DeviceParser.normalize_device_identifier(%{}) == nil
-      assert DeviceParser.normalize_device_identifier([]) == nil
-    end
-
-    property "strings round-trip through normalization without surrounding whitespace" do
-      check all(s <- string(:alphanumeric, min_length: 1)) do
-        assert DeviceParser.normalize_device_identifier(s) == s
-        assert DeviceParser.normalize_device_identifier("  " <> s <> "  ") == s
-      end
-    end
-
-    property "atom inputs normalize to their string form" do
-      check all(s <- string(:alphanumeric, min_length: 1, max_length: 10)) do
-        atom = String.to_atom(s)
-        assert DeviceParser.normalize_device_identifier(atom) == s
-      end
     end
   end
 end

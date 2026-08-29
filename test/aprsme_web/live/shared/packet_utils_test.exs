@@ -334,22 +334,4 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
       assert PacketUtils.map_label(packet) == "K5ABC"
     end
   end
-
-  describe "filter_packets_by_time_and_bounds/3" do
-    test "filters by both predicates" do
-      now = DateTime.utc_now()
-      older = DateTime.shift(now, hour: -1)
-      threshold = DateTime.shift(now, minute: -30)
-      bounds = %{north: 50.0, south: 30.0, east: -90.0, west: -110.0}
-
-      packets = %{
-        "in_and_recent" => %{lat: 40.0, lon: -100.0, received_at: now},
-        "in_but_old" => %{lat: 40.0, lon: -100.0, received_at: older},
-        "out_and_recent" => %{lat: 0.0, lon: 0.0, received_at: now}
-      }
-
-      result = PacketUtils.filter_packets_by_time_and_bounds(packets, bounds, threshold)
-      assert Map.keys(result) == ["in_and_recent"]
-    end
-  end
 end

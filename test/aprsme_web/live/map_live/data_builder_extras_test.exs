@@ -7,8 +7,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
 
   alias AprsmeWeb.MapLive.DataBuilder
 
-  describe "build_simple_popup/2 with weather packets" do
-    test "returns a binary HTML string for a weather packet" do
+  describe "rendered popup for the current marker" do
+    test "returns a non-empty HTML string for a weather packet" do
       weather_packet = %{
         "id" => "wxpkt-1",
         "sender" => "WX-1",
@@ -24,12 +24,11 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "rain_1h" => 0.0
       }
 
-      result = DataBuilder.build_simple_popup(weather_packet, true)
-      assert byte_size(result) > 0
-      assert String.length(result) > 0
+      [%{"popup" => popup}] = DataBuilder.build_packet_data_list([weather_packet])
+      assert byte_size(popup) > 0
     end
 
-    test "returns a binary HTML string for a non-weather packet" do
+    test "returns a non-empty HTML string for a non-weather packet" do
       pos_packet = %{
         "id" => "pos-1",
         "sender" => "POS-1",
@@ -40,13 +39,13 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "comment" => "Just a position"
       }
 
-      result = DataBuilder.build_simple_popup(pos_packet, false)
-      assert byte_size(result) > 0
+      [%{"popup" => popup}] = DataBuilder.build_packet_data_list([pos_packet])
+      assert byte_size(popup) > 0
     end
   end
 
-  describe "select_best_packet_for_display/1 weather-only fallback" do
-    test "falls back to the most recent weather packet when no position packets exist" do
+  describe "historical list with weather-only packets" do
+    test "falls back to a weather packet as the current marker when no position packets exist" do
       now = DateTime.utc_now()
 
       weather_only = [
@@ -72,9 +71,11 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         }
       ]
 
-      result = DataBuilder.select_best_packet_for_display(weather_only)
-      # The function should return a weather packet — either order is acceptable.
-      assert %{"sender" => _} = result
+      results = DataBuilder.build_packet_data_list(weather_only)
+
+      current = Enum.find(results, & &1["is_most_recent_for_callsign"])
+      assert current["id"] == "current_wx1"
+      assert byte_size(current["popup"]) > 0
     end
   end
 
@@ -97,7 +98,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
 
       # Returns nil if the function rejects this shape (which is fine — the
       # convert_tuples_to_strings helpers run earlier as a side effect anyway).
-      result = DataBuilder.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       if is_map(result) do
         assert %{"id" => _} = result
@@ -118,7 +119,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "lon" => -96.0
       }
 
-      assert is_nil(DataBuilder.build_packet_data(packet, true))
+      assert is_nil(DataBuilder.build_packet_data(packet, true, "en"))
     end
 
     test "returns nil when lat/lon are non-numeric" do
@@ -131,7 +132,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "lon" => "also-bad"
       }
 
-      assert is_nil(DataBuilder.build_packet_data(packet, true))
+      assert is_nil(DataBuilder.build_packet_data(packet, true, "en"))
     end
   end
 
@@ -174,7 +175,7 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "comment" => "no id"
       }
 
-      result = DataBuilder.build_packet_data(packet, true)
+      result = DataBuilder.build_packet_data(packet, true, "en")
 
       if is_map(result) do
         # Build should succeed with a generated id beginning with "live_".
@@ -186,25 +187,27 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
     end
   end
 
-  describe "convert_tuples_to_strings via popup data with deeply nested tuples" do
+  describe "convert_tuples_to_strings via data_extended with deeply nested tuples" do
     test "tuples of size > 3 fall through to inspect/1" do
       packet = %{
         "id" => "big-tup",
         "sender" => "BIG-1",
         "callsign" => "BIG-1",
+        "base_callsign" => "BIG",
+        "ssid" => "1",
         "received_at" => DateTime.utc_now(),
         "lat" => 33.0,
         "lon" => -96.0,
         # Tuples of size 4 and 5 trigger the inspect/1 fallback in
-        # convert_tuples_to_strings/1 (line 587).
-        "data" => %{
+        # convert_tuples_to_strings/1.
+        "data_extended" => %{
           "quad" => {1, 2, 3, 4},
           "five" => {1, 2, 3, 4, 5}
         }
       }
 
-      result = DataBuilder.build_simple_popup(packet, false)
-      assert byte_size(result) > 0
+      result = DataBuilder.build_packet_data(packet, true, "en")
+      assert byte_size(result["popup"]) > 0
     end
 
     test "list of tuples is processed via the list head" do
@@ -212,17 +215,18 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "id" => "list-tup",
         "sender" => "LST-1",
         "callsign" => "LST-1",
+        "base_callsign" => "LST",
+        "ssid" => "1",
         "received_at" => DateTime.utc_now(),
         "lat" => 33.0,
         "lon" => -96.0,
-        "data" => [
-          {1, 2},
-          {3, 4, 5}
-        ]
+        "data_extended" => %{
+          "pairs" => [{1, 2}, {3, 4, 5}]
+        }
       }
 
-      result = DataBuilder.build_simple_popup(packet, false)
-      assert byte_size(result) > 0
+      result = DataBuilder.build_packet_data(packet, true, "en")
+      assert byte_size(result["popup"]) > 0
     end
   end
 
@@ -232,6 +236,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "id" => "str-wx",
         "sender" => "STR-1",
         "callsign" => "STR-1",
+        "base_callsign" => "STR",
+        "ssid" => "1",
         "received_at" => DateTime.utc_now(),
         "lat" => 33.0,
         "lon" => -96.0,
@@ -242,8 +248,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "rain_1h" => "0.05"
       }
 
-      result = DataBuilder.build_simple_popup(packet, true)
-      assert byte_size(result) > 0
+      result = DataBuilder.build_packet_data(packet, true, "en")
+      assert byte_size(result["popup"]) > 0
     end
 
     test "non-parseable string weather values fall through to {value, default_unit}" do
@@ -251,6 +257,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "id" => "junk-wx",
         "sender" => "JUNK-1",
         "callsign" => "JUNK-1",
+        "base_callsign" => "JUNK",
+        "ssid" => "1",
         "received_at" => DateTime.utc_now(),
         "lat" => 33.0,
         "lon" => -96.0,
@@ -261,8 +269,8 @@ defmodule AprsmeWeb.MapLive.DataBuilderExtrasTest do
         "rain_1h" => "trace"
       }
 
-      result = DataBuilder.build_simple_popup(packet, true)
-      assert byte_size(result) > 0
+      result = DataBuilder.build_packet_data(packet, true, "en")
+      assert byte_size(result["popup"]) > 0
     end
   end
 end

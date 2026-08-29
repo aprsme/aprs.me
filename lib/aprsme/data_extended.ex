@@ -2,10 +2,6 @@ defmodule Aprsme.DataExtended do
   @moduledoc false
   use Ecto.Schema
 
-  import Ecto.Changeset
-
-  alias Aprsme.DataExtended
-
   embedded_schema do
     field :aprs_messaging, :boolean, default: false
     field :comment, :string
@@ -24,43 +20,4 @@ defmodule Aprsme.DataExtended do
   end
 
   @type t :: %__MODULE__{}
-
-  @doc false
-  @spec changeset(DataExtended.t(), map()) :: Ecto.Changeset.t()
-  def changeset(%DataExtended{} = data_extended, attrs) do
-    data_extended
-    |> cast(attrs, [
-      :aprs_messaging,
-      :comment,
-      :data_type,
-      :latitude,
-      :longitude,
-      :symbol_code,
-      :symbol_table_id,
-      :timestamp,
-      :speed,
-      :course,
-      :has_position,
-      :compressed,
-      :dao,
-      :position_ambiguity
-    ])
-    |> validate_required([
-      :aprs_messaging,
-      :comment,
-      :data_type,
-      :symbol_code,
-      :symbol_table_id
-    ])
-    |> validate_required_if_present(:latitude)
-    |> validate_required_if_present(:longitude)
-  end
-
-  defp validate_required_if_present(changeset, field) do
-    if Map.has_key?(changeset.changes, field) do
-      validate_required(changeset, [field])
-    else
-      changeset
-    end
-  end
 end

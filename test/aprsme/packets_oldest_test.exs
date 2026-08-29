@@ -67,16 +67,13 @@ defmodule Aprsme.PacketsOldestTest do
       destination: "APRS",
       data_type: "position",
       path: "WIDE1-1",
-      information_field: "!3216.46N/09647.82W>Test packet",
       raw_packet: "#{callsign}>APRS,WIDE1-1:!3216.46N/09647.82W>Test packet",
       lat: 32.274333,
       lon: -96.797,
       has_position: true,
-      received_at: received_at
+      received_at: DateTime.truncate(received_at, :second)
     }
 
-    %Packet{}
-    |> Packet.changeset(packet_data)
-    |> Repo.insert()
+    Repo.insert(struct(Packet, packet_data))
   end
 end

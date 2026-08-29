@@ -60,15 +60,15 @@ defmodule Aprsme.Callsign do
   def normalize(callsign) when is_binary(callsign), do: callsign |> String.trim() |> String.upcase()
   def normalize(_callsign), do: ""
 
-  @spec matches?(term(), term()) :: boolean()
-  def matches?(left, right), do: normalize(left) == normalize(right)
-
   @spec extract_base(term()) :: String.t()
   def extract_base(callsign), do: callsign |> extract_parts() |> elem(0)
 
-  @spec extract_ssid(term()) :: String.t()
-  def extract_ssid(callsign), do: callsign |> extract_parts() |> elem(1)
+  @doc """
+  Splits an identifier into its `{base, ssid}` halves.
 
+  The SSID is the trailing numeric segment; identifiers without one report
+  `"0"`. Used by `extract_base/1` and by callers that need both halves at once.
+  """
   @spec extract_parts(term()) :: {String.t(), String.t()}
   def extract_parts(callsign) when is_binary(callsign) do
     normalized = normalize(callsign)

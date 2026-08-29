@@ -84,28 +84,6 @@ defmodule Aprsme.EncodingTest do
     end
   end
 
-  describe "encoding_info/1" do
-    test "returns the byte_count and char_count for valid UTF-8" do
-      assert %{valid_utf8: true, byte_count: 5, char_count: 5} = Encoding.encoding_info("Hello")
-    end
-
-    test "returns the invalid_at offset for invalid UTF-8" do
-      info = Encoding.encoding_info(<<65, 0xFF, 66>>)
-      assert info.valid_utf8 == false
-      assert info.byte_count == 3
-      assert info.char_count == nil
-      assert is_integer(info.invalid_at)
-    end
-
-    test "returns the non-binary fallback shape for non-binary input" do
-      info = Encoding.encoding_info(:not_a_binary)
-      assert info == %{valid_utf8: false, byte_count: 0, char_count: nil, invalid_at: nil}
-
-      info2 = Encoding.encoding_info(123)
-      assert info2 == %{valid_utf8: false, byte_count: 0, char_count: nil, invalid_at: nil}
-    end
-  end
-
   describe "valid_codepoint? branches via the slow grapheme path" do
     test "tab byte (9) survives sanitization in mixed-content strings" do
       # 9 (tab) + 130 (C1 control) forces the slow path; tab survives.
@@ -183,44 +161,6 @@ defmodule Aprsme.EncodingTest do
     test "handles zero" do
       assert Encoding.to_float_safe("0") == {:ok, 0.0}
       assert Encoding.to_float_safe("0.0") == {:ok, 0.0}
-    end
-  end
-
-  describe "has_weather_data/4" do
-    test "returns true when single field present" do
-      assert Encoding.has_weather_data(72.0, nil, nil, nil)
-      assert Encoding.has_weather_data(nil, 50, nil, nil)
-      assert Encoding.has_weather_data(nil, nil, 5.0, nil)
-      assert Encoding.has_weather_data(nil, nil, nil, 1013.25)
-    end
-
-    test "returns true when multiple fields present" do
-      assert Encoding.has_weather_data(72.0, 50, 5.0, 1013.25)
-    end
-
-    test "returns false when all nil" do
-      refute Encoding.has_weather_data(nil, nil, nil, nil)
-    end
-
-    test "treats zero as valid weather data" do
-      assert Encoding.has_weather_data(0, nil, nil, nil)
-      assert Encoding.has_weather_data(nil, 0, nil, nil)
-    end
-
-    test "treats negative values as valid weather data" do
-      assert Encoding.has_weather_data(-10, nil, nil, nil)
-    end
-  end
-
-  describe "to_hex/1" do
-    test "returns empty string for non-binary" do
-      assert Encoding.to_hex(nil) == ""
-      assert Encoding.to_hex(123) == ""
-    end
-
-    test "handles boundary byte values" do
-      assert Encoding.to_hex(<<0>>) == "00"
-      assert Encoding.to_hex(<<255>>) == "FF"
     end
   end
 

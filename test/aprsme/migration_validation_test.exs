@@ -1,8 +1,6 @@
 defmodule Aprsme.MigrationValidationTest do
   use Aprsme.DataCase, async: false
 
-  alias Aprsme.PartitionManager
-
   @moduletag :migration
 
   setup do
@@ -16,7 +14,7 @@ defmodule Aprsme.MigrationValidationTest do
     # Ensure partitions (and their child GiST indexes) exist so the
     # pg_inherits child-index assertion is not order-dependent on prior
     # partition-dropping tests.
-    {:ok, _} = PartitionManager.ensure_partitions_exist()
+    for offset <- 0..2, do: create_partition!(Date.add(Date.utc_today(), offset))
 
     :ok
   end
@@ -223,8 +221,8 @@ defmodule Aprsme.MigrationValidationTest do
   describe "partition boundary cutoff" do
     test "FOR VALUES FROM ... TO ... uses strict < upper bound" do
       date = Date.utc_today()
-      partition_name = PartitionManager.partition_name(date)
-      {from_dt, to_dt} = PartitionManager.partition_range(date)
+      partition_name = partition_name(date)
+      {from_dt, to_dt} = partition_range(date)
 
       # Insert packet at exact partition start (>= FROM bound)
       {:ok, %{rows: [[start_id]]}} =
@@ -267,7 +265,7 @@ defmodule Aprsme.MigrationValidationTest do
 
     test "packet at boundary timestamp is findable via parent table" do
       date = Date.utc_today()
-      {_from_dt, to_dt} = PartitionManager.partition_range(date)
+      {_from_dt, to_dt} = partition_range(date)
 
       {:ok, %{rows: [[end_id]]}} =
         Repo.query(
@@ -286,46 +284,36 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query("SELECT sender FROM packets WHERE id = $1::uuid", [end_id])
 
       # Verify it's NOT in today's partition (boundary exclusive)
-      today_name = PartitionManager.partition_name(date)
+      today_name = partition_name(date)
 
       {:ok, %{rows: [[in_today]]}} =
         Repo.query("SELECT COUNT(*) FROM #{today_name} WHERE id = $1::uuid", [end_id])
 
       assert in_today == 0
     end
+  end
 
-    test "drop_old_partitions drops partitions whose upper bound <= cutoff" do
-      old_date = Date.add(Date.utc_today(), -30)
-      old_name = PartitionManager.partition_name(old_date)
-      {from_dt, to_dt} = PartitionManager.partition_range(old_date)
+  # PartitionManager's naming and range helpers are private. Mirror the
+  # convention documented in its @moduledoc (packets_YYYYMMDD covering
+  # [date 00:00, date+1 00:00) UTC).
+  defp partition_name(date), do: "packets_#{Calendar.strftime(date, "%Y%m%d")}"
 
-      Repo.query!("""
-      CREATE TABLE IF NOT EXISTS #{old_name}
-      PARTITION OF packets
-      FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')
-      """)
+  defp partition_range(date) do
+    {:ok, from_dt} = DateTime.new(date, ~T[00:00:00], "Etc/UTC")
+    {:ok, to_dt} = DateTime.new(Date.add(date, 1), ~T[00:00:00], "Etc/UTC")
+    {from_dt, to_dt}
+  end
 
-      assert old_name in PartitionManager.list_partitions()
+  defp create_partition!(date) do
+    name = partition_name(date)
+    {from_dt, to_dt} = partition_range(date)
 
-      {:ok, dropped} = PartitionManager.drop_old_partitions(8)
+    Repo.query!("""
+    CREATE TABLE IF NOT EXISTS #{name}
+    PARTITION OF packets
+    FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')
+    """)
 
-      assert old_name in dropped
-    end
-
-    test "boundary-day partition is retained when its upper bound > cutoff" do
-      cutoff_date = Date.add(Date.utc_today(), -7)
-      name = PartitionManager.partition_name(cutoff_date)
-      {from_dt, to_dt} = PartitionManager.partition_range(cutoff_date)
-
-      Repo.query!("""
-      CREATE TABLE IF NOT EXISTS #{name}
-      PARTITION OF packets
-      FOR VALUES FROM ('#{DateTime.to_iso8601(from_dt)}') TO ('#{DateTime.to_iso8601(to_dt)}')
-      """)
-
-      {:ok, dropped} = PartitionManager.drop_old_partitions(7)
-
-      refute name in dropped
-    end
+    name
   end
 end

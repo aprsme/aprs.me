@@ -76,14 +76,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   end
 
   @doc """
-  Build packet data with default locale.
-  """
-  @spec build_packet_data(map(), boolean()) :: nil | %{<<_::16, _::_*8>> => any()}
-  def build_packet_data(packet, is_most_recent_for_callsign) when is_boolean(is_most_recent_for_callsign) do
-    build_packet_data(packet, is_most_recent_for_callsign, "en")
-  end
-
-  @doc """
   Build packet data with default parameters.
   """
   @spec build_packet_data(map()) :: nil | %{<<_::16, _::_*8>> => any()}
@@ -91,12 +83,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     build_packet_data(packet, false, "en")
   end
 
-  @doc """
-  Build minimal packet data for historical display.
-  Moved from historical_loader.ex.
-  """
-  @spec build_minimal_packet_data(map(), boolean(), boolean()) :: map() | nil
-  def build_minimal_packet_data(packet, is_most_recent, has_weather) do
+  defp build_minimal_packet_data(packet, is_most_recent, has_weather) do
     # Build minimal packet data without calling expensive build_packet_data
     {lat, lon, _} = get_coordinates(packet)
 
@@ -199,12 +186,8 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     |> Enum.filter(& &1)
   end
 
-  @doc """
-  Build simple popup content for historical display.
-  Moved from historical_loader.ex.
-  """
   @spec build_simple_popup(map(), boolean()) :: String.t()
-  def build_simple_popup(packet, has_weather) do
+  defp build_simple_popup(packet, has_weather) do
     packet
     |> build_simple_popup_data()
     |> Map.put(:weather_link, has_weather || SharedPacketUtils.has_weather_data?(packet))
@@ -289,12 +272,8 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     |> IO.iodata_to_binary()
   end
 
-  @doc """
-  Select the best packet to display for a callsign.
-  Moved from historical_loader.ex.
-  """
   @spec select_best_packet_for_display(list()) :: map()
-  def select_best_packet_for_display(packets) do
+  defp select_best_packet_for_display(packets) do
     # Separate position and weather packets using the same logic as weather_packet?
     {position_packets, weather_packets} =
       Enum.split_with(packets, fn packet ->
@@ -318,12 +297,8 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
-  @doc """
-  Build weather callsign set from packets.
-  Moved from historical_loader.ex.
-  """
   @spec build_weather_callsign_set(list()) :: MapSet.t()
-  def build_weather_callsign_set(packets) do
+  defp build_weather_callsign_set(packets) do
     packets
     |> Enum.filter(&SharedPacketUtils.has_weather_data?/1)
     |> MapSet.new(fn packet -> String.upcase(display_name(packet)) end)

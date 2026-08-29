@@ -1,7 +1,9 @@
 defmodule Aprsme.DeploymentNotifier do
   @moduledoc """
   Notifies connected clients about deployment changes.
-  Called from the release module when a deployment is detected.
+
+  When the release sets `DEPLOYED_AT`, this server broadcasts the deployment
+  timestamp on the `"deployment_events"` topic shortly after boot.
   """
 
   use GenServer
@@ -29,10 +31,9 @@ defmodule Aprsme.DeploymentNotifier do
     {:noreply, state}
   end
 
-  @doc """
-  Notify about a new deployment immediately.
-  """
-  def notify_deployment(deployed_at) do
+  # Fans the deployment timestamp out to every subscribed LiveView; map_live
+  # picks it up in handle_info({:new_deployment, _}, socket).
+  defp notify_deployment(deployed_at) do
     Phoenix.PubSub.broadcast(
       Aprsme.PubSub,
       "deployment_events",

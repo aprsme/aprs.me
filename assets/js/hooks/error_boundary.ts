@@ -3,8 +3,6 @@
 
 interface ErrorBoundaryContext {
   el: HTMLElement;
-  content: HTMLElement | null;
-  fallback: HTMLElement | null;
   errorHandler: (event: ErrorEvent) => void;
   unhandledRejectionHandler: (event: PromiseRejectionEvent) => void;
   pushEvent?: (event: string, payload: Record<string, unknown>) => void;
@@ -18,8 +16,9 @@ interface ErrorLike {
 
 const ErrorBoundary = {
   mounted(this: ErrorBoundaryContext) {
-    this.content = this.el.querySelector(".error-boundary-content");
-    this.fallback = this.el.querySelector(".error-boundary-fallback");
+    // The content/fallback elements are looked up at use time, never cached:
+    // LiveView patches this subtree on every re-render, so a reference captured
+    // here would go stale and the fallback would be toggled on a detached node.
 
     this.errorHandler = handleGlobalError.bind(this);
     this.unhandledRejectionHandler = handleUnhandledRejection.bind(this);
@@ -106,11 +105,14 @@ function handleError(
 ) {
   console.error("Error caught by boundary:", error);
 
-  if (this.content) {
-    this.content.style.display = "none";
+  const content = this.el.querySelector<HTMLElement>(".error-boundary-content");
+  const fallback = this.el.querySelector<HTMLElement>(".error-boundary-fallback");
+
+  if (content) {
+    content.style.display = "none";
   }
-  if (this.fallback) {
-    this.fallback.classList.remove("hidden");
+  if (fallback) {
+    fallback.classList.remove("hidden");
   }
 
   if (this.pushEvent && typeof this.pushEvent === "function") {

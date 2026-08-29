@@ -29,11 +29,9 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
     {lat, lon, data_extended}
   end
 
-  @doc """
-  Extract coordinates from MicE data format.
-  """
+  # Extract coordinates from MicE data format.
   @spec get_coordinates_from_mic_e(MicE.t()) :: {number() | nil, number() | nil}
-  def get_coordinates_from_mic_e(mic_e) do
+  defp get_coordinates_from_mic_e(mic_e) do
     lat =
       apply_hemisphere_sign(
         mic_e.lat_degrees + mic_e.lat_minutes / 60.0 + mic_e.lat_fractional / 6000.0,
@@ -79,44 +77,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   end
 
   def valid_coordinates?(_, _), do: false
-
-  @doc """
-  Validate coordinates that may be Decimals, floats, or integers.
-  Normalizes Decimals to floats before checking range.
-  """
-  @spec valid_coordinates_any_type?(any(), any()) :: boolean()
-  def valid_coordinates_any_type?(lat, lon) do
-    lat = normalize_coordinate(lat)
-    lon = normalize_coordinate(lon)
-
-    is_number(lat) && is_number(lon) &&
-      lat >= -90 && lat <= 90 &&
-      lon >= -180 && lon <= 180
-  end
-
-  @doc """
-  Normalize a coordinate value, converting Decimals to floats.
-  """
-  @spec normalize_coordinate(any()) :: number() | any()
-  def normalize_coordinate(%Decimal{} = decimal), do: Decimal.to_float(decimal)
-  def normalize_coordinate(coord), do: coord
-
-  @doc """
-  Normalize longitude to the -180 to 180 range.
-  """
-  @spec normalize_longitude(number()) :: number()
-  def normalize_longitude(lon) when is_number(lon) and lon > 180, do: normalize_longitude(lon - 360)
-  def normalize_longitude(lon) when is_number(lon) and lon < -180, do: normalize_longitude(lon + 360)
-  def normalize_longitude(lon), do: lon
-
-  @doc """
-  Clamp latitude to the -90 to 90 range.
-  Latitude cannot wrap, so we clamp to valid range.
-  """
-  @spec normalize_latitude(number()) :: number()
-  def normalize_latitude(lat) when is_number(lat) and lat > 90, do: 90.0
-  def normalize_latitude(lat) when is_number(lat) and lat < -90, do: -90.0
-  def normalize_latitude(lat), do: lat
 
   @doc """
   Calculate distance between two lat/lon points in meters using Haversine formula.

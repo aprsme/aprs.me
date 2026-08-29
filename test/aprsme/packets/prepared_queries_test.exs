@@ -17,11 +17,30 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       received_at: DateTime.truncate(DateTime.utc_now(), :second)
     }
 
-    merged = Map.merge(defaults, attrs)
+    merged = Map.update!(Map.merge(defaults, attrs), :received_at, &DateTime.truncate(&1, :second))
 
-    %Packet{}
-    |> Packet.changeset(Map.from_struct(Map.merge(%Packet{}, merged)))
-    |> Repo.insert()
+    packet =
+      merged
+      |> Map.put(:location, location_for(merged))
+      |> Map.put(:has_position, true)
+      |> Map.put(:has_weather, has_weather?(merged))
+      |> then(&struct(Packet, &1))
+
+    Repo.insert(packet)
+  end
+
+  defp location_for(%{lat: lat, lon: lon}) when not is_nil(lat) and not is_nil(lon) do
+    %Geo.Point{coordinates: {Decimal.to_float(lon), Decimal.to_float(lat)}, srid: 4326}
+  end
+
+  defp location_for(_), do: nil
+
+  # Mirrors the removed changeset's maybe_set_has_weather: true when any
+  # weather field carries a value.
+  defp has_weather?(attrs) do
+    Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
+      not is_nil(Map.get(attrs, field))
+    end)
   end
 
   describe "get_latest_packets_for_callsigns/1" do
@@ -116,8 +135,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
         })
 
       {:ok, _} =
-        %Packet{}
-        |> Packet.changeset(%{
+        %{
           sender: "K5GVL-10",
           base_callsign: "K5GVL",
           ssid: "10",
@@ -126,7 +144,8 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           received_at: status_received_at,
           has_position: false,
           raw_packet: "K5GVL-10>APRS:>status update"
-        })
+        }
+        |> then(&struct(Packet, &1))
         |> Repo.insert()
 
       packet = PreparedQueries.get_latest_packet_for_callsign("K5GVL-10")
@@ -140,8 +159,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       received_at = DateTime.truncate(DateTime.utc_now(), :second)
 
       {:ok, _} =
-        %Packet{}
-        |> Packet.changeset(%{
+        %{
           sender: "STATUS-ONLY",
           base_callsign: "STATUS",
           ssid: "0",
@@ -150,7 +168,8 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           received_at: received_at,
           has_position: false,
           raw_packet: "STATUS-ONLY>APRS:>status update"
-        })
+        }
+        |> then(&struct(Packet, &1))
         |> Repo.insert()
 
       packet = PreparedQueries.get_latest_packet_for_callsign("STATUS-ONLY")
@@ -611,80 +630,6 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       result = PreparedQueries.get_nearby_weather_stations(lat, lon, 15.0, hours: 3)
 
       assert length(result) == 2
-    end
-  end
-
-  describe "get_recent_packets_in_bounds/2" do
-    test "returns packets within the bounding box" do
-      {:ok, _} =
-        create_positioned_packet(%{
-          sender: "INBOUNDS-1",
-          base_callsign: "INBOUNDS",
-          lat: Decimal.new("33.5"),
-          lon: Decimal.new("-96.5")
-        })
-
-      {:ok, _} =
-        create_positioned_packet(%{
-          sender: "OUTOFBOUNDS-1",
-          base_callsign: "OUTOFBOUNDS",
-          lat: Decimal.new("50.0"),
-          lon: Decimal.new("-120.0")
-        })
-
-      # bounds = [north, south, east, west]
-      result = PreparedQueries.get_recent_packets_in_bounds([34.0, 33.0, -96.0, -97.0], 24)
-
-      senders = Enum.map(result, & &1.sender)
-      assert "INBOUNDS-1" in senders
-      refute "OUTOFBOUNDS-1" in senders
-    end
-  end
-
-  describe "get_packet_count_in_area/2" do
-    test "counts only packets inside the bounding box" do
-      {:ok, _} =
-        create_positioned_packet(%{
-          sender: "COUNT-IN-1",
-          base_callsign: "COUNT",
-          lat: Decimal.new("33.25"),
-          lon: Decimal.new("-96.25")
-        })
-
-      {:ok, _} =
-        create_positioned_packet(%{
-          sender: "COUNT-OUT",
-          base_callsign: "COUNT",
-          lat: Decimal.new("55.0"),
-          lon: Decimal.new("-30.0")
-        })
-
-      # bounds = [north, south, east, west]
-      count = PreparedQueries.get_packet_count_in_area([34.0, 33.0, -96.0, -97.0], 24)
-      assert is_integer(count)
-      assert count >= 1
-    end
-
-    test "returns 0 when area has no packets" do
-      assert PreparedQueries.get_packet_count_in_area([0.0, -1.0, 180.0, 179.0], 1) == 0
-    end
-  end
-
-  describe "has_weather_packets?/1" do
-    test "returns true when callsign has weather packets" do
-      {:ok, _} =
-        create_positioned_packet(%{
-          sender: "HASWX-1",
-          base_callsign: "HASWX",
-          temperature: 72.0,
-          humidity: 50.0
-        })
-
-      assert PreparedQueries.has_weather_packets?("HASWX-1")
-    end
-
-    test "returns false when callsign has no weather packets" do
-      refute PreparedQueries.has_weather_packets?("NOWX-NEVER")
     end
   end
 

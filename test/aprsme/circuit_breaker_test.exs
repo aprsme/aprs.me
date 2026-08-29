@@ -9,108 +9,67 @@ defmodule Aprsme.CircuitBreakerTest do
   # since CircuitBreaker is already started by the application.
 
   describe "state transitions" do
-    test "starts in closed state for unknown service" do
-      assert CircuitBreaker.get_state(:cb_test_closed) == :closed
+    test "admits calls for an unknown service" do
+      assert {:ok, :admitted} = probe(:cb_test_closed)
     end
 
-    test "transitions to open after reaching failure threshold" do
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_open, fn -> raise "fail" end)
-        end
-      end)
+    test "rejects calls after reaching the failure threshold" do
+      trip(:cb_test_open)
 
-      assert CircuitBreaker.get_state(:cb_test_open) == :open
+      assert {:error, :circuit_open} = probe(:cb_test_open)
     end
 
-    test "stays closed when below failure threshold" do
-      capture_log(fn ->
-        for _ <- 1..4 do
-          CircuitBreaker.call(:cb_test_below, fn -> raise "fail" end)
-        end
-      end)
+    test "still admits calls while below the failure threshold" do
+      fail(:cb_test_below, 4)
 
-      assert CircuitBreaker.get_state(:cb_test_below) == :closed
+      assert {:ok, :admitted} = probe(:cb_test_below)
     end
 
     test "resets failure count on success" do
-      capture_log(fn ->
-        for _ <- 1..3 do
-          CircuitBreaker.call(:cb_test_reset_count, fn -> raise "fail" end)
-        end
-      end)
+      fail(:cb_test_reset_count, 3)
 
-      CircuitBreaker.call(:cb_test_reset_count, fn -> :ok end)
+      assert {:ok, :admitted} = probe(:cb_test_reset_count)
 
-      stats = CircuitBreaker.get_stats(:cb_test_reset_count)
-      assert stats.failure_count == 0
-      assert stats.state == :closed
+      state = service_state(:cb_test_reset_count)
+      assert state.failure_count == 0
+      assert state.state == :closed
     end
   end
 
   describe "half-open state persistence" do
-    test "half_open state is persisted after recovery timeout elapses" do
-      # Trip the breaker
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_persist_ho, fn -> raise "fail" end)
-        end
-      end)
+    test "the open -> half_open transition is persisted so concurrent callers agree" do
+      trip(:cb_test_persist_ho)
+      assert service_state(:cb_test_persist_ho).state == :open
 
-      assert CircuitBreaker.get_state(:cb_test_persist_ho) == :open
+      expire_recovery_timeout(:cb_test_persist_ho)
 
-      # Manipulate last_failure_time to simulate recovery_timeout having passed
-      :sys.replace_state(CircuitBreaker, fn services ->
-        service_state = Map.get(services, :cb_test_persist_ho)
+      # Hold one call in flight. The breaker resolves and persists half_open
+      # before the work runs, so the transition is observable mid-call.
+      test_pid = self()
 
-        updated =
-          Map.put(
-            service_state,
-            :last_failure_time,
-            DateTime.shift(DateTime.utc_now(), minute: -1)
-          )
+      caller =
+        Task.async(fn ->
+          CircuitBreaker.call(:cb_test_persist_ho, fn ->
+            # The breaker runs `fun` in its own task, so hand back that pid.
+            send(test_pid, {:in_flight, self()})
 
-        Map.put(services, :cb_test_persist_ho, updated)
-      end)
+            receive do
+              :release -> :recovered
+            after
+              5_000 -> :timeout
+            end
+          end)
+        end)
 
-      # First call to get_state should return half_open AND persist it
-      assert CircuitBreaker.get_state(:cb_test_persist_ho) == :half_open
+      assert_receive {:in_flight, worker}, 1_000
 
-      # The persisted state should now be half_open
-      stats = CircuitBreaker.get_stats(:cb_test_persist_ho)
-      assert stats.state == :half_open
-    end
+      # Persisted, not recalculated: a concurrent caller sees half_open too and
+      # is admitted rather than rejected.
+      assert service_state(:cb_test_persist_ho).state == :half_open
+      assert {:ok, :admitted} = probe(:cb_test_persist_ho)
 
-    test "second get_state call returns half_open from persisted state" do
-      # Trip the breaker
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_second_ho, fn -> raise "fail" end)
-        end
-      end)
-
-      # Set last_failure_time to the past
-      :sys.replace_state(CircuitBreaker, fn services ->
-        service_state = Map.get(services, :cb_test_second_ho)
-
-        updated =
-          Map.put(
-            service_state,
-            :last_failure_time,
-            DateTime.shift(DateTime.utc_now(), minute: -1)
-          )
-
-        Map.put(services, :cb_test_second_ho, updated)
-      end)
-
-      # First call transitions to half_open and persists
-      assert CircuitBreaker.get_state(:cb_test_second_ho) == :half_open
-
-      # Second call should also return half_open (from persisted state, not recalculated)
-      assert CircuitBreaker.get_state(:cb_test_second_ho) == :half_open
-
-      stats = CircuitBreaker.get_stats(:cb_test_second_ho)
-      assert stats.state == :half_open
+      send(worker, :release)
+      assert {:ok, :recovered} = Task.await(caller, 5_000)
     end
   end
 
@@ -120,11 +79,7 @@ defmodule Aprsme.CircuitBreakerTest do
     end
 
     test "returns {:error, :circuit_open} when circuit is open" do
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_call_open, fn -> raise "fail" end)
-        end
-      end)
+      trip(:cb_test_call_open)
 
       capture_log(fn ->
         assert {:error, :circuit_open} = CircuitBreaker.call(:cb_test_call_open, fn -> :ok end)
@@ -132,52 +87,53 @@ defmodule Aprsme.CircuitBreakerTest do
     end
 
     test "allows calls in half_open state and closes on success" do
-      # Trip the breaker
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_ho_call, fn -> raise "fail" end)
-        end
-      end)
+      trip(:cb_test_ho_call)
+      expire_recovery_timeout(:cb_test_ho_call)
 
-      # Fast-forward past recovery timeout
-      :sys.replace_state(CircuitBreaker, fn services ->
-        service_state = Map.get(services, :cb_test_ho_call)
-
-        updated =
-          Map.put(
-            service_state,
-            :last_failure_time,
-            DateTime.shift(DateTime.utc_now(), minute: -1)
-          )
-
-        Map.put(services, :cb_test_ho_call, updated)
-      end)
-
-      # Should be half_open and allow the call
       assert {:ok, :recovered} = CircuitBreaker.call(:cb_test_ho_call, fn -> :recovered end)
 
-      # Should be back to closed after success
-      assert CircuitBreaker.get_state(:cb_test_ho_call) == :closed
+      assert service_state(:cb_test_ho_call).state == :closed
+      assert service_state(:cb_test_ho_call).failure_count == 0
     end
   end
 
-  describe "reset/1" do
-    test "resets circuit to closed state" do
-      capture_log(fn ->
-        for _ <- 1..5 do
-          CircuitBreaker.call(:cb_test_reset, fn -> raise "fail" end)
-        end
-      end)
+  # The GenServer keeps one service_state struct per service name. Reading it
+  # with :sys.get_state/1 is the only way to observe the persisted state now
+  # that the breaker exposes just call/3.
+  defp service_state(service_name) do
+    CircuitBreaker |> :sys.get_state() |> Map.get(service_name)
+  end
 
-      assert CircuitBreaker.get_state(:cb_test_reset) == :open
+  # Drives one call through the public API and reports whether the breaker
+  # admitted it. Admission records a success, so use this as a terminal probe.
+  defp probe(service_name) do
+    {result, _log} = with_log(fn -> CircuitBreaker.call(service_name, fn -> :admitted end) end)
+    result
+  end
 
-      capture_log(fn ->
-        CircuitBreaker.reset(:cb_test_reset)
-      end)
+  defp fail(service_name, times) do
+    capture_log(fn -> Enum.each(1..times, fn _ -> fail_once(service_name) end) end)
 
-      assert CircuitBreaker.get_state(:cb_test_reset) == :closed
-      stats = CircuitBreaker.get_stats(:cb_test_reset)
-      assert stats.failure_count == 0
-    end
+    :ok
+  end
+
+  defp fail_once(service_name) do
+    CircuitBreaker.call(service_name, fn -> raise "fail" end)
+  end
+
+  # Default failure_threshold is 5.
+  defp trip(service_name), do: fail(service_name, 5)
+
+  defp expire_recovery_timeout(service_name) do
+    :sys.replace_state(CircuitBreaker, fn services ->
+      updated =
+        services
+        |> Map.fetch!(service_name)
+        |> Map.put(:last_failure_time, DateTime.shift(DateTime.utc_now(), minute: -1))
+
+      Map.put(services, service_name, updated)
+    end)
+
+    :ok
   end
 end

@@ -55,61 +55,6 @@ defmodule Aprsme.Cache do
   end
 
   @doc """
-  Delete a key from cache
-  """
-  def del(cache_name, key) do
-    :ets.delete(cache_name, key)
-    {:ok, true}
-  rescue
-    ArgumentError -> {:error, :no_cache}
-  end
-
-  @doc """
-  Clear all keys from cache
-  """
-  def clear(cache_name) do
-    :ets.delete_all_objects(cache_name)
-    {:ok, true}
-  rescue
-    ArgumentError -> {:error, :no_cache}
-  end
-
-  @doc """
-  Get cache statistics (simplified for ETS)
-  """
-  def stats(cache_name) do
-    case :ets.info(cache_name) do
-      :undefined -> {:error, :no_cache}
-      info when is_list(info) -> {:ok, %{size: Keyword.get(info, :size, 0)}}
-    end
-  end
-
-  @doc """
-  Check if key exists and is not expired.
-  """
-  def exists?(cache_name, key) do
-    case get(cache_name, key) do
-      {:ok, nil} -> false
-      {:ok, _} -> true
-      _ -> false
-    end
-  end
-
-  @doc """
-  Get TTL for a key. Returns remaining milliseconds or nil if no TTL.
-  """
-  def ttl(cache_name, key) do
-    case :ets.lookup(cache_name, key) do
-      [{^key, _value, :infinity}] -> {:ok, nil}
-      [{^key, _value, expires_at}] -> {:ok, max(0, expires_at - System.monotonic_time(:millisecond))}
-      [{^key, _value}] -> {:ok, nil}
-      [] -> {:ok, nil}
-    end
-  rescue
-    ArgumentError -> {:ok, nil}
-  end
-
-  @doc """
   Convert timeout keyword list to milliseconds.
   """
   def to_timeout(opts) do

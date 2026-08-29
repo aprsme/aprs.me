@@ -881,24 +881,60 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     end
   end
 
-  describe "packet_limit/2" do
-    test "returns the zoom ceiling for a canonical viewport" do
-      bounds = %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+  describe "packet budget applied to the database query" do
+    setup do
+      test_pid = self()
 
-      assert HistoricalLoader.packet_limit(10, bounds) == 1500
-      assert HistoricalLoader.packet_limit(5, bounds) == 100
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn opts ->
+        send(test_pid, {:query_limit, opts.limit})
+        []
+      end)
+
+      :ok
     end
 
-    test "hard-caps the budget at @max_historical_packets" do
-      globe = %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
+    test "the zoom ceiling caps the final batch below the full batch size" do
+      # Zoom 5 uses a 75-row batch and a 100-row zoom ceiling, so the second
+      # batch may only fetch the remaining 25 rows.
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 5,
+          historical_loading: true,
+          loading_generation: 1
+        })
 
-      assert HistoricalLoader.packet_limit(15, globe) <= 5000
+      HistoricalLoader.load_historical_batch(socket, 1, nil)
+
+      assert_received {:query_limit, 25}
     end
 
-    test "floors an oversized viewport to the minimum budget" do
-      oversized = %{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9}
+    test "a canonical viewport keeps the full batch size at high zoom" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 15,
+          historical_loading: true,
+          loading_generation: 1
+        })
 
-      assert HistoricalLoader.packet_limit(15, oversized) == 100
+      HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert_received {:query_limit, 500}
+    end
+
+    test "an oversized viewport floors the budget below the zoom ceiling" do
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9},
+          map_zoom: 15,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert_received {:query_limit, 100}
     end
   end
 end

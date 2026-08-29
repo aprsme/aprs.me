@@ -40,7 +40,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert html =~ "System Status"
       assert html =~ "Connected"
 
-      Aprsme.Cache.del(:query_cache, "aprs_status")
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
     end
 
     test "renders health score 4 (stable under 1 day)", %{conn: conn} do
@@ -69,7 +69,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       {:ok, _lv, html} = live(conn, ~p"/status", on_error: :warn)
       assert html =~ "Connected"
 
-      Aprsme.Cache.del(:query_cache, "aprs_status")
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
     end
 
     test "renders the connected-path template when cache has a live status", %{conn: conn} do
@@ -107,7 +107,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert html =~ "1,234"
 
       # Cleanup so other tests aren't affected.
-      Aprsme.Cache.del(:query_cache, "aprs_status")
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
     end
   end
 
@@ -166,50 +166,6 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
     end
   end
 
-  describe "format_uptime/1" do
-    test "returns 'Not connected' when seconds <= 0" do
-      assert Index.format_uptime(0) =~ "Not connected"
-      assert Index.format_uptime(-100) =~ "Not connected"
-    end
-
-    test "formats seconds-only durations" do
-      assert Index.format_uptime(45) == "45s"
-    end
-
-    test "formats minutes+seconds durations" do
-      assert Index.format_uptime(125) == "2m 5s"
-    end
-
-    test "formats hours+minutes+seconds durations" do
-      assert Index.format_uptime(3 * 3600 + 45 * 60 + 30) == "3h 45m 30s"
-    end
-
-    test "formats day+hour+minute+second durations" do
-      total = 2 * 86_400 + 3 * 3600 + 4 * 60 + 5
-      assert Index.format_uptime(total) == "2d 3h 4m 5s"
-    end
-  end
-
-  describe "get_health_description/2" do
-    test "score 1 returns disconnected" do
-      assert Index.get_health_description(1, false) =~ "Disconnected"
-    end
-
-    test "score 5 connected returns excellent/healthy text" do
-      result = Index.get_health_description(5, true)
-      assert byte_size(result) > 0
-    end
-
-    test "all defined score combinations return non-empty text" do
-      for score <- 1..5 do
-        for connected <- [true, false] do
-          result = Index.get_health_description(score, connected)
-          assert byte_size(result) > 0
-        end
-      end
-    end
-  end
-
   describe "render with cluster_info populated" do
     test "renders the Cluster Status section when cluster_info is present", %{conn: conn} do
       _ =
@@ -245,7 +201,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert html =~ "node-a"
       assert html =~ "node-b"
 
-      Aprsme.Cache.del(:query_cache, "aprs_status")
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
     end
   end
 

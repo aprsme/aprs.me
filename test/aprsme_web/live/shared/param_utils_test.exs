@@ -60,60 +60,65 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
     end
   end
 
-  describe "sanitize_numeric_string/1" do
+  describe "numeric sanitization via parse_float_in_range/4" do
     test "trims whitespace" do
-      assert ParamUtils.sanitize_numeric_string("  42  ") == "42"
+      assert ParamUtils.parse_float_in_range("  42  ", 0.0, -90.0, 90.0) == 42.0
     end
 
-    test "strips non-numeric characters" do
-      assert ParamUtils.sanitize_numeric_string("1<script>2") == "12"
+    test "strips script tags" do
+      assert ParamUtils.parse_float_in_range("1<script>2", 0.0, -90.0, 90.0) == 12.0
+    end
+
+    test "injected markup falls back to default" do
+      assert ParamUtils.parse_float_in_range("<script>alert(1)</script>", 0.0, -90.0, 90.0) == 0.0
     end
 
     test "keeps scientific notation characters" do
-      assert ParamUtils.sanitize_numeric_string("1e5") == "1e5"
-      assert ParamUtils.sanitize_numeric_string("1.5E-3") == "1.5E-3"
+      # Stripping E/- would turn "1.5E-3" into "1.53" (== 1.53); it must survive as 1.5e-3.
+      assert ParamUtils.parse_float_in_range("1.5E-3", 0.0, -90.0, 90.0) == 1.5e-3
+      # Stripping e would turn "1e5" into "15" (== 15.0, in range); kept, it is out of range -> default.
+      assert ParamUtils.parse_float_in_range("1e5", 0.0, -90.0, 90.0) == 0.0
     end
 
     test "keeps decimals and signs" do
-      assert ParamUtils.sanitize_numeric_string("-3.14") == "-3.14"
+      assert ParamUtils.parse_float_in_range("-3.14", 0.0, -90.0, 90.0) == -3.14
     end
 
-    test "limits length to 20 characters" do
-      long = String.duplicate("1", 50)
-      assert byte_size(ParamUtils.sanitize_numeric_string(long)) == 20
-    end
-
-    test "returns empty string for non-binary" do
-      assert ParamUtils.sanitize_numeric_string(nil) == ""
-      assert ParamUtils.sanitize_numeric_string(123) == ""
+    test "limits length to 20 bytes" do
+      # 21 bytes; the trailing "1" is truncated, leaving "0.000000000000000000" == 0.0.
+      # Untruncated it would parse as 1.0e-19 (in range), not the 5.0 default.
+      overlong = "0." <> String.duplicate("0", 18) <> "1"
+      assert byte_size(overlong) == 21
+      assert ParamUtils.parse_float_in_range(overlong, 5.0, -90.0, 90.0) == 0.0
     end
   end
 
-  describe "limit_string_length/2" do
-    test "truncates strings longer than limit" do
-      assert ParamUtils.limit_string_length("hello world", 5) == "hello"
+  describe "string length limiting via public entry points" do
+    test "truncates overlong path strings at the 200-byte cap" do
+      assert byte_size(ParamUtils.sanitize_path_string(String.duplicate("A", 300))) == 200
     end
 
-    test "leaves short strings alone" do
-      assert ParamUtils.limit_string_length("hi", 10) == "hi"
+    test "passes under-limit strings through" do
+      assert ParamUtils.sanitize_path_string("hi") == "hi"
     end
 
-    test "handles strings exactly at the limit" do
-      assert ParamUtils.limit_string_length("abcde", 5) == "abcde"
+    test "passes strings exactly at the 200-byte cap through" do
+      exact = String.duplicate("A", 200)
+      assert ParamUtils.sanitize_path_string(exact) == exact
+    end
+
+    test "passes numeric strings exactly at the 20-byte cap through" do
+      exact = "1.234567890123456789"
+      assert byte_size(exact) == 20
+      assert ParamUtils.parse_float_in_range(exact, 0.0, -90.0, 90.0) == 1.234567890123456789
     end
   end
 
-  describe "finite?/1" do
-    test "returns true for floats" do
-      assert ParamUtils.finite?(1.0)
-      assert ParamUtils.finite?(-999.9)
-      assert ParamUtils.finite?(0.0)
-    end
-
-    test "returns false for non-floats" do
-      refute ParamUtils.finite?(1)
-      refute ParamUtils.finite?("1.0")
-      refute ParamUtils.finite?(nil)
+  describe "finite float acceptance via parse_float_in_range/4" do
+    test "accepts finite floats" do
+      assert ParamUtils.parse_float_in_range("1.0", 0.0, -90.0, 90.0) == 1.0
+      assert ParamUtils.parse_float_in_range("-999.9", 0.0, -1000.0, 1000.0) == -999.9
+      assert ParamUtils.parse_float_in_range("0.0", 0.0, -90.0, 90.0) == 0.0
     end
   end
 
@@ -144,21 +149,17 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
     end
   end
 
-  describe "clamp_coordinate/3" do
+  describe "coordinate clamping via safe_parse_coordinate/4" do
     test "keeps values in range" do
-      assert ParamUtils.clamp_coordinate(45.0, -90.0, 90.0) == 45.0
+      assert ParamUtils.safe_parse_coordinate(45.0, 0.0, -90.0, 90.0) == 45.0
     end
 
     test "clamps above max" do
-      assert ParamUtils.clamp_coordinate(91.0, -90.0, 90.0) == 90.0
+      assert ParamUtils.safe_parse_coordinate(91.0, 0.0, -90.0, 90.0) == 90.0
     end
 
     test "clamps below min" do
-      assert ParamUtils.clamp_coordinate(-91.0, -90.0, 90.0) == -90.0
-    end
-
-    test "returns 0.0 for non-numeric" do
-      assert ParamUtils.clamp_coordinate(nil, -90.0, 90.0) == 0.0
+      assert ParamUtils.safe_parse_coordinate(-91.0, 0.0, -90.0, 90.0) == -90.0
     end
   end
 
@@ -245,15 +246,15 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
     end
   end
 
-  describe "property: clamp_coordinate never exceeds bounds" do
-    property "clamp_coordinate(v, min, max) is always in [min, max]" do
+  describe "property: coordinate clamping never exceeds bounds" do
+    property "safe_parse_coordinate(v, default, min, max) is always in [min, max]" do
       check all(
               v <- one_of([float(), integer()]),
               min <- float(min: -1000.0, max: 0.0),
               max <- float(min: 0.0, max: 1000.0),
               min < max
             ) do
-        result = ParamUtils.clamp_coordinate(v, min, max)
+        result = ParamUtils.safe_parse_coordinate(v, min, min, max)
         assert result >= min and result <= max
       end
     end
@@ -269,12 +270,13 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
     end
   end
 
-  describe "property: sanitize_numeric_string output is always printable and short" do
-    property "output length <= 20 and contains only safe characters" do
+  describe "property: arbitrary printable input is sanitized and parsed safely" do
+    property "parse_float_in_range never raises and returns default or in-range float" do
       check all(s <- string(:printable)) do
-        result = ParamUtils.sanitize_numeric_string(s)
-        assert byte_size(result) <= 20
-        assert Regex.match?(~r/^[\d\.\-eE]*$/, result)
+        result = ParamUtils.parse_float_in_range(s, 0.0, -90.0, 90.0)
+        assert is_float(result)
+        # credo:disable-for-next-line Jump.CredoChecks.ConditionalAssertion
+        assert result == 0.0 or (result >= -90.0 and result <= 90.0)
       end
     end
   end

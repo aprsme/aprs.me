@@ -4,7 +4,6 @@ defmodule Aprsme.AccountsTest do
   import Aprsme.AccountsFixtures
 
   alias Aprsme.Accounts
-  alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.User
   alias Aprsme.Accounts.UserToken
 
@@ -12,6 +11,10 @@ defmodule Aprsme.AccountsTest do
   # and no longer supports `...` wildcards in output lines.
   # Real behavior is covered by the describe/test blocks below.
   # doctest Accounts
+
+  # Mirrors the private per-window limits in Aprsme.Accounts.ConfirmationThrottle.
+  @confirm_email_limit 3
+  @confirm_ip_limit 10
 
   describe "get_user_by_email/1" do
     test "returns the user when email matches" do
@@ -127,19 +130,6 @@ defmodule Aprsme.AccountsTest do
       end
 
       assert {:ok, _} = Accounts.authenticate_user(user.email, valid_user_password(), ip)
-    end
-  end
-
-  describe "get_user!/1" do
-    test "returns the user by id" do
-      user = user_fixture()
-      assert Accounts.get_user!(user.id).id == user.id
-    end
-
-    test "raises for unknown id" do
-      assert_raise Ecto.NoResultsError, fn ->
-        Accounts.get_user!(-1)
-      end
     end
   end
 
@@ -268,15 +258,14 @@ defmodule Aprsme.AccountsTest do
 
       assert Accounts.update_user_email(user, token) == :ok
 
-      assert %User{email: ^new_email, confirmed_at: %NaiveDateTime{}} =
-               Accounts.get_user!(user.id)
+      assert %User{email: ^new_email, confirmed_at: %NaiveDateTime{}} = Repo.get!(User, user.id)
     end
 
     test "returns :error for an invalid token" do
       user = user_fixture()
       assert Accounts.update_user_email(user, "garbage") == :error
       # Email unchanged.
-      assert Accounts.get_user!(user.id).email == user.email
+      assert Repo.get!(User, user.id).email == user.email
     end
   end
 
@@ -359,7 +348,7 @@ defmodule Aprsme.AccountsTest do
                Accounts.update_user_password(user, valid_user_password(), valid_password_attrs(), ip)
 
       # Nothing was applied.
-      assert Accounts.get_user!(user.id).callsign == user.callsign
+      assert Repo.get!(User, user.id).callsign == user.callsign
     end
 
     test "a spent budget does not deny the owner from another address" do
@@ -499,7 +488,7 @@ defmodule Aprsme.AccountsTest do
       user = unconfirmed_user_fixture()
       ip = unique_ip()
 
-      for _ <- 1..ConfirmationThrottle.email_limit() do
+      for _ <- 1..@confirm_email_limit do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
       end
 
@@ -517,7 +506,7 @@ defmodule Aprsme.AccountsTest do
     test "the cooldown follows the address across sources" do
       user = unconfirmed_user_fixture()
 
-      for _ <- 1..ConfirmationThrottle.email_limit() do
+      for _ <- 1..@confirm_email_limit do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
       end
 
@@ -529,7 +518,7 @@ defmodule Aprsme.AccountsTest do
 
     test "the per-source budget refuses a client spraying many addresses" do
       ip = unique_ip()
-      users = for _ <- 1..ConfirmationThrottle.ip_limit(), do: unconfirmed_user_fixture()
+      users = for _ <- 1..@confirm_ip_limit, do: unconfirmed_user_fixture()
 
       for user <- users do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)

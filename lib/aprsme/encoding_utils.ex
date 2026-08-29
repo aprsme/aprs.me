@@ -96,70 +96,24 @@ defmodule Aprsme.EncodingUtils do
 
   def to_float(_), do: nil
 
-  @doc """
-  Converts various types to Decimal for database storage.
-
-  ## Examples
-
-      iex> is_struct(Aprsme.EncodingUtils.to_decimal(1), Decimal)
-      true
-      iex> is_struct(Aprsme.EncodingUtils.to_decimal(1.5), Decimal)
-      true
-      iex> is_struct(Aprsme.EncodingUtils.to_decimal("2.3"), Decimal)
-      true
-      iex> Aprsme.EncodingUtils.to_decimal("bad")
-      nil
-      iex> Aprsme.EncodingUtils.to_decimal(nil)
-      nil
-  """
-  @spec to_decimal(any()) :: Decimal.t() | nil
-  def to_decimal(%Decimal{} = d), do: d
-  def to_decimal(f) when is_float(f), do: Decimal.from_float(f)
-  def to_decimal(i) when is_integer(i), do: Decimal.new(i)
-
-  def to_decimal(s) when is_binary(s) do
-    case Decimal.parse(s) do
-      {d, _} ->
-        d
-
-      :error ->
-        case Float.parse(s) do
-          {f, _} -> Decimal.from_float(f)
-          :error -> nil
-        end
-    end
-  end
-
-  def to_decimal(_), do: nil
-
-  @doc """
-  Sanitizes all string fields in packet data before database storage.
-
-  ## Examples
-
-      iex> Aprsme.EncodingUtils.sanitize_packet_strings(["abc", <<255>>])
-      ["abc", "ÿ"]
-      iex> Aprsme.EncodingUtils.sanitize_packet_strings(%{"foo" => <<0, 65, 66, 67>>})
-      %{"foo" => "ABC"}
-      iex> Aprsme.EncodingUtils.sanitize_packet_strings(nil)
-      nil
-  """
+  # Recursively sanitizes every string leaf in packet data before database
+  # storage. Structs are converted to maps; DateTime/NaiveDateTime pass through.
   @spec sanitize_packet_strings(any()) :: any()
-  def sanitize_packet_strings(%DateTime{} = dt), do: dt
-  def sanitize_packet_strings(%NaiveDateTime{} = ndt), do: ndt
-  def sanitize_packet_strings(%_struct{} = struct), do: struct |> Map.from_struct() |> sanitize_packet_strings()
-  def sanitize_packet_strings(list) when is_list(list), do: Enum.map(list, &sanitize_packet_strings/1)
+  defp sanitize_packet_strings(%DateTime{} = dt), do: dt
+  defp sanitize_packet_strings(%NaiveDateTime{} = ndt), do: ndt
+  defp sanitize_packet_strings(%_struct{} = struct), do: struct |> Map.from_struct() |> sanitize_packet_strings()
+  defp sanitize_packet_strings(list) when is_list(list), do: Enum.map(list, &sanitize_packet_strings/1)
 
-  def sanitize_packet_strings(map) when is_map(map) do
+  defp sanitize_packet_strings(map) when is_map(map) do
     Map.new(map, fn {key, value} -> {key, sanitize_packet_strings(value)} end)
   end
 
-  def sanitize_packet_strings(binary) when is_binary(binary) do
+  defp sanitize_packet_strings(binary) when is_binary(binary) do
     s = sanitize_string(binary)
     if is_binary(s), do: s, else: ""
   end
 
-  def sanitize_packet_strings(other), do: other
+  defp sanitize_packet_strings(other), do: other
 
   @doc """
   Normalizes data_type field to ensure it's always a string.
@@ -332,28 +286,21 @@ defmodule Aprsme.EncodingUtils do
     end
   end
 
-  @doc """
-  Sanitizes string fields in the data_extended structure.
-
-  ## Examples
-
-      iex> Aprsme.EncodingUtils.sanitize_data_extended(%{"comment" => <<0, 65, 66, 67>>})
-      %{"comment" => "ABC"}
-      iex> Aprsme.EncodingUtils.sanitize_data_extended(nil)
-      nil
-  """
+  # Sanitizes the `data_extended` field: `nil` passes through, maps get their
+  # `:comment` sanitized, Mic-E structs their `:message`, and generic maps all
+  # string values.
   @spec sanitize_data_extended(nil | map() | MicE.t() | any()) :: nil | map() | MicE.t() | any()
-  def sanitize_data_extended(nil), do: nil
+  defp sanitize_data_extended(nil), do: nil
 
-  def sanitize_data_extended(%{comment: comment} = data_extended) when is_map(data_extended) do
+  defp sanitize_data_extended(%{comment: comment} = data_extended) when is_map(data_extended) do
     %{data_extended | comment: sanitize_string(comment)}
   end
 
-  def sanitize_data_extended(%MicE{message: message} = mic_e) do
+  defp sanitize_data_extended(%MicE{message: message} = mic_e) do
     %{mic_e | message: sanitize_string(message)}
   end
 
-  def sanitize_data_extended(data_extended) when is_map(data_extended) and not is_struct(data_extended) do
+  defp sanitize_data_extended(data_extended) when is_map(data_extended) and not is_struct(data_extended) do
     # Handle generic maps by sanitizing all string values
     Enum.reduce(data_extended, %{}, fn {key, value}, acc ->
       sanitized_value = sanitize_map_value(value)
@@ -361,42 +308,9 @@ defmodule Aprsme.EncodingUtils do
     end)
   end
 
-  def sanitize_data_extended(data_extended), do: data_extended
+  defp sanitize_data_extended(data_extended), do: data_extended
 
   @spec sanitize_map_value(any()) :: any()
   defp sanitize_map_value(val) when is_binary(val), do: sanitize_string(val)
   defp sanitize_map_value(val), do: val
-
-  @doc """
-  Converts a binary to a hex string representation for debugging.
-
-  ## Examples
-
-      iex> Aprsme.EncodingUtils.to_hex(<<72, 101, 108, 108, 111>>)
-      "48656C6C6F"
-  """
-  @spec to_hex(binary()) :: String.t()
-  def to_hex(binary) when is_binary(binary) do
-    Encoding.to_hex(binary)
-  end
-
-  @doc """
-  Returns information about a binary's encoding validity.
-
-  ## Examples
-
-      iex> Aprsme.EncodingUtils.encoding_info("Hello")
-      %{valid_utf8: true, byte_count: 5, char_count: 5, invalid_at: nil}
-      iex> Aprsme.EncodingUtils.encoding_info(<<72, 101, 211, 108, 111>>)
-      %{valid_utf8: false, byte_count: 5, char_count: nil, invalid_at: 2}
-  """
-  @spec encoding_info(binary()) :: %{
-          valid_utf8: boolean(),
-          byte_count: non_neg_integer(),
-          char_count: non_neg_integer() | nil,
-          invalid_at: non_neg_integer() | nil
-        }
-  def encoding_info(binary) when is_binary(binary) do
-    Encoding.encoding_info(binary)
-  end
 end

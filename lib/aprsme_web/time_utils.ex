@@ -29,10 +29,4 @@ defmodule AprsmeWeb.TimeUtils do
   def time_range(:last_day), do: {hours_ago(24), DateTime.utc_now()}
   def time_range(:last_two_days), do: {hours_ago(48), DateTime.utc_now()}
   def time_range(:last_week), do: {hours_ago(24 * 7), DateTime.utc_now()}
-
-  @doc """
-  Returns a default time range of 48 hours.
-  """
-  @spec default_time_range() :: {DateTime.t(), DateTime.t()}
-  def default_time_range, do: time_range(:last_two_days)
 end

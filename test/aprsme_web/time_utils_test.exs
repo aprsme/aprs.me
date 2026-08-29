@@ -80,11 +80,4 @@ defmodule AprsmeWeb.TimeUtilsTest do
       assert_in_delta DateTime.diff(end_t, start_t, :second), 604_800, @slack_seconds
     end
   end
-
-  describe "default_time_range/0" do
-    test "matches :last_two_days" do
-      {start_t, end_t} = TimeUtils.default_time_range()
-      assert_in_delta DateTime.diff(end_t, start_t, :second), 172_800, @slack_seconds
-    end
-  end
 end

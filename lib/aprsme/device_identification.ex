@@ -2,113 +2,11 @@ defmodule Aprsme.DeviceIdentification do
   @moduledoc """
   Handles APRS device identification based on the APRS device identification database.
   """
-  use Gettext, backend: AprsmeWeb.Gettext
-
   import Ecto.Query
 
   alias Aprsme.CircuitBreaker
   alias Aprsme.Devices
   alias Aprsme.Repo
-
-  @device_patterns [
-    {~r/^ \x00\x00$/, "Original MIC-E"},
-    {~r/^>\x00\^$/, "Kenwood TH-D74"},
-    {~r/^>\x00\x00$/, "Kenwood TH-D74A"},
-    {~r/^]\x00=$/, "Kenwood DM-710"},
-    {~r/^]\x00\x00$/, "Kenwood DM-700"},
-    {~r/^`_ $/, "Yaesu VX-8"},
-    {~r/^`_\"$/, "Yaesu FTM-350"},
-    {~r/^`_#$/, "Yaesu VX-8G"},
-    {~r/^`_\$$/, "Yaesu FT1D"},
-    {~r/^`_%$/, "Yaesu FTM-400DR"},
-    {~r/^`_\)$/, "Yaesu FTM-100D"},
-    {~r/^`_\($/, "Yaesu FT2D"},
-    {~r/^` X$/, "AP510"},
-    {~r/^`\x00\x00$/, "Mic-Emsg"},
-    {~r/^'\|3$/, "Byonics TinyTrack3"},
-    {~r/^'\|4$/, "Byonics TinyTrack4"},
-    {~r/^':4$/, "SCS GmbH & Co. P4dragon DR-7400 modems"},
-    {~r/^':8$/, "SCS GmbH & Co. P4dragon DR-7800 modems"},
-    {~r/^'\x00\x00$/, "McTrackr"},
-    {~r/^\x00\"\x00$/, "Hamhud"},
-    {~r/^\x00\/\x00$/, "Argent"},
-    {~r/^\x00\^\x00$/, "HinzTec anyfrog"},
-    {~r/^\x00\*\x00$/, "APOZxx www.KissOZ.dk Tracker. OZ1EKD and OZ7HVO"},
-    {~r/^\x00~\x00$/, "Other"}
-  ]
-
-  @doc """
-  Identifies the manufacturer and model of an APRS device based on its symbol pattern.
-  Returns a tuple of {manufacturer, model} or "Unknown" if the device cannot be identified.
-
-  ## Examples
-
-      iex> Aprsme.DeviceIdentification.identify_device(">" <> <<0>> <> "^")
-      "Kenwood TH-D74"
-
-      iex> Aprsme.DeviceIdentification.identify_device("`_#")
-      "Yaesu VX-8G"
-
-      iex> Aprsme.DeviceIdentification.identify_device("not-a-match")
-      "Unknown"
-  """
-  @spec identify_device(String.t()) :: String.t()
-  def identify_device(symbols) do
-    Enum.find_value(@device_patterns, gettext("Unknown"), fn {regex, name} ->
-      if Regex.match?(regex, symbols) do
-        name
-      end
-    end)
-  end
-
-  @doc """
-  Returns a list of all known device manufacturers.
-
-  ## Examples
-
-      iex> "Kenwood" in Aprsme.DeviceIdentification.known_manufacturers()
-      true
-
-      iex> Enum.member?(Aprsme.DeviceIdentification.known_manufacturers(), "AP510")
-      true
-  """
-  @spec known_manufacturers() :: [String.t()]
-  def known_manufacturers do
-    [
-      "Original MIC-E",
-      "Kenwood",
-      "Yaesu",
-      "AP510",
-      "Byonics",
-      "SCS GmbH & Co.",
-      "McTrackr",
-      "Hamhud",
-      "Argent",
-      "HinzTec",
-      "APOZxx",
-      "Other"
-    ]
-  end
-
-  @doc """
-  Returns a list of all known device models for a given manufacturer.
-
-  ## Examples
-
-      iex> Aprsme.DeviceIdentification.known_models("Kenwood")
-      ["TH-D74", "TH-D74A", "DM-710", "DM-700"]
-
-      iex> Aprsme.DeviceIdentification.known_models("Unknown")
-      []
-  """
-  @spec known_models(String.t()) :: [String.t()]
-  def known_models("Kenwood"), do: ["TH-D74", "TH-D74A", "DM-710", "DM-700"]
-
-  def known_models("Yaesu"), do: ["VX-8", "FTM-350", "VX-8G", "FT1D", "FTM-400DR", "FTM-100D", "FT2D"]
-
-  def known_models("Byonics"), do: ["TinyTrack3", "TinyTrack4"]
-  def known_models("SCS GmbH & Co."), do: ["P4dragon DR-7400 modems", "P4dragon DR-7800 modems"]
-  def known_models(_), do: []
 
   @url "https://aprs-deviceid.aprsfoundation.org/tocalls.dense.json"
   @week_seconds 7 * 24 * 60 * 60
@@ -143,7 +41,7 @@ defmodule Aprsme.DeviceIdentification do
   # needs a NaiveDateTime, not a DateTime.
   defp now_for_insert, do: NaiveDateTime.utc_now(:second)
 
-  def fetch_and_upsert_devices do
+  defp fetch_and_upsert_devices do
     url = Application.get_env(:aprsme, :device_id_url, @url)
 
     case CircuitBreaker.call(:aprs_foundation_api, fn -> fetch_devices_from_url(url) end, 15_000) do
@@ -152,9 +50,7 @@ defmodule Aprsme.DeviceIdentification do
     end
   end
 
-  @doc false
-  # Exposed for testing via URL injection.
-  def fetch_devices_from_url(url \\ @url) do
+  defp fetch_devices_from_url(url) do
     req_opts = Application.get_env(:aprsme, :device_id_req_opts, [])
 
     case Req.get(url, req_opts) do
@@ -169,7 +65,7 @@ defmodule Aprsme.DeviceIdentification do
     end
   end
 
-  def upsert_devices(json) do
+  defp upsert_devices(json) do
     tocalls = Map.get(json, "tocalls", %{})
     mice = Map.get(json, "mice", %{})
     micelegacy = Map.get(json, "micelegacy", %{})

@@ -4,14 +4,14 @@ defmodule Aprsme.Packets.ClusteringTest do
   alias Aprsme.Packet
   alias Aprsme.Packets.Clustering
 
-  describe "cluster_packets/3" do
+  describe "cluster_packets/2" do
     test "returns raw packets when zoom level is greater than 8" do
       packets = [
         %Packet{id: 1, lat: Decimal.new("40.7128"), lon: Decimal.new("-74.0060")},
         %Packet{id: 2, lat: Decimal.new("40.7580"), lon: Decimal.new("-73.9855")}
       ]
 
-      result = Clustering.cluster_packets(packets, 9, %{})
+      result = Clustering.cluster_packets(packets, 9)
       assert result == {:raw_packets, packets}
     end
 
@@ -21,7 +21,7 @@ defmodule Aprsme.Packets.ClusteringTest do
         %{"id" => "2", "lat" => "40.7580", "lon" => "-73.9855"}
       ]
 
-      result = Clustering.cluster_packets(packets, 7, %{})
+      result = Clustering.cluster_packets(packets, 7)
       assert {:heat_map, clusters} = result
       assert clusters != []
     end
@@ -33,7 +33,7 @@ defmodule Aprsme.Packets.ClusteringTest do
         %Packet{id: 3, lat: Decimal.new("51.5074"), lon: Decimal.new("-0.1278")}
       ]
 
-      result = Clustering.cluster_packets(packets, 7, %{})
+      result = Clustering.cluster_packets(packets, 7)
       assert {:heat_map, clusters} = result
       assert clusters != []
 
@@ -51,7 +51,7 @@ defmodule Aprsme.Packets.ClusteringTest do
         %Packet{id: 2, lat: Decimal.new("40.7130"), lon: Decimal.new("-74.0058")}
       ]
 
-      result = Clustering.cluster_packets(packets, 5, %{})
+      result = Clustering.cluster_packets(packets, 5)
       assert {:heat_map, clusters} = result
       assert length(clusters) == 1
       # Intensity is normalized: min(count / 50.0, 1.0) => min(2/50, 1.0) = 0.04
@@ -65,7 +65,7 @@ defmodule Aprsme.Packets.ClusteringTest do
         %Packet{id: 2, lat: Decimal.new("51.5074"), lon: Decimal.new("-0.1278")}
       ]
 
-      result = Clustering.cluster_packets(packets, 5, %{})
+      result = Clustering.cluster_packets(packets, 5)
       assert {:heat_map, clusters} = result
       assert length(clusters) == 2
       # Each cluster has 1 packet: min(1/50.0, 1.0) = 0.02
@@ -79,7 +79,7 @@ defmodule Aprsme.Packets.ClusteringTest do
           %Packet{id: i, lat: Decimal.new("40.7128"), lon: Decimal.new("-74.0060")}
         end
 
-      result = Clustering.cluster_packets(packets, 5, %{})
+      result = Clustering.cluster_packets(packets, 5)
       assert {:heat_map, [cluster]} = result
       assert cluster.intensity == 1.0
     end
@@ -91,7 +91,7 @@ defmodule Aprsme.Packets.ClusteringTest do
         %Packet{id: 3, lat: Decimal.new("40.7130"), lon: nil}
       ]
 
-      result = Clustering.cluster_packets(packets, 5, %{})
+      result = Clustering.cluster_packets(packets, 5)
       assert {:heat_map, clusters} = result
       # Only one valid packet should be clustered
       assert length(clusters) == 1
@@ -105,7 +105,7 @@ defmodule Aprsme.Packets.ClusteringTest do
       ]
 
       # At zoom 3, these should be one cluster (radius 1.25 degrees)
-      {:heat_map, zoom3_clusters} = Clustering.cluster_packets(packets, 3, %{})
+      {:heat_map, zoom3_clusters} = Clustering.cluster_packets(packets, 3)
       assert length(zoom3_clusters) == 1
 
       # At zoom 8, these should be two clusters (radius 0.039 degrees)
@@ -116,7 +116,7 @@ defmodule Aprsme.Packets.ClusteringTest do
       ]
 
       # At zoom 7, these should be two clusters (0.1 degree apart > 0.078 radius)
-      {:heat_map, zoom7_clusters} = Clustering.cluster_packets(far_packets, 7, %{})
+      {:heat_map, zoom7_clusters} = Clustering.cluster_packets(far_packets, 7)
       assert length(zoom7_clusters) == 2
     end
   end

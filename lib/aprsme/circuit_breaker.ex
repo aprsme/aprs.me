@@ -62,30 +62,6 @@ defmodule Aprsme.CircuitBreaker do
     end
   end
 
-  @doc """
-  Get the current state of a service circuit breaker
-  """
-  @spec get_state(atom()) :: state()
-  def get_state(service_name) do
-    GenServer.call(__MODULE__, {:get_state, service_name})
-  end
-
-  @doc """
-  Get statistics for a service circuit breaker
-  """
-  @spec get_stats(atom()) :: service_state()
-  def get_stats(service_name) do
-    GenServer.call(__MODULE__, {:get_stats, service_name})
-  end
-
-  @doc """
-  Manually reset a circuit breaker
-  """
-  @spec reset(atom()) :: :ok
-  def reset(service_name) do
-    GenServer.call(__MODULE__, {:reset, service_name})
-  end
-
   # GenServer implementation
 
   @impl true
@@ -110,28 +86,6 @@ defmodule Aprsme.CircuitBreaker do
       end
 
     {:reply, current_state, services}
-  end
-
-  @impl true
-  def handle_call({:get_stats, service_name}, _from, services) do
-    service_state = get_service_state(services, service_name)
-    {:reply, service_state, services}
-  end
-
-  @impl true
-  def handle_call({:reset, service_name}, _from, services) do
-    default_state = default_service_state()
-    new_services = Map.put(services, service_name, default_state)
-
-    Logger.info("Circuit breaker reset",
-      circuit_breaker:
-        LogSanitizer.log_data(
-          service: service_name,
-          action: :manual_reset
-        )
-    )
-
-    {:reply, :ok, new_services}
   end
 
   @impl true
@@ -178,6 +132,11 @@ defmodule Aprsme.CircuitBreaker do
   end
 
   # Private functions
+
+  @spec get_state(atom()) :: state()
+  defp get_state(service_name) do
+    GenServer.call(__MODULE__, {:get_state, service_name})
+  end
 
   defp attempt_call(service_name, fun, timeout) do
     task = Task.Supervisor.async_nolink(Aprsme.CircuitBreaker.TaskSupervisor, fn -> fun.() end)

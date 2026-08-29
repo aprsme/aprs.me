@@ -60,12 +60,15 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
     test "elects itself as leader when clustering is disabled", %{pid: _pid} do
       assert LeaderElection.leader?() == true
-      assert LeaderElection.current_leader() == node()
+      assert LeaderElection.leader_cached?() == true
     end
 
-    test "registers itself globally", %{pid: pid} do
-      assert LeaderElection.current_leader() == node()
+    test "registers itself globally as the process its leadership API reports", %{pid: pid} do
+      # The :global registration is what makes leadership cluster-visible, so it
+      # must point at the very process that answers leader?/0 affirmatively.
       assert :global.whereis_name(@election_key) == pid
+      assert Process.whereis(LeaderElection) == pid
+      assert LeaderElection.leader?() == true
     end
   end
 
@@ -95,24 +98,6 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       :persistent_term.put({LeaderElection, :is_leader}, false)
 
       assert LeaderElection.leader_cached?() == false
-    end
-  end
-
-  describe "current_leader/0" do
-    setup do
-      Application.put_env(:aprsme, :cluster_enabled, false)
-      {:ok, _pid} = LeaderElection.start_link([])
-      LeaderElection.leader?()
-      :ok
-    end
-
-    test "returns the current leader node" do
-      leader = LeaderElection.current_leader()
-
-      case leader do
-        nil -> :ok
-        _ -> assert leader == node()
-      end
     end
   end
 
@@ -469,15 +454,13 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     test "becomes leader and persists leadership when no other registration exists" do
       state = %LeaderElection{
         cluster_enabled: false,
-        is_leader: false,
-        leader_node: nil
+        is_leader: false
       }
 
       assert {:noreply, new_state} =
                LeaderElection.handle_info(:attempt_election, state)
 
       assert new_state.is_leader == true
-      assert new_state.leader_node == node()
     end
 
     test "re-confirms leadership when already registered as self" do
@@ -486,8 +469,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
       state = %LeaderElection{
         cluster_enabled: false,
-        is_leader: false,
-        leader_node: nil
+        is_leader: false
       }
 
       assert {:noreply, new_state} =
@@ -504,11 +486,6 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
       state2 = %LeaderElection{is_leader: false}
       assert {:reply, false, ^state2} = LeaderElection.handle_call(:leader?, self(), state2)
-    end
-
-    test "current_leader returns state.leader_node" do
-      state = %LeaderElection{leader_node: :node_a}
-      assert {:reply, :node_a, ^state} = LeaderElection.handle_call(:current_leader, self(), state)
     end
   end
 
@@ -541,16 +518,14 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       try do
         state = %LeaderElection{
           cluster_enabled: false,
-          is_leader: false,
-          leader_node: nil
+          is_leader: false
         }
 
         assert {:noreply, new_state} =
                  LeaderElection.handle_info(:attempt_election, state)
 
-        # We got the :no path. leader_node should be the foreign pid's node.
+        # We got the :no path: another node holds the registration.
         assert new_state.is_leader == false
-        assert new_state.leader_node == node(other)
       after
         Process.exit(other, :kill)
         :global.unregister_name(@election_key)
@@ -602,7 +577,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
   describe "handle_info(:check_leadership) direct callback" do
     test "no-op for a non-leader — reschedules and keeps state" do
-      state = %LeaderElection{is_leader: false, leader_node: nil}
+      state = %LeaderElection{is_leader: false}
 
       assert {:noreply, new_state} =
                LeaderElection.handle_info(:check_leadership, state)
@@ -615,7 +590,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       :global.unregister_name(@election_key)
       :global.register_name(@election_key, self())
 
-      state = %LeaderElection{is_leader: true, leader_node: node()}
+      state = %LeaderElection{is_leader: true}
 
       assert {:noreply, new_state} =
                LeaderElection.handle_info(:check_leadership, state)
@@ -628,13 +603,12 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     test "leader whose registration was lost steps down" do
       :global.unregister_name(@election_key)
 
-      state = %LeaderElection{is_leader: true, leader_node: node()}
+      state = %LeaderElection{is_leader: true}
 
       assert {:noreply, new_state} =
                LeaderElection.handle_info(:check_leadership, state)
 
       assert new_state.is_leader == false
-      assert new_state.leader_node == nil
     end
   end
 
@@ -645,8 +619,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       state = %LeaderElection{
         cluster_enabled: true,
         election_forced: false,
-        is_leader: false,
-        leader_node: nil
+        is_leader: false
       }
 
       assert {:noreply, new_state} = LeaderElection.handle_info(:force_election_timeout, state)
@@ -657,8 +630,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       state = %LeaderElection{
         cluster_enabled: true,
         election_forced: true,
-        is_leader: false,
-        leader_node: nil
+        is_leader: false
       }
 
       assert {:noreply, new_state} = LeaderElection.handle_info(:force_election_timeout, state)
@@ -692,16 +664,9 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
   end
 
-  describe "handle_call(:current_leader, _from, state)" do
-    test "returns the leader_node from state" do
-      state = %LeaderElection{leader_node: :some@node}
-      assert {:reply, :some@node, ^state} = LeaderElection.handle_call(:current_leader, self(), state)
-    end
-  end
-
   describe "terminate/2" do
     test "non-leader terminate returns :ok without unregistering global" do
-      state = %LeaderElection{is_leader: false, leader_node: nil}
+      state = %LeaderElection{is_leader: false}
       assert :ok = LeaderElection.terminate(:shutdown, state)
     end
 
@@ -709,7 +674,7 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       :global.unregister_name(@election_key)
       :global.register_name(@election_key, self())
 
-      state = %LeaderElection{is_leader: true, leader_node: node()}
+      state = %LeaderElection{is_leader: true}
       assert :ok = LeaderElection.terminate(:shutdown, state)
       # The global registration should now be cleared.
       assert :global.whereis_name(@election_key) == :undefined

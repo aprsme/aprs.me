@@ -104,49 +104,44 @@ defmodule Aprsme.EncodingUtilsTest do
     end
   end
 
-  describe "sanitize_data_extended/1" do
-    test "handles nil input" do
-      assert EncodingUtils.sanitize_data_extended(nil) == nil
+  # sanitize_data_extended/1 is private; it is reached through sanitize_packet/1,
+  # which applies it to the packet's `:data_extended` field.
+  describe "sanitize_packet/1 data_extended sanitization" do
+    test "passes nil data_extended through unchanged" do
+      # Plain maps route nil around the sanitizer; %Packet{} hands nil to it directly.
+      assert EncodingUtils.sanitize_packet(%{data_extended: nil}).data_extended == nil
+      assert EncodingUtils.sanitize_packet(%Packet{data_extended: nil}).data_extended == nil
     end
 
-    test "sanitizes comment field in map" do
+    test "sanitizes string-keyed comment in data_extended map" do
+      result = EncodingUtils.sanitize_packet(%{data_extended: %{"comment" => <<0, 65, 66, 67>>}})
+      assert result.data_extended == %{"comment" => "ABC"}
+    end
+
+    test "sanitizes atom-keyed comment in data_extended map" do
       invalid_comment = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
-      data_extended = %{comment: invalid_comment, latitude: 12.34, longitude: -56.78}
 
-      sanitized = EncodingUtils.sanitize_data_extended(data_extended)
+      result =
+        EncodingUtils.sanitize_packet(%{data_extended: %{comment: invalid_comment, latitude: 12.34, longitude: -56.78}})
 
-      assert String.valid?(sanitized.comment)
-      assert sanitized.latitude == 12.34
-      assert sanitized.longitude == -56.78
+      assert String.valid?(result.data_extended.comment)
+      assert result.data_extended.latitude == 12.34
+      assert result.data_extended.longitude == -56.78
     end
 
-    test "sanitizes message field in MicE struct" do
+    test "sanitizes message field in MicE data_extended struct" do
       invalid_message = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
       mic_e = %MicE{message: invalid_message, lat_degrees: 40}
 
-      sanitized = EncodingUtils.sanitize_data_extended(mic_e)
+      result = EncodingUtils.sanitize_packet(%{data_extended: mic_e})
 
-      assert String.valid?(sanitized.message)
-      assert sanitized.lat_degrees == 40
+      assert String.valid?(result.data_extended.message)
+      assert result.data_extended.lat_degrees == 40
     end
 
-    test "returns other data unchanged" do
+    test "passes non-string values through unchanged" do
       data = %{some_field: "value", number: 42}
-      assert EncodingUtils.sanitize_data_extended(data) == data
-    end
-  end
-
-  describe "to_hex/1" do
-    test "converts binary to hex string" do
-      assert EncodingUtils.to_hex(<<72, 101, 108, 108, 111>>) == "48656C6C6F"
-      assert EncodingUtils.to_hex(<<0, 255>>) == "00FF"
-      assert EncodingUtils.to_hex(<<>>) == ""
-    end
-
-    test "handles invalid UTF-8 bytes" do
-      invalid_binary = <<85, 78, 73, 211, 78>>
-      result = EncodingUtils.to_hex(invalid_binary)
-      assert result == "554E49D34E"
+      assert EncodingUtils.sanitize_packet(%{data_extended: data}).data_extended == data
     end
   end
 
@@ -199,59 +194,6 @@ defmodule Aprsme.EncodingUtilsTest do
     end
   end
 
-  describe "to_decimal/1" do
-    test "returns Decimal unchanged" do
-      d = Decimal.new("3.14")
-      assert EncodingUtils.to_decimal(d) == d
-    end
-
-    test "converts float to Decimal" do
-      result = EncodingUtils.to_decimal(1.5)
-      assert is_struct(result, Decimal)
-      assert Decimal.to_float(result) == 1.5
-    end
-
-    test "converts integer to Decimal" do
-      result = EncodingUtils.to_decimal(42)
-      assert is_struct(result, Decimal)
-      assert Decimal.equal?(result, Decimal.new(42))
-    end
-
-    test "converts valid string to Decimal" do
-      result = EncodingUtils.to_decimal("2.3")
-      assert is_struct(result, Decimal)
-      assert Decimal.equal?(result, Decimal.new("2.3"))
-    end
-
-    test "returns nil for invalid string" do
-      assert is_nil(EncodingUtils.to_decimal("bad"))
-      assert is_nil(EncodingUtils.to_decimal(""))
-    end
-
-    test "handles negative values" do
-      result = EncodingUtils.to_decimal("-7.5")
-      assert is_struct(result, Decimal)
-      assert Decimal.negative?(result)
-    end
-
-    test "handles zero" do
-      result = EncodingUtils.to_decimal(0)
-      assert Decimal.equal?(result, Decimal.new(0))
-    end
-
-    test "handles very large integer" do
-      result = EncodingUtils.to_decimal(999_999_999_999)
-      assert is_struct(result, Decimal)
-      assert Decimal.equal?(result, Decimal.new(999_999_999_999))
-    end
-
-    test "returns nil for unsupported types" do
-      assert is_nil(EncodingUtils.to_decimal(nil))
-      assert is_nil(EncodingUtils.to_decimal(:atom))
-      assert is_nil(EncodingUtils.to_decimal([1, 2]))
-    end
-  end
-
   describe "normalize_data_type/1" do
     test "converts atom value with atom key" do
       assert EncodingUtils.normalize_data_type(%{data_type: :weather}) == %{data_type: "weather"}
@@ -301,73 +243,39 @@ defmodule Aprsme.EncodingUtilsTest do
     end
   end
 
-  describe "sanitize_packet_strings/1" do
+  # sanitize_packet_strings/1 is private; it is reached through
+  # sanitize_packet/1, which applies it to the packet's `:data` map.
+  describe "sanitize_packet/1 deep string sanitization" do
     test "passes DateTime through unchanged" do
       dt = ~U[2024-01-01 00:00:00Z]
-      assert EncodingUtils.sanitize_packet_strings(dt) == dt
+      result = EncodingUtils.sanitize_packet(%{data: %{"ts" => dt}})
+      assert result.data["ts"] == dt
     end
 
     test "passes NaiveDateTime through unchanged" do
       ndt = ~N[2024-01-01 00:00:00]
-      assert EncodingUtils.sanitize_packet_strings(ndt) == ndt
+      result = EncodingUtils.sanitize_packet(%{data: %{"ts" => ndt}})
+      assert result.data["ts"] == ndt
     end
 
     test "sanitizes nested map values" do
-      input = %{"outer" => %{"inner" => <<0, 65, 66>>}}
-      result = EncodingUtils.sanitize_packet_strings(input)
-      assert result["outer"]["inner"] == "AB"
+      result = EncodingUtils.sanitize_packet(%{data: %{"outer" => %{"inner" => <<0, 65, 66>>}}})
+      assert result.data["outer"]["inner"] == "AB"
     end
 
     test "sanitizes list elements" do
-      input = ["abc", <<0, 65, 66, 67>>]
-      result = EncodingUtils.sanitize_packet_strings(input)
-      assert result == ["abc", "ABC"]
+      result = EncodingUtils.sanitize_packet(%{data: %{"list" => ["abc", <<0, 65, 66, 67>>]}})
+      assert result.data["list"] == ["abc", "ABC"]
     end
 
     test "converts struct to map and sanitizes" do
-      input = %MicE{message: <<0, 72, 73>>}
-      result = EncodingUtils.sanitize_packet_strings(input)
-      assert result[:message] == "HI"
+      result = EncodingUtils.sanitize_packet(%{data: %{"mice" => %MicE{message: <<0, 72, 73>>}}})
+      assert result.data["mice"][:message] == "HI"
     end
 
     test "passes non-binary values through" do
-      assert EncodingUtils.sanitize_packet_strings(nil) == nil
-      assert EncodingUtils.sanitize_packet_strings(42) == 42
-      assert EncodingUtils.sanitize_packet_strings(true) == true
-    end
-  end
-
-  describe "encoding_info/1" do
-    test "returns info for valid UTF-8 string" do
-      info = EncodingUtils.encoding_info("Hello")
-      assert info.valid_utf8 == true
-      assert info.byte_count == 5
-      assert info.char_count == 5
-    end
-
-    test "returns info for invalid UTF-8 binary" do
-      invalid_binary = <<72, 101, 211, 108, 111>>
-      info = EncodingUtils.encoding_info(invalid_binary)
-
-      assert info.valid_utf8 == false
-      assert info.byte_count == 5
-      assert info.invalid_at == 2
-    end
-
-    test "handles empty binary" do
-      info = EncodingUtils.encoding_info("")
-      assert info.valid_utf8 == true
-      assert info.byte_count == 0
-      assert info.char_count == 0
-    end
-
-    test "handles multi-byte UTF-8 characters" do
-      info = EncodingUtils.encoding_info("Café")
-      assert info.valid_utf8 == true
-      # 'é' takes 2 bytes
-      assert info.byte_count == 5
-      # but counts as 1 character
-      assert info.char_count == 4
+      result = EncodingUtils.sanitize_packet(%{data: %{"a" => nil, "b" => 42, "c" => true}})
+      assert result.data == %{"a" => nil, "b" => 42, "c" => true}
     end
   end
 

@@ -12,7 +12,7 @@ When viewing a specific callsign at the `/:callsign` route (e.g., `/KE0GB`), the
 
 ### 2. Latest Packet Retrieval
 - `Packets.get_latest_packet_for_callsign/1` fetches the most recent packet for a callsign
-- Uses `QueryBuilder.callsign_history/2` with only a limit parameter (no time filtering)
+- Delegates to `PreparedQueries.get_latest_packet_for_callsign/1`, which orders by position-first then `received_at DESC` and takes `LIMIT 1`
 - **No time restrictions** are applied when fetching the latest packet
 
 ### 3. Map Centering

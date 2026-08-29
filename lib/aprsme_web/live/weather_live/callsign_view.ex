@@ -235,19 +235,6 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   defp format_sample_value(value, _na) when is_binary(value), do: value
   defp format_sample_value(_value, na), do: na
 
-  @doc """
-  Gets weather field value, returning "0" instead of "N/A" for missing numeric data.
-  """
-  def get_weather_field_zero(packet, key) do
-    value = PacketUtils.get_weather_field(packet, key)
-
-    # Return "0" for missing numeric fields, keep other values as-is
-    case value do
-      "N/A" -> "0"
-      _ -> value
-    end
-  end
-
   # Weather formatters mapping (runtime function to avoid compile-time dependency)
   defp weather_formatters do
     %{
@@ -260,10 +247,8 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     }
   end
 
-  @doc """
-  Checks if a weather field has a valid value (not nil, "N/A", or empty).
-  """
-  def has_weather_field?(packet, field) do
+  # Checks if a weather field has a valid value (not nil, "N/A", or empty).
+  defp has_weather_field?(packet, field) do
     value = PacketUtils.get_weather_field(packet, field)
 
     case value do
@@ -273,10 +258,8 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     end
   end
 
-  @doc """
-  Formats weather values with appropriate units based on locale.
-  """
-  def format_weather_value(packet, key, locale) do
+  # Formats weather values with appropriate units based on locale.
+  defp format_weather_value(packet, key, locale) do
     value = PacketUtils.get_weather_field(packet, key)
 
     case value do

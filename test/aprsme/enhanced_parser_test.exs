@@ -219,33 +219,4 @@ defmodule Aprsme.EnhancedParserTest do
       assert result[:temperature] == 72.5
     end
   end
-
-  describe "enhanced parser packet storage" do
-    test "stores packet with data map fields" do
-      attrs = %{
-        sender: "W1AW-1",
-        base_callsign: "W1AW",
-        ssid: "1",
-        destination: "APRS",
-        data_type: "position",
-        received_at: DateTime.utc_now(),
-        raw_packet: "W1AW-1>APRS:!1234.56N/12345.67W-Test RNG0050",
-        lat: 12.576,
-        lon: -123.761,
-        symbol_code: "-",
-        symbol_table_id: "/",
-        comment: "Test station",
-        radiorange: "0050",
-        information_field: "!1234.56N/12345.67W-Test"
-      }
-
-      processed_attrs = Packet.extract_additional_data(attrs)
-
-      assert {:ok, packet} = Aprsme.Packets.store_packet(processed_attrs)
-
-      # radiorange and information_field should be in data map
-      assert packet.data["radiorange"] == "0050"
-      assert packet.data["information_field"] == "!1234.56N/12345.67W-Test"
-    end
-  end
 end

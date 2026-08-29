@@ -97,25 +97,6 @@ defmodule Aprsme.CallsignTest do
     end
   end
 
-  describe "matches?/2" do
-    test "matches identical normalized callsigns" do
-      assert Callsign.matches?("K5ABC", "K5ABC")
-      assert Callsign.matches?("k5abc", "K5ABC")
-      assert Callsign.matches?(" K5ABC ", "k5abc")
-    end
-
-    test "distinguishes different callsigns" do
-      refute Callsign.matches?("K5ABC", "K5ABD")
-      refute Callsign.matches?("K5ABC-1", "K5ABC-2")
-    end
-
-    test "treats nil as empty string" do
-      assert Callsign.matches?(nil, nil)
-      refute Callsign.matches?(nil, "K5ABC")
-      refute Callsign.matches?("K5ABC", nil)
-    end
-  end
-
   describe "extract_base/1" do
     test "returns base callsign before last hyphen" do
       assert Callsign.extract_base("K5ABC-9") == "K5ABC"
@@ -136,26 +117,6 @@ defmodule Aprsme.CallsignTest do
     end
   end
 
-  describe "extract_ssid/1" do
-    test "returns the trailing SSID" do
-      assert Callsign.extract_ssid("K5ABC-9") == "9"
-      assert Callsign.extract_ssid("K5ABC-15") == "15"
-    end
-
-    test "returns the last hyphen segment when multiple are present" do
-      assert Callsign.extract_ssid("VE-KTKI-1") == "1"
-    end
-
-    test "returns '0' when no SSID" do
-      assert Callsign.extract_ssid("K5ABC") == "0"
-    end
-
-    test "handles nil and non-binary input" do
-      assert Callsign.extract_ssid(nil) == "0"
-      assert Callsign.extract_ssid(123) == "0"
-    end
-  end
-
   describe "extract_parts/1" do
     test "splits base and SSID for callsign with SSID" do
       assert Callsign.extract_parts("K5ABC-9") == {"K5ABC", "9"}
@@ -165,20 +126,17 @@ defmodule Aprsme.CallsignTest do
       assert Callsign.extract_parts("K5ABC") == {"K5ABC", "0"}
     end
 
-    test "handles base callsign with internal hyphen" do
+    test "splits on the last hyphen, preserving internal ones" do
       assert Callsign.extract_parts("VE-KTKI-1") == {"VE-KTKI", "1"}
+    end
+
+    test "normalizes before splitting" do
+      assert Callsign.extract_parts(" k5abc-9 ") == {"K5ABC", "9"}
     end
 
     test "handles nil and non-binary input" do
       assert Callsign.extract_parts(nil) == {"", "0"}
       assert Callsign.extract_parts(123) == {"", "0"}
-    end
-
-    test "is consistent with extract_base/1 and extract_ssid/1" do
-      for input <- ["K5ABC", "K5ABC-9", "VE-KTKI-1"] do
-        assert Callsign.extract_parts(input) ==
-                 {Callsign.extract_base(input), Callsign.extract_ssid(input)}
-      end
     end
   end
 end

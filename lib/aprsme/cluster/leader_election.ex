@@ -20,13 +20,11 @@ defmodule Aprsme.Cluster.LeaderElection do
     do: Application.get_env(:aprsme, :election_cluster_check_interval_ms, @default_cluster_check_interval)
 
   defstruct is_leader: false,
-            leader_node: nil,
             cluster_enabled: false,
             election_forced: false
 
   @type t :: %__MODULE__{
           is_leader: boolean(),
-          leader_node: node() | nil,
           cluster_enabled: boolean(),
           election_forced: boolean()
         }
@@ -46,10 +44,6 @@ defmodule Aprsme.Cluster.LeaderElection do
   @spec leader_cached?() :: boolean()
   def leader_cached? do
     :persistent_term.get({__MODULE__, :is_leader}, false)
-  end
-
-  def current_leader do
-    GenServer.call(__MODULE__, :current_leader)
   end
 
   @doc """
@@ -154,7 +148,7 @@ defmodule Aprsme.Cluster.LeaderElection do
             :ok = notify_leadership_change(true)
           end
 
-        {:noreply, %{state | is_leader: true, leader_node: node()}}
+        {:noreply, %{state | is_leader: true}}
 
       _ ->
         attempt_registration_atomic(state)
@@ -183,7 +177,7 @@ defmodule Aprsme.Cluster.LeaderElection do
       Logger.warning("Demoted by :global conflict resolution, stepping down immediately")
       :persistent_term.put({__MODULE__, :is_leader}, false)
       _ = notify_leadership_change(false)
-      {:noreply, %{state | is_leader: false, leader_node: nil}}
+      {:noreply, %{state | is_leader: false}}
     else
       {:noreply, state}
     end
@@ -198,11 +192,6 @@ defmodule Aprsme.Cluster.LeaderElection do
   @impl true
   def handle_call(:leader?, _from, state) do
     {:reply, state.is_leader, state}
-  end
-
-  @impl true
-  def handle_call(:current_leader, _from, state) do
-    {:reply, state.leader_node, state}
   end
 
   @impl true
@@ -238,7 +227,7 @@ defmodule Aprsme.Cluster.LeaderElection do
         Logger.warning("Lost global leadership registration, stepping down")
         :persistent_term.put({__MODULE__, :is_leader}, false)
         _ = notify_leadership_change(false)
-        %{state | is_leader: false, leader_node: nil}
+        %{state | is_leader: false}
     end
   end
 
@@ -261,13 +250,11 @@ defmodule Aprsme.Cluster.LeaderElection do
         Logger.info("Elected as APRS-IS connection leader on node #{node()}")
         :persistent_term.put({__MODULE__, :is_leader}, true)
         _ = notify_leadership_change(true)
-        {:noreply, %{state | is_leader: true, leader_node: node()}}
+        {:noreply, %{state | is_leader: true}}
 
       :no ->
-        leader_pid = :global.whereis_name(@election_key)
-        leader_node = if leader_pid != :undefined and is_pid(leader_pid), do: node(leader_pid)
         :persistent_term.put({__MODULE__, :is_leader}, false)
-        {:noreply, %{state | is_leader: false, leader_node: leader_node}}
+        {:noreply, %{state | is_leader: false}}
     end
   end
 

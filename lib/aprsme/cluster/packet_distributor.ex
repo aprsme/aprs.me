@@ -27,16 +27,6 @@ defmodule Aprsme.Cluster.PacketDistributor do
 
   defp maybe_broadcast(false, _packet), do: :ok
 
-  def subscribe do
-    Phoenix.PubSub.subscribe(Aprsme.PubSub, @pubsub_topic)
-  end
-
-  def handle_distributed_packet({:distributed_packet, packet}) do
-    Aprsme.SpatialPubSub.broadcast_packet(packet)
-
-    :ok
-  end
-
   @impl true
   def handle_info({:distributed_packet, _packet} = msg, state) do
     handle_distributed_packet(msg)
@@ -52,6 +42,12 @@ defmodule Aprsme.Cluster.PacketDistributor do
   @impl true
   def terminate(_reason, _state) do
     _ = Phoenix.PubSub.unsubscribe(Aprsme.PubSub, @pubsub_topic)
+    :ok
+  end
+
+  defp handle_distributed_packet({:distributed_packet, packet}) do
+    Aprsme.SpatialPubSub.broadcast_packet(packet)
+
     :ok
   end
 end

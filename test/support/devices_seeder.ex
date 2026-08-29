@@ -1,5 +1,9 @@
 defmodule Aprsme.DevicesSeeder do
-  @moduledoc false
+  @moduledoc """
+  Test-only seeder that loads `test/support/test_devices.json` into the
+  `devices` table. Compiled only in the test environment; see the
+  `:needs_devices` tag in `Aprsme.DataCase`.
+  """
 
   alias Aprsme.Devices
   alias Aprsme.Repo

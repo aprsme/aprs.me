@@ -4,9 +4,6 @@
   ~r/lib\/aprsme_web\/live\/info_live\/show\.html\.heex/,
   ~r/lib\/aprsme_web\/live\/weather_live\/callsign_view\.html\.heex/,
 
-  # False positive: The nil pattern is handled in the case statement above, dialyzer doesn't track this correctly
-  {"lib/aprsme/packets.ex"},
-
   # False positive: Aprs.parse/1 does return {:ok, _} but dialyzer can't see the vendored library types
   {"lib/aprsme/is/is.ex"},
 
@@ -33,14 +30,5 @@
   # in the dialyzer PLT; also the aprs library's return type is inferred incorrectly from
   # the compiled beam without full type specs
   {"lib/mix/tasks/aprs.parse_file.ex"},
-  {"lib/mix/tasks/aprsme.user_role.ex"},
-
-  # Mix.Task.Compiler PLT limitations: same root cause — Mix.* functions and the
-  # Mix.Task.Compiler.Diagnostic struct aren't in the dialyzer PLT.
-  {"lib/mix/tasks/compile/unused.ex"},
-
-  # Mix.Project PLT limitations: Mix.Project.compile_path/0 and
-  # Mix.Project.config/0 are not present in the dialyzer PLT, and Code.ensure_loaded
-  # is treated as having an unmatched return when used for side-effect.
-  {"lib/mix_unused/analyzer.ex"}
+  {"lib/mix/tasks/aprsme.user_role.ex"}
 ]

@@ -20,31 +20,26 @@ defmodule Aprsme.PartitionManager do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  @doc """
-  Returns the partition table name for a given date.
-  """
+  # Returns the partition table name for a given date (see @moduledoc for the
+  # naming convention).
   @spec partition_name(Date.t()) :: String.t()
-  def partition_name(%Date{} = date) do
+  defp partition_name(%Date{} = date) do
     "packets_#{Calendar.strftime(date, "%Y%m%d")}"
   end
 
-  @doc """
-  Returns the {start, end} UTC datetime range for a partition covering the given date.
-  """
+  # Returns the {start, end} UTC datetime range for a partition covering the given date.
   @spec partition_range(Date.t()) :: {DateTime.t(), DateTime.t()}
-  def partition_range(%Date{} = date) do
+  defp partition_range(%Date{} = date) do
     {:ok, start_dt} = DateTime.new(date, ~T[00:00:00], "Etc/UTC")
     next_date = Date.add(date, 1)
     {:ok, end_dt} = DateTime.new(next_date, ~T[00:00:00], "Etc/UTC")
     {start_dt, end_dt}
   end
 
-  @doc """
-  Ensures partitions exist for today through today + #{@future_days} days.
-  Returns {:ok, list_of_created_partition_names}.
-  """
+  # Ensures partitions exist for today through today + @future_days days.
+  # Returns {:ok, list_of_created_partition_names}.
   @spec ensure_partitions_exist() :: {:ok, [String.t()]}
-  def ensure_partitions_exist do
+  defp ensure_partitions_exist do
     today = Date.utc_today()
 
     created =
@@ -80,12 +75,10 @@ defmodule Aprsme.PartitionManager do
     name
   end
 
-  @doc """
-  Drops partitions older than the given number of retention days.
-  Returns {:ok, list_of_dropped_partition_names}.
-  """
+  # Drops partitions whose upper bound is at or before `retention_days` ago.
+  # Returns {:ok, list_of_dropped_partition_names}.
   @spec drop_old_partitions(pos_integer()) :: {:ok, [String.t()]}
-  def drop_old_partitions(retention_days \\ 7) do
+  defp drop_old_partitions(retention_days) do
     cutoff = DateTime.shift(DateTime.utc_now(), day: -retention_days)
 
     dropped =
@@ -108,11 +101,9 @@ defmodule Aprsme.PartitionManager do
     {:ok, dropped}
   end
 
-  @doc """
-  Lists all existing partition table names for the packets table.
-  """
+  # Lists all existing partition table names for the packets table.
   @spec list_partitions() :: [String.t()]
-  def list_partitions do
+  defp list_partitions do
     case Repo.query(
            "SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = 'packets'::regclass ORDER BY inhrelid::regclass::text"
          ) do

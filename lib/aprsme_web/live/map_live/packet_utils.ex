@@ -13,7 +13,6 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
   import Ecto.Query
 
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
-  alias AprsmeWeb.MapLive.DataBuilder
 
   @doc """
   Checks if a station has sent weather packets by looking at recent packets.
@@ -38,11 +37,6 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
       value -> value
     end
   end
-
-  # Keep build_packet_data delegations for backward compatibility with tests
-  defdelegate build_packet_data(packet, is_most_recent_for_callsign, locale), to: DataBuilder
-  defdelegate build_packet_data(packet, is_most_recent_for_callsign), to: DataBuilder
-  defdelegate build_packet_data(packet), to: DataBuilder
 
   defp build_weather_check_query(callsign) do
     from p in Aprsme.Packet,

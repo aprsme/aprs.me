@@ -23,42 +23,7 @@ defmodule AprsmeWeb.MapLive.UrlParams do
     {map_center, zoom}
   end
 
-  @doc """
-  Parse and validate latitude parameter.
-  """
-  @spec parse_latitude(binary() | nil) :: float()
-  def parse_latitude(nil), do: @default_center.lat
-
-  def parse_latitude(lat_str) do
-    ParamUtils.parse_float_in_range(lat_str, @default_center.lat, -90.0, 90.0)
-  end
-
-  @doc """
-  Parse and validate longitude parameter.
-  """
-  @spec parse_longitude(binary() | nil) :: float()
-  def parse_longitude(nil), do: @default_center.lng
-
-  def parse_longitude(lng_str) do
-    ParamUtils.parse_float_in_range(lng_str, @default_center.lng, -180.0, 180.0)
-  end
-
-  @doc """
-  Parse and validate zoom parameter.
-  """
-  @spec parse_zoom(binary() | nil) :: integer()
-  def parse_zoom(nil), do: @default_zoom
-
-  def parse_zoom(zoom_str) do
-    ParamUtils.parse_int_in_range(zoom_str, @default_zoom, 1, 20)
-  end
-
   # Delegate to shared utilities
-  defdelegate parse_float_in_range(str, default, min, max), to: ParamUtils
-  defdelegate parse_int_in_range(str, default, min, max), to: ParamUtils
-  defdelegate sanitize_numeric_string(str), to: ParamUtils
-  defdelegate limit_string_length(str, max_length), to: ParamUtils
-  defdelegate finite?(float), to: ParamUtils
   defdelegate valid_coordinates?(lat, lng), to: CoordinateUtils
 
   @doc """
@@ -80,4 +45,27 @@ defmodule AprsmeWeb.MapLive.UrlParams do
   """
   @spec default_zoom() :: 5
   def default_zoom, do: @default_zoom
+
+  # --- Private parsers -------------------------------------------------------
+
+  @spec parse_latitude(binary() | nil) :: float()
+  defp parse_latitude(nil), do: @default_center.lat
+
+  defp parse_latitude(lat_str) do
+    ParamUtils.parse_float_in_range(lat_str, @default_center.lat, -90.0, 90.0)
+  end
+
+  @spec parse_longitude(binary() | nil) :: float()
+  defp parse_longitude(nil), do: @default_center.lng
+
+  defp parse_longitude(lng_str) do
+    ParamUtils.parse_float_in_range(lng_str, @default_center.lng, -180.0, 180.0)
+  end
+
+  @spec parse_zoom(binary() | nil) :: integer()
+  defp parse_zoom(nil), do: @default_zoom
+
+  defp parse_zoom(zoom_str) do
+    ParamUtils.parse_int_in_range(zoom_str, @default_zoom, 1, 20)
+  end
 end

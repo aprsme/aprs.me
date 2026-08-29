@@ -7,19 +7,6 @@ defmodule AprsmeWeb.WeatherUnits do
   alias Aprsme.Convert
 
   @doc """
-  Determines the unit system based on locale.
-  Returns :imperial for US, :metric for most other countries.
-  """
-  @spec unit_system(String.t() | nil | any()) :: :imperial | :metric
-  def unit_system("en"), do: :imperial
-  def unit_system("es"), do: :metric
-  def unit_system("de"), do: :metric
-  def unit_system("fr"), do: :metric
-  def unit_system(locale) when is_binary(locale), do: :metric
-  def unit_system(nil), do: :imperial
-  def unit_system(_), do: :imperial
-
-  @doc """
   Converts temperature from Fahrenheit to Celsius if needed.
   Returns the temperature in the appropriate unit for the locale.
   """
@@ -50,15 +37,10 @@ defmodule AprsmeWeb.WeatherUnits do
   def format_rain(rain, _locale), do: {rain, "in"}
 
   @doc """
-  Formats pressure (keeps hPa for all locales as it's standard).
+  Gets the appropriate unit labels for the locale. Unrecognized, nil, and
+  non-binary locales fall back to imperial.
   """
-  @spec format_pressure(number() | any(), any()) :: {number() | any(), String.t()}
-  def format_pressure(pressure, _locale), do: {pressure, "hPa"}
-
-  @doc """
-  Gets the appropriate unit labels for the locale.
-  """
-  @spec unit_labels(String.t()) :: %{
+  @spec unit_labels(String.t() | nil | any()) :: %{
           temperature: String.t(),
           wind_speed: String.t(),
           rain: String.t(),
@@ -83,6 +65,17 @@ defmodule AprsmeWeb.WeatherUnits do
       pressure: "hPa"
     }
   end
+
+  # Determines the unit system based on locale: imperial for US English, metric
+  # for every other recognized locale, imperial for nil and non-binary input.
+  @spec unit_system(String.t() | nil | any()) :: :imperial | :metric
+  defp unit_system("en"), do: :imperial
+  defp unit_system("es"), do: :metric
+  defp unit_system("de"), do: :metric
+  defp unit_system("fr"), do: :metric
+  defp unit_system(locale) when is_binary(locale), do: :metric
+  defp unit_system(nil), do: :imperial
+  defp unit_system(_), do: :imperial
 
   defp format_by_unit(value, locale, converter, imperial_unit, metric_unit) do
     case unit_system(locale) do

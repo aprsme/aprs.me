@@ -35,13 +35,6 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
     GenServer.cast(batcher_pid, {:add_packet, packet})
   end
 
-  @doc """
-  Force immediate processing of all buffered packets.
-  """
-  def flush(batcher_pid) do
-    GenServer.cast(batcher_pid, :flush)
-  end
-
   # GenServer callbacks
 
   @impl true
@@ -77,17 +70,6 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
           {:noreply, %{state | buffer: new_buffer, buffer_size: new_size, timer_ref: timer_ref}}
         end
     end
-  end
-
-  @impl true
-  def handle_cast(:flush, state) do
-    state = cancel_timer(state)
-
-    if state.buffer_size > 0 do
-      process_batch(state.buffer, state.parent_pid)
-    end
-
-    {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
   end
 
   @impl true

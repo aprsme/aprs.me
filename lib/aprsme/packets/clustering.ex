@@ -13,22 +13,19 @@ defmodule Aprsme.Packets.Clustering do
   ## Parameters
     - packets: List of Packet structs
     - zoom: Current map zoom level (1-20)
-    - opts: Additional options (unused currently)
 
   ## Returns
     - {:raw_packets, packets} when zoom > 8
     - {:heat_map, clusters} when zoom <= 8, where clusters is a list of:
       %{lat: float, lng: float, intensity: integer}
   """
-  @spec cluster_packets([Packet.t()], integer(), map()) ::
+  @spec cluster_packets([Packet.t()], integer()) ::
           {:raw_packets, [Packet.t()]} | {:heat_map, [map()]}
-  def cluster_packets(packets, zoom, _opts \\ %{})
-
-  def cluster_packets(packets, zoom, _opts) when zoom > 8 do
+  def cluster_packets(packets, zoom) when zoom > 8 do
     {:raw_packets, packets}
   end
 
-  def cluster_packets(packets, zoom, _opts) do
+  def cluster_packets(packets, zoom) do
     # Calculate clustering radius based on zoom level
     # Lower zoom = larger radius (more clustering)
     radius = calculate_cluster_radius(zoom)
@@ -42,10 +39,9 @@ defmodule Aprsme.Packets.Clustering do
     {:heat_map, clusters}
   end
 
-  @doc """
-  Calculates the clustering radius in degrees based on zoom level.
-  Lower zoom levels get larger radii for more aggressive clustering.
-  """
+  # Calculates the clustering radius in degrees based on zoom level.
+  # Lower zoom levels get larger radii for more aggressive clustering.
+  #
   # Clustering radius lookup table by zoom level
   # More aggressive scaling for better separation at higher zooms
   # Zoom 1: ~5 degrees, Zoom 5: ~0.3 degrees, Zoom 8: ~0.04 degrees
@@ -62,7 +58,7 @@ defmodule Aprsme.Packets.Clustering do
   @default_radius 0.0390625
 
   @spec calculate_cluster_radius(integer()) :: float()
-  def calculate_cluster_radius(zoom) do
+  defp calculate_cluster_radius(zoom) do
     Map.get(@cluster_radii, zoom, @default_radius)
   end
 

@@ -4,8 +4,6 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   Used across multiple LiveView modules for consistent packet handling.
   """
 
-  alias AprsmeWeb.Live.Shared.BoundsUtils
-
   @doc """
   Get unique callsign key from packet.
   Returns the display name, or "__unknown__" if none is available.
@@ -79,19 +77,6 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   end
 
   def parse_historical_hours(_), do: 1
-
-  @doc """
-  Filter packets by both time threshold and bounds.
-  """
-  @spec filter_packets_by_time_and_bounds(map(), map(), DateTime.t()) :: map()
-  def filter_packets_by_time_and_bounds(packets, bounds, time_threshold) do
-    packets
-    |> Enum.filter(fn {_callsign, packet} ->
-      BoundsUtils.within_bounds?(packet, bounds) &&
-        packet_within_time_threshold?(packet, time_threshold)
-    end)
-    |> Map.new()
-  end
 
   @doc """
   Check if packet contains weather data.

@@ -1,60 +1,9 @@
 defmodule AprsmeWeb.Live.SharedPacketHandler do
   @moduledoc """
-  Shared functionality for handling packet updates in LiveView modules.
-  Provides common patterns for packet filtering, enrichment, and processing.
+  Shared device-info enrichment for packets rendered by LiveView modules.
   """
 
-  alias Aprsme.Callsign
   alias Aprsme.DeviceCache
-  alias Aprsme.EncodingUtils
-  alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
-
-  @doc """
-  Handles incoming packet updates with filtering and processing.
-
-  ## Options
-    * `:filter_fn` - Function to determine if packet should be processed (required)
-    * `:process_fn` - Function to process matching packets and update socket (required)
-    * `:enrich_packet` - Whether to enrich packet with device info (default: true)
-  """
-  def handle_packet_update(packet, socket, opts) do
-    filter_fn = Keyword.fetch!(opts, :filter_fn)
-    process_fn = Keyword.fetch!(opts, :process_fn)
-    enrich_packet? = Keyword.get(opts, :enrich_packet, true)
-
-    dispatch_packet_update(filter_fn.(packet, socket), packet, socket, process_fn, enrich_packet?)
-  end
-
-  defp dispatch_packet_update(false, _packet, socket, _process_fn, _enrich?), do: {:noreply, socket}
-
-  defp dispatch_packet_update(true, packet, socket, process_fn, enrich?) do
-    packet |> maybe_enrich(enrich?) |> process_fn.(socket)
-  end
-
-  defp maybe_enrich(packet, true), do: packet |> sanitize_packet() |> enrich_with_device_info()
-  defp maybe_enrich(packet, false), do: packet
-
-  @doc """
-  Checks if packet sender matches the given callsign.
-  """
-  def packet_matches_callsign?(packet, callsign) do
-    packet_sender = Map.get(packet, "sender", Map.get(packet, :sender, ""))
-    Callsign.matches?(packet_sender, callsign)
-  end
-
-  @doc """
-  Checks if packet contains weather data.
-  """
-  def has_weather_data?(packet) do
-    SharedPacketUtils.has_weather_data?(packet)
-  end
-
-  @doc """
-  Sanitizes packet strings to handle encoding issues.
-  """
-  def sanitize_packet(packet) do
-    EncodingUtils.sanitize_packet(packet)
-  end
 
   @doc """
   Enriches packet with device information.
@@ -110,22 +59,4 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
   defp nil_or_empty?(nil), do: true
   defp nil_or_empty?(""), do: true
   defp nil_or_empty?(_), do: false
-
-  @doc """
-  Creates a filter function that checks both callsign and weather data.
-  """
-  def callsign_and_weather_filter(callsign) do
-    fn packet, _socket ->
-      packet_matches_callsign?(packet, callsign) and has_weather_data?(packet)
-    end
-  end
-
-  @doc """
-  Creates a filter function that only checks callsign.
-  """
-  def callsign_filter(callsign) do
-    fn packet, _socket ->
-      packet_matches_callsign?(packet, callsign)
-    end
-  end
 end

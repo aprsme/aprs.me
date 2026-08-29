@@ -94,48 +94,9 @@ defmodule Aprsme.Packets.PreparedQueries do
   end
 
   @doc """
-  Get recent packets within bounds using prepared statement.
-  """
-  @spec get_recent_packets_in_bounds(list(), integer()) :: [Packet.t()]
-  def get_recent_packets_in_bounds([north, south, east, west] = _bounds, hours_back \\ 1) do
-    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
-
-    Repo.all(
-      from(p in Packet,
-        where: p.has_position == true,
-        where: p.received_at >= ^time_ago,
-        # Use the && operator with ST_MakeEnvelope so PostGIS can hit the GIST
-        # index on `location`. ST_Y / ST_X in the WHERE clause force a seq scan.
-        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
-        order_by: [desc: p.received_at],
-        limit: 500,
-        select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
-      )
-    )
-  end
-
-  @doc """
-  Check if callsign has weather packets using prepared statement.
-  """
-  @spec has_weather_packets?(String.t()) :: boolean()
-  def has_weather_packets?(callsign) when is_binary(callsign) do
-    normalized = String.upcase(String.trim(callsign))
-
-    query =
-      from(p in Packet,
-        where: p.has_weather == true,
-        where: p.sender == ^normalized,
-        limit: 1,
-        select: true
-      )
-
-    Repo.exists?(query)
-  end
-
-  @doc """
   Check which callsigns from a list have weather packets.
   Returns a MapSet of callsigns (uppercased) that have weather data.
-  Single query replaces N individual has_weather_packets? calls.
+  A single query covers the whole list.
   """
   @spec weather_callsigns(list(String.t())) :: MapSet.t(String.t())
   def weather_callsigns(callsigns) when is_list(callsigns) do
@@ -236,24 +197,6 @@ defmodule Aprsme.Packets.PreparedQueries do
       )
 
     Repo.all(final_query)
-  end
-
-  @doc """
-  Get packet count for an area using prepared statement.
-  """
-  @spec get_packet_count_in_area(list(), integer()) :: non_neg_integer()
-  def get_packet_count_in_area([north, south, east, west], hours_back \\ 24) do
-    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
-
-    query =
-      from(p in Packet,
-        where: p.has_position == true,
-        where: p.received_at >= ^time_ago,
-        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
-        select: count(p.id)
-      )
-
-    Repo.one(query) || 0
   end
 
   @doc """

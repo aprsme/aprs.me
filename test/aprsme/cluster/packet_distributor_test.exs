@@ -43,7 +43,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
   describe "distribute_packet/1" do
     test "does not distribute when cluster is disabled" do
       # cluster_enabled is false from setup
-      PacketDistributor.subscribe()
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:packets")
 
       PacketDistributor.distribute_packet(@test_packet)
 
@@ -53,37 +53,13 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
     test "distributes packet when cluster is enabled and node is leader" do
       Application.put_env(:aprsme, :cluster_enabled, true)
 
-      PacketDistributor.subscribe()
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:packets")
 
       PacketDistributor.distribute_packet(@test_packet)
 
       assert_receive {:distributed_packet, packet}, 1000
       assert packet.raw == "TEST>APRS:test packet"
       assert packet.sender == "TEST"
-    end
-  end
-
-  describe "subscribe/0" do
-    test "subscribes to cluster:packets topic" do
-      PacketDistributor.subscribe()
-
-      Phoenix.PubSub.broadcast(
-        Aprsme.PubSub,
-        "cluster:packets",
-        {:distributed_packet, @test_packet}
-      )
-
-      assert_receive {:distributed_packet, _}, 1000
-    end
-  end
-
-  describe "handle_distributed_packet/1" do
-    test "processes a distributed packet without crashing" do
-      # SpatialPubSub is already running in test
-      result = PacketDistributor.handle_distributed_packet({:distributed_packet, @test_packet})
-
-      # Broadcasts to local clients and stores in PacketStore
-      assert result == :ok
     end
   end
 
@@ -104,7 +80,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
     test "terminate/2 unsubscribes from the topic and returns :ok" do
       # Subscribe first so we have something to unsubscribe.
-      PacketDistributor.subscribe()
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:packets")
       assert :ok = PacketDistributor.terminate(:shutdown, %{})
 
       # After terminate, this process should no longer receive cluster:packets

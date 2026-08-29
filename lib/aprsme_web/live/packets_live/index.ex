@@ -46,16 +46,17 @@ defmodule AprsmeWeb.PacketsLive.Index do
     socket = put_private(socket, :packet_buffer, [])
     socket = put_private(socket, :flush_timer, nil)
 
-    # Batch insert all accumulated packets into the stream.
-    # Processing newest-first with at: 0 preserves descending-chronological order.
+    # Batch insert all accumulated packets into the stream. Processing
+    # newest-first with at: 0 preserves descending-chronological order, and the
+    # positive :limit tells LiveView to keep only the first @max_stream_size
+    # rows. The bound has to be expressed as an insert option: a LiveStream is
+    # only enumerable from a template for-comprehension, so the stream cannot be
+    # listed and trimmed from handle_info.
     socket =
       Enum.reduce(packets, socket, fn payload, s ->
         sanitized = EncodingUtils.sanitize_packet(payload)
-        stream_insert(s, :packets, sanitized, at: 0)
+        stream_insert(s, :packets, sanitized, at: 0, limit: @max_stream_size)
       end)
-
-    # Trim stream to keep at most @max_stream_size items.
-    socket = trim_stream(socket)
 
     # Track the visible row count for the page's aria-live status region. The
     # stream itself only carries pending inserts between renders, so it cannot
@@ -74,34 +75,11 @@ defmodule AprsmeWeb.PacketsLive.Index do
     end
   end
 
-  defp trim_stream(socket) do
-    stream = socket.assigns.streams.packets
-
-    stream
-    |> Enum.to_list()
-    |> Enum.reverse()
-    |> do_trim(socket)
-  end
-
-  defp do_trim(packets, socket) do
-    if length(packets) <= @max_stream_size do
-      socket
-    else
-      {_kept, to_remove} = Enum.split(packets, @max_stream_size)
-
-      Enum.reduce(to_remove, socket, fn {id, _}, s ->
-        stream_delete(s, :packets, id)
-      end)
-    end
-  end
-
-  @doc """
-  Extract a coordinate (:lat or :lon) from a packet, checking multiple sources:
-  1. Direct :lat/:lon keys
-  2. Packet struct with PostGIS location
-  3. data_extended map with :latitude/:longitude keys
-  """
-  def extract_coordinate(packet, which) when which in [:lat, :lon] do
+  # Extract a coordinate (:lat or :lon) from a packet, checking multiple sources:
+  # 1. Direct :lat/:lon keys
+  # 2. Packet struct with PostGIS location
+  # 3. data_extended map with :latitude/:longitude keys
+  defp extract_coordinate(packet, which) when which in [:lat, :lon] do
     direct_key = which
     extended_key = if which == :lat, do: :latitude, else: :longitude
 
@@ -110,20 +88,18 @@ defmodule AprsmeWeb.PacketsLive.Index do
       extract_from_data_extended(packet, extended_key)
   end
 
-  @doc """
-  Format a coordinate value for display with up to 6 decimal places.
-  """
-  def format_coordinate(nil), do: ""
+  # Format a coordinate value for display with up to 6 decimal places.
+  defp format_coordinate(nil), do: ""
 
-  def format_coordinate(value) when is_float(value) do
+  defp format_coordinate(value) when is_float(value) do
     "~.6f" |> :io_lib.format([value]) |> List.to_string()
   end
 
-  def format_coordinate(value) when is_binary(value) do
+  defp format_coordinate(value) when is_binary(value) do
     Regex.replace(~r/(\d+\.\d{1,6})\d*/, value, "\\1")
   end
 
-  def format_coordinate(value), do: to_string(value)
+  defp format_coordinate(value), do: to_string(value)
 
   defp extract_from_location(%Aprsme.Packet{location: %Geo.Point{coordinates: {_lon, lat}}}, :lat), do: lat
   defp extract_from_location(%Aprsme.Packet{location: %Geo.Point{coordinates: {lon, _lat}}}, :lon), do: lon

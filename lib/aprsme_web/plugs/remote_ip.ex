@@ -67,8 +67,7 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
 
   `headers` is a list of `{name, value}` tuples with lowercased names, matching
   Phoenix's `:x_headers` socket connect_info (or `Plug.Conn.req_headers`). Uses
-  the configured trusted proxies; see `resolve_client_ip/3` to pass an explicit
-  list.
+  the configured trusted proxies.
   """
   @spec resolve_client_ip(:inet.ip_address(), [{String.t(), String.t()}]) :: :inet.ip_address()
   def resolve_client_ip(peer_ip, headers) do
@@ -77,7 +76,7 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
 
   @spec resolve_client_ip(:inet.ip_address(), [{String.t(), String.t()}], [term()]) ::
           :inet.ip_address()
-  def resolve_client_ip(peer_ip, headers, cidrs) do
+  defp resolve_client_ip(peer_ip, headers, cidrs) do
     if trusted_peer?(peer_ip, cidrs) do
       resolve_from_headers(peer_ip, headers, cidrs)
     else

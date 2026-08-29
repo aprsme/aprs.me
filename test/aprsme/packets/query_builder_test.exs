@@ -77,28 +77,6 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     end
   end
 
-  describe "weather_only/1" do
-    test "filters to weather packets using has_weather column" do
-      _weather =
-        PacketsFixtures.packet_fixture(%{
-          sender: "WX-QBT",
-          temperature: 72.0,
-          has_weather: true
-        })
-
-      _non_weather =
-        PacketsFixtures.packet_fixture(%{
-          sender: "NOWX-QBT",
-          comment: "No weather"
-        })
-
-      query = QueryBuilder.weather_only(Packet)
-      results = Aprsme.Repo.all(query)
-
-      assert Enum.all?(results, fn p -> p.has_weather == true end)
-    end
-  end
-
   describe "with_time_range/2" do
     test "filters by start_time only" do
       now = DateTime.utc_now()
@@ -178,7 +156,7 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     end
   end
 
-  describe "for_callsign/2 and for_base_callsign/2" do
+  describe "for_callsign/2" do
     test "matches callsign case-insensitively" do
       _p =
         PacketsFixtures.packet_fixture(%{
@@ -191,76 +169,75 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       results = Aprsme.Repo.all(query)
       assert Enum.any?(results, &(&1.sender == "FCS-1"))
     end
-
-    test "filters by base callsign exactly" do
-      _p =
-        PacketsFixtures.packet_fixture(%{
-          sender: "BASECS-9",
-          base_callsign: "BASECS"
-        })
-
-      query = QueryBuilder.for_base_callsign(Packet, "BASECS")
-      results = Aprsme.Repo.all(query)
-      assert Enum.any?(results, &(&1.base_callsign == "BASECS"))
-    end
-  end
-
-  describe "ordering helpers" do
-    test "recent_first/1 orders newest first" do
-      now = DateTime.utc_now()
-
-      _a =
-        PacketsFixtures.packet_fixture(%{
-          sender: "ORDA-1",
-          received_at: DateTime.shift(now, minute: -10)
-        })
-
-      _b =
-        PacketsFixtures.packet_fixture(%{
-          sender: "ORDB-2",
-          received_at: now
-        })
-
-      query =
-        Packet
-        |> QueryBuilder.for_base_callsign("ORDB")
-        |> QueryBuilder.recent_first()
-
-      assert Aprsme.Repo.all(query) != []
-    end
-
-    test "chronological/1 orders oldest first" do
-      query = QueryBuilder.chronological(Packet)
-      # Just verifies the query composes without raising.
-      assert query |> limit(10) |> Aprsme.Repo.all()
-    end
-  end
-
-  describe "recent_position_packets/1" do
-    test "returns a list without raising" do
-      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets())
-    end
-
-    test "accepts keyword list opts" do
-      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets(limit: 10, hours_back: 1))
-    end
-
-    test "accepts map opts with string keys" do
-      assert Aprsme.Repo.all(QueryBuilder.recent_position_packets(%{"limit" => 10, "hours_back" => 1}))
-    end
-  end
-
-  describe "callsign_history/2" do
-    test "returns a list without raising" do
-      assert Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1"))
-    end
-
-    test "supports hours_back in map form" do
-      assert Aprsme.Repo.all(QueryBuilder.callsign_history("TEST-1", %{hours_back: 2}))
-    end
   end
 
   describe "weather_packets/1" do
+    test "returns only packets with has_weather set" do
+      _weather =
+        PacketsFixtures.packet_fixture(%{
+          sender: "WX-QBT",
+          temperature: 72.0,
+          has_weather: true
+        })
+
+      _non_weather =
+        PacketsFixtures.packet_fixture(%{
+          sender: "NOWX-QBT",
+          comment: "No weather"
+        })
+
+      senders =
+        %{limit: 100}
+        |> QueryBuilder.weather_packets()
+        |> Aprsme.Repo.all()
+        |> Enum.map(& &1.sender)
+
+      assert "WX-QBT" in senders
+      refute "NOWX-QBT" in senders
+    end
+
+    test "orders weather packets newest first" do
+      now = DateTime.utc_now()
+
+      _older =
+        PacketsFixtures.packet_fixture(%{
+          sender: "WXORD-1",
+          temperature: 60.0,
+          has_weather: true,
+          received_at: DateTime.shift(now, minute: -10)
+        })
+
+      _newer =
+        PacketsFixtures.packet_fixture(%{
+          sender: "WXORD-2",
+          temperature: 61.0,
+          has_weather: true,
+          received_at: DateTime.shift(now, minute: -1)
+        })
+
+      senders =
+        %{limit: 50}
+        |> QueryBuilder.weather_packets()
+        |> Aprsme.Repo.all()
+        |> Enum.map(& &1.sender)
+
+      assert Enum.find_index(senders, &(&1 == "WXORD-2")) <
+               Enum.find_index(senders, &(&1 == "WXORD-1"))
+    end
+
+    test "applies the limit option" do
+      for i <- 1..3 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "WXLIM-#{i}",
+          temperature: 50.0,
+          has_weather: true
+        })
+      end
+
+      results = Aprsme.Repo.all(QueryBuilder.weather_packets(%{limit: 2}))
+      assert length(results) == 2
+    end
+
     test "returns a list without raising" do
       assert Aprsme.Repo.all(QueryBuilder.weather_packets())
     end

@@ -77,25 +77,6 @@ defmodule Aprsme.SpatialPubSub do
     end)
   end
 
-  @doc """
-  Get statistics about spatial filtering.
-  """
-  def get_stats do
-    with_server(
-      %{
-        total_broadcasts: 0,
-        filtered_broadcasts: 0,
-        total_packets: 0,
-        clients_count: 0,
-        grid_cells: 0,
-        avg_clients_per_cell: 0.0
-      },
-      fn ->
-        GenServer.call(__MODULE__, :get_stats)
-      end
-    )
-  end
-
   # Server callbacks
 
   @impl true
@@ -214,17 +195,6 @@ defmodule Aprsme.SpatialPubSub do
             {:reply, :ok, new_state}
         end
     end
-  end
-
-  @impl true
-  def handle_call(:get_stats, _from, state) do
-    stats =
-      Map.merge(state.stats, %{
-        grid_cells: map_size(state.spatial_index),
-        avg_clients_per_cell: calculate_avg_clients_per_cell(state.spatial_index)
-      })
-
-    {:reply, stats, state}
   end
 
   @impl true

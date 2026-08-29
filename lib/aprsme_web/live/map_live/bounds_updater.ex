@@ -116,11 +116,9 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
     end
   end
 
-  @doc """
-  Schedule a debounced bounds update. Cancels any pending timer first.
-  """
+  # Schedule a debounced bounds update. Cancels any pending timer first.
   @spec schedule_bounds_update(map(), Socket.t()) :: {:noreply, Socket.t()}
-  def schedule_bounds_update(map_bounds, socket) do
+  defp schedule_bounds_update(map_bounds, socket) do
     if socket.assigns[:bounds_update_timer] do
       case Process.cancel_timer(socket.assigns.bounds_update_timer) do
         false ->

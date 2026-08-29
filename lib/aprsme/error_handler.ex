@@ -8,10 +8,9 @@ defmodule Aprsme.ErrorHandler do
 
   require Logger
 
-  @doc """
-  Handle and log database errors with context
-  """
-  def handle_database_error(error, context \\ %{}) do
+  # Handle and log database errors with context. Reached from
+  # categorize_and_handle_error/2 via with_error_handling/2.
+  defp handle_database_error(error, context) do
     sanitized_context = LogSanitizer.sanitize_error_context(context)
 
     case error do
@@ -87,10 +86,9 @@ defmodule Aprsme.ErrorHandler do
     end
   end
 
-  @doc """
-  Handle network and external service errors
-  """
-  def handle_network_error(error, service_name, context \\ %{}) do
+  # Handle network and external service errors. Reached from
+  # categorize_and_handle_error/2 via with_error_handling/2.
+  defp handle_network_error(error, service_name, context) do
     sanitized_context = LogSanitizer.sanitize_error_context(context)
 
     case error do
@@ -130,18 +128,6 @@ defmodule Aprsme.ErrorHandler do
         )
 
         {:error, :network_error}
-
-      {:error, :circuit_open} ->
-        Logger.warning("Circuit breaker open for service",
-          network_error:
-            LogSanitizer.log_data(
-              service: service_name,
-              error_type: :circuit_open,
-              context: sanitized_context
-            )
-        )
-
-        {:error, :service_unavailable}
 
       error ->
         Logger.error("Unexpected network error",

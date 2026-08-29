@@ -94,7 +94,7 @@ defmodule AprsmeWeb.PageControllerTest do
         _ -> :ok
       end
 
-      on_exit(fn -> Aprsme.Cache.del(:query_cache, "aprs_status") end)
+      on_exit(fn -> Aprsme.Cache.put(:query_cache, "aprs_status", nil) end)
 
       :ok
     end

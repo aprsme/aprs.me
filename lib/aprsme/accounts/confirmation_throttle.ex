@@ -54,18 +54,6 @@ defmodule Aprsme.Accounts.ConfirmationThrottle do
     end
   end
 
-  @doc "Normalized email, matching the form used for bucket keys."
-  @spec normalize_email(String.t()) :: String.t()
-  def normalize_email(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
-
-  @doc "Resends allowed per source, per window."
-  @spec ip_limit() :: unquote(@ip_limit)
-  def ip_limit, do: @ip_limit
-
-  @doc "Resends allowed per address, per window, across all sources."
-  @spec email_limit() :: unquote(@email_limit)
-  def email_limit, do: @email_limit
-
   defp ip_key(ip), do: "confirm:ip:#{ip}"
   defp email_key(hash), do: "confirm:email:#{hash}"
 
@@ -76,6 +64,9 @@ defmodule Aprsme.Accounts.ConfirmationThrottle do
     |> Base.url_encode64(padding: false)
     |> binary_part(0, 16)
   end
+
+  # Normalized email, matching the form used for bucket keys.
+  defp normalize_email(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
 
   defp normalize_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
   defp normalize_ip(ip) when is_binary(ip), do: ip

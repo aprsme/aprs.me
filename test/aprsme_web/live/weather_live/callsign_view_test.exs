@@ -4,8 +4,6 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
 
-  alias AprsmeWeb.WeatherLive.CallsignView
-
   describe "mount via HTTP" do
     test "renders the weather view for a callsign", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/weather/N0CALL", on_error: :warn)
@@ -18,81 +16,70 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
     end
   end
 
-  describe "has_weather_field?/2" do
-    test "returns false for missing fields" do
-      refute CallsignView.has_weather_field?(%{}, :temperature)
+  # `has_weather_field?/2` and `format_weather_value/3` are private render
+  # helpers of AprsmeWeb.WeatherLive.CallsignView, so they are exercised through
+  # the "Weather Details" list on the /weather/:callsign page. The page's
+  # :locale assign is nil outside :prod, which WeatherUnits resolves to imperial
+  # units, so the expected suffixes below are °F / mph / in.
+  describe "the Weather Details list" do
+    defp wx_station(callsign, weather) do
+      weather
+      |> Map.merge(%{
+        sender: callsign,
+        received_at: DateTime.utc_now(),
+        lat: Decimal.new("33.0"),
+        lon: Decimal.new("-96.0"),
+        has_position: true,
+        has_weather: true,
+        data_type: "weather"
+      })
+      |> packet_fixture()
     end
 
-    test "returns false for nil values" do
-      refute CallsignView.has_weather_field?(%{temperature: nil}, :temperature)
+    test "renders every populated field with its converted value and unit", %{conn: conn} do
+      wx_station("WXFMT-1", %{
+        temperature: 72.5,
+        humidity: 65.0,
+        pressure: 1013.0,
+        wind_direction: 180,
+        wind_speed: 10.0,
+        wind_gust: 15.0,
+        rain_1h: 0.25,
+        rain_24h: 0.5,
+        rain_since_midnight: 0.1
+      })
+
+      {:ok, _lv, html} = live(conn, ~p"/weather/WXFMT-1", on_error: :warn)
+
+      # Temperature has no separator between value and unit; wind and rain do.
+      assert html =~ "72.5°F"
+      assert html =~ "10.0 mph"
+      assert html =~ "15.0 mph"
+      assert html =~ "0.25 in"
+      assert html =~ "0.5 in"
+      assert html =~ "0.1 in"
+
+      # Humidity and pressure are rendered raw, with a literal unit in the markup.
+      assert html =~ "65.0%"
+      assert html =~ "1013.0 hPa"
+      assert html =~ "180°"
     end
 
-    test "returns true for numeric values" do
-      assert CallsignView.has_weather_field?(%{temperature: 72.5}, :temperature)
-    end
+    test "omits a field entirely when the packet carries no value for it", %{conn: conn} do
+      wx_station("WXGAP-1", %{temperature: 68.0})
 
-    test "returns true for non-empty string values" do
-      assert CallsignView.has_weather_field?(%{temperature: "72.5"}, :temperature)
-    end
+      {:ok, _lv, html} = live(conn, ~p"/weather/WXGAP-1", on_error: :warn)
 
-    test "returns false for empty string" do
-      refute CallsignView.has_weather_field?(%{temperature: ""}, :temperature)
-    end
-  end
+      assert html =~ "68.0°F"
 
-  describe "get_weather_field_zero/2" do
-    test "replaces N/A with 0" do
-      assert CallsignView.get_weather_field_zero(%{}, :temperature) == "0"
-    end
-
-    test "passes numeric values through" do
-      assert CallsignView.get_weather_field_zero(%{temperature: 72.5}, :temperature) == 72.5
-    end
-  end
-
-  describe "format_weather_value/3" do
-    test "returns nil for missing values" do
-      assert CallsignView.format_weather_value(%{}, :temperature, "en") == nil
-    end
-
-    test "formats numeric temperature with units" do
-      result = CallsignView.format_weather_value(%{temperature: 72.5}, :temperature, "en")
-      assert byte_size(result) > 0
-      assert result =~ "72"
-    end
-
-    test "formats numeric wind_speed with a space separator" do
-      result = CallsignView.format_weather_value(%{wind_speed: 10.0}, :wind_speed, "en")
-      assert byte_size(result) > 0
-      # Unit appears after the numeric value with a separator.
-      assert String.contains?(result, " ")
-    end
-
-    test "handles string numeric values" do
-      result = CallsignView.format_weather_value(%{temperature: "72.5"}, :temperature, "en")
-      assert byte_size(result) > 0
-    end
-
-    test "handles string non-numeric values for untracked keys" do
-      # humidity has no entry in @weather_formatters, so binary values are
-      # returned as-is.
-      assert CallsignView.format_weather_value(%{humidity: "65"}, :humidity, "en") == "65"
-    end
-
-    test "returns nil for unparseable string values on tracked keys" do
-      assert CallsignView.format_weather_value(%{temperature: "not-a-number"}, :temperature, "en") ==
-               nil
-    end
-
-    test "returns stringified value for untracked numeric keys" do
-      # humidity is numeric but not in the formatter map — passes through as string.
-      assert CallsignView.format_weather_value(%{humidity: 65}, :humidity, "en") == "65"
-    end
-
-    test "formats rain fields with units" do
-      result = CallsignView.format_weather_value(%{rain_1h: 0.25}, :rain_1h, "en")
-      assert byte_size(result) > 0
-      assert String.contains?(result, " ")
+      # These <dt> labels only appear inside the Weather Details list (the
+      # history table's headers carry a trailing unit), so their absence proves
+      # each field's has_weather_field?/2 guard rejected a blank value.
+      refute html =~ ">Gusts</dt>"
+      refute html =~ ">Rain (1h)</dt>"
+      refute html =~ ">Rain (24h)</dt>"
+      refute html =~ ">Rain (since midnight)</dt>"
+      refute html =~ ">Pressure</dt>"
     end
   end
 
@@ -260,11 +247,6 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       send(lv.pid, {:weather_packet, %{received_at: "2099-01-01T00:00:00", temperature: 80.0}})
       Process.sleep(20)
       assert Process.alive?(lv.pid)
-    end
-
-    test "DateTime new with binary current exercises swap-compare path" do
-      # Exercise application code directly with a simple assertion
-      refute CallsignView.has_weather_field?(%{}, :temperature)
     end
   end
 
