@@ -31,7 +31,12 @@ defmodule AprsmeWeb.MapLive.UrlParams do
   """
   @spec has_explicit_url_params?(map()) :: boolean()
   def has_explicit_url_params?(params) do
-    !!(params["lat"] || params["lng"] || params["z"])
+    Enum.any?(["lat", "lng", "z"], fn key ->
+      case Map.get(params, key) do
+        value when is_binary(value) -> String.trim(value) != ""
+        _ -> false
+      end
+    end)
   end
 
   @doc """

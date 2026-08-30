@@ -192,3 +192,37 @@ export function unwrapLongitudes(
   }
   return unwrapped;
 }
+
+/** Split a trail whenever consecutive points are farther apart than maxHopKm. */
+export function splitTrailAtLargeHops(
+  positions: [number, number][],
+  maxHopKm = 100,
+): [number, number][][] {
+  if (positions.length === 0) return [];
+
+  const segments: [number, number][][] = [[positions[0]]];
+  for (let i = 1; i < positions.length; i++) {
+    if (haversineDistanceKm(positions[i - 1], positions[i]) > maxHopKm) {
+      segments.push([positions[i]]);
+    } else {
+      segments[segments.length - 1].push(positions[i]);
+    }
+  }
+
+  return segments.filter((segment) => segment.length >= 2);
+}
+
+function haversineDistanceKm(a: [number, number], b: [number, number]): number {
+  const toRadians = (degrees: number) => degrees * Math.PI / 180;
+  const latDelta = toRadians(b[0] - a[0]);
+  const rawLngDelta = b[1] - a[1];
+  const lngDelta = toRadians(((rawLngDelta + 540) % 360) - 180);
+  const lat1 = toRadians(a[0]);
+  const lat2 = toRadians(b[0]);
+
+  const sinLat = Math.sin(latDelta / 2);
+  const sinLng = Math.sin(lngDelta / 2);
+  const haversine = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng;
+
+  return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}

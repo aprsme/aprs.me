@@ -7,6 +7,15 @@ defmodule AprsmeWeb.UserForgotPasswordLiveTest do
   alias Aprsme.Accounts
   alias Aprsme.Repo
 
+  setup do
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
+    :ok
+  end
+
   describe "Forgot password page" do
     test "renders email page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/users/reset_password", on_error: :warn)

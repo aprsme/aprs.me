@@ -69,6 +69,7 @@ import {
   getLiveSocket,
   escapeHtml,
   isValidCoordinate,
+  splitTrailAtLargeHops,
   unwrapLongitudes,
 } from "./map_helpers";
 
@@ -1728,15 +1729,19 @@ let MapAPRSMap = {
 
       // Unwrap longitudes so a trail that crosses the antimeridian draws as a
       // short hop instead of a polyline that spans the whole world.
-      const latlngs = unwrapLongitudes(
+      const segments = splitTrailAtLargeHops(
         validPoints.map((p) => [p.lat, p.lng] as [number, number]),
-      );
+      ).map(unwrapLongitudes);
+
+      if (segments.length === 0) {
+        return;
+      }
 
       // Access Leaflet from window
       const L = window.L;
 
       // Create polyline
-      self.trailLine = L.polyline(latlngs, {
+      self.trailLine = L.polyline(segments, {
         color: '#3B82F6',      // blue-500
         weight: 3,
         opacity: 0.8,

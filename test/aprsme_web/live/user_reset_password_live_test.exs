@@ -7,6 +7,11 @@ defmodule AprsmeWeb.UserResetPasswordLiveTest do
   alias Aprsme.Accounts
 
   setup do
+    case :ets.info(Aprsme.RateLimiter) do
+      :undefined -> :ok
+      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
+    end
+
     user = user_fixture()
 
     token =

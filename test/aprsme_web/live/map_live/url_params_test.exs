@@ -65,9 +65,8 @@ defmodule AprsmeWeb.MapLive.UrlParamsTest do
       refute UrlParams.has_explicit_url_params?(%{"other" => "1"})
     end
 
-    test "returns false when keys are present but empty-string (treated truthy)" do
-      # Empty string is truthy in Elixir, so this actually returns true.
-      assert UrlParams.has_explicit_url_params?(%{"lat" => ""})
+    test "returns false when location keys contain no usable value" do
+      refute UrlParams.has_explicit_url_params?(%{"lat" => "", "lng" => "  ", "z" => ""})
     end
   end
 

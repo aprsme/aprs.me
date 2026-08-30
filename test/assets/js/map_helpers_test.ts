@@ -5,10 +5,29 @@ import {
   saveMapState, 
   safePushEvent,
   isLiveViewConnected,
-  getLiveSocket
+  getLiveSocket,
+  splitTrailAtLargeHops
 } from '../../../assets/js/map_helpers';
 
 describe('map_helpers', () => {
+  describe('splitTrailAtLargeHops', () => {
+    test('breaks false long-distance joins and drops isolated points', () => {
+      expect(splitTrailAtLargeHops([
+        [30.0, -97.0],
+        [30.01, -97.01],
+        [40.0, -74.0],
+        [40.01, -74.01],
+      ])).toEqual([
+        [[30.0, -97.0], [30.01, -97.01]],
+        [[40.0, -74.0], [40.01, -74.01]],
+      ]);
+    });
+
+    test('keeps a short antimeridian crossing in one segment', () => {
+      expect(splitTrailAtLargeHops([[0, 179.9], [0, -179.9]])).toHaveLength(1);
+    });
+  });
+
   describe('parseTimestamp', () => {
     test('returns current time for null/undefined', () => {
       const before = Date.now();
