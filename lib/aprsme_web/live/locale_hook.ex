@@ -8,7 +8,7 @@ defmodule AprsmeWeb.LocaleHook do
   # Cache supported locales at compile time
   @supported_locales ~w(en es de fr)
 
-  def on_mount(:set_locale, params, session, socket) do
+  def on_mount(:set_locale, _params, session, socket) do
     # Only set locale in production to allow seeing "xx" placeholders in dev
     locale =
       if Application.get_env(:aprsme, :env) == :prod do
@@ -20,8 +20,8 @@ defmodule AprsmeWeb.LocaleHook do
         Gettext.put_locale(AprsmeWeb.Gettext, locale)
       end
 
-    # Set map_page assign based on the view module
-    map_page = map_page?(socket, params)
+    # The map page is a fixed, non-scrolling viewport, so the layout needs to know.
+    map_page = map_page?(socket)
 
     {:cont, assign(socket, locale: locale, map_page: map_page)}
   end
@@ -36,11 +36,6 @@ defmodule AprsmeWeb.LocaleHook do
     end
   end
 
-  defp map_page?(socket, _params) do
-    # Only check the view module from socket private data
-    case socket.private[:phoenix_live_view] do
-      %{view: AprsmeWeb.MapLive.Index} -> true
-      _ -> false
-    end
-  end
+  defp map_page?(%{view: AprsmeWeb.MapLive.Index}), do: true
+  defp map_page?(_socket), do: false
 end

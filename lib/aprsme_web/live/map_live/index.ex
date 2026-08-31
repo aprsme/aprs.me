@@ -27,15 +27,11 @@ defmodule AprsmeWeb.MapLive.Index do
   alias AprsmeWeb.TimeUtils
   alias Phoenix.LiveView.JS
 
-  # Import the new components module
-  alias Phoenix.Socket.Broadcast
-
   require Logger
 
   @impl true
   def mount(params, session, socket) do
     # Basic setup
-    deployed_at = Aprsme.Release.deployed_at()
     one_day_ago = TimeUtils.hours_ago(24)
 
     # Parse and determine map location
@@ -92,7 +88,6 @@ defmodule AprsmeWeb.MapLive.Index do
        final_map_zoom: final_map_zoom,
        should_skip_initial_url_update: should_skip_initial_url_update,
        tracked_callsign: tracked_callsign,
-       deployed_at: deployed_at,
        one_day_ago: one_day_ago
      })}
   end
@@ -295,19 +290,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info(:clear_rf_path, socket) do
     # Clear the RF path lines with debouncing
     {:noreply, push_event(socket, "clear_rf_path", %{})}
-  end
-
-  def handle_info(
-        %Broadcast{topic: "deployment_events", payload: {:new_deployment, %{deployed_at: deployed_at}}},
-        socket
-      ) do
-    {:noreply, assign(socket, :deployed_at, deployed_at)}
-  end
-
-  # Phoenix.PubSub.broadcast delivers the raw payload (no %Broadcast{} wrapper)
-  # to plain subscribers. DeploymentNotifier broadcasts via that path.
-  def handle_info({:new_deployment, %{deployed_at: deployed_at}}, socket) do
-    {:noreply, assign(socket, :deployed_at, deployed_at)}
   end
 
   def handle_info({:drain_connections, to_drain}, socket) do
@@ -544,6 +526,15 @@ defmodule AprsmeWeb.MapLive.Index do
     ~H"""
     <.map_styles />
 
+    <%!-- The map is its own page name visually; screen readers still need one. --%>
+    <h1 class="sr-only">
+      <%= if @tracked_callsign == "" do %>
+        {gettext("APRS Map")}
+      <% else %>
+        {gettext("APRS Map tracking %{callsign}", callsign: @tracked_callsign)}
+      <% end %>
+    </h1>
+
     <AprsmeWeb.Components.ErrorBoundary.error_boundary id="map-error-boundary">
       <.map_container
         slideover_open={@slideover_open}
@@ -686,7 +677,7 @@ defmodule AprsmeWeb.MapLive.Index do
     <!-- Mobile Backdrop -->
     <%= if @slideover_open do %>
       <div
-        class="fixed inset-0 bg-black bg-opacity-50 z-[999] lg:hidden"
+        class="absolute inset-0 bg-black bg-opacity-50 z-[999] lg:hidden"
         phx-click={close_slideover_js()}
         aria-hidden="true"
       >
@@ -906,10 +897,14 @@ defmodule AprsmeWeb.MapLive.Index do
                 </svg>
                 {gettext("Trail Duration")}
               </label>
+              <p id="trail-duration-hint" class="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                {gettext("How much of each station's track stays drawn on the map.")}
+              </p>
               <form id="trail-duration-form" phx-change="update_trail_duration">
                 <select
                   id="trail-duration"
                   name="trail_duration"
+                  aria-describedby="trail-duration-hint"
                   class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
                 >
                   <option value="1" selected={@trail_duration == "1"}>
@@ -956,10 +951,14 @@ defmodule AprsmeWeb.MapLive.Index do
                 </svg>
                 {gettext("Historical Data")}
               </label>
+              <p id="historical-hours-hint" class="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                {gettext("How far back to load stored packets when the map moves.")}
+              </p>
               <form id="historical-hours-form" phx-change="update_historical_hours">
                 <select
                   id="historical-hours"
                   name="historical_hours"
+                  aria-describedby="historical-hours-hint"
                   class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
                 >
                   <option value="1" selected={@historical_hours == "1"}>
@@ -981,68 +980,20 @@ defmodule AprsmeWeb.MapLive.Index do
               </form>
             </div>
 
-            <!-- Navigation -->
-            <div class="border-t border-gray-200 pt-4 dark:border-white/10">
-              <h3
-                id="map-navigation-heading"
-                class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
-              >
-                <svg
-                  class="h-3.5 w-3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"
-                  />
-                </svg>
-                {gettext("Navigation")}
-              </h3>
-              <nav class="space-y-1" aria-labelledby="map-navigation-heading">
-                <.navigation
-                  variant={:sidebar}
-                  current_user={@current_user}
-                  current_path={assigns[:current_path]}
-                  map_state={%{lat: @map_center.lat, lng: @map_center.lng, zoom: @map_zoom}}
-                  tracked_callsign={@tracked_callsign}
-                />
-              </nav>
-            </div>
-
-            <!-- Status Footer -->
-            <div class="border-t border-gray-200 pt-4 dark:border-white/10">
-              <div class="grid grid-cols-2 gap-4">
-                <div>
-                  <div class="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                    {gettext("Last Update")}
-                  </div>
-                  <div class="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                    <%= if @last_update_at do %>
-                      <div class="font-mono font-medium">{time_ago_in_words(@last_update_at)}</div>
-                      <div class="font-mono text-gray-400 dark:text-gray-500">
-                        {Calendar.strftime(@last_update_at, "%H:%M UTC")}
-                      </div>
-                    <% else %>
-                      <div class="font-mono text-gray-400">--</div>
-                    <% end %>
-                  </div>
-                </div>
-                <div>
-                  <div class="text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                    {gettext("Last Deploy")}
-                  </div>
-                  <div class="mt-1 text-xs text-gray-600 dark:text-gray-300">
-                    <div class="font-mono font-medium">{time_ago_in_words(@deployed_at)}</div>
-                    <div class="font-mono text-gray-400 dark:text-gray-500">
-                      {Calendar.strftime(@deployed_at, "%H:%M UTC")}
-                    </div>
-                  </div>
-                </div>
+            <!-- Live feed heartbeat: proof the stream is actually flowing. -->
+            <div class="flex items-baseline justify-between gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
+              <div class="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                {gettext("Last Update")}
+              </div>
+              <div class="text-right text-xs text-gray-600 dark:text-gray-300">
+                <%= if @last_update_at do %>
+                  <span class="font-mono font-medium">{time_ago_in_words(@last_update_at)}</span>
+                  <span class="font-mono text-gray-400 dark:text-gray-500">
+                    ({Calendar.strftime(@last_update_at, "%H:%M UTC")})
+                  </span>
+                <% else %>
+                  <span class="font-mono text-gray-400">--</span>
+                <% end %>
               </div>
             </div>
           </div>

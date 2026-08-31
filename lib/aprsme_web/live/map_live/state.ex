@@ -66,7 +66,6 @@ defmodule AprsmeWeb.MapLive.State do
         final_map_zoom: final_map_zoom,
         should_skip_initial_url_update: should_skip_initial_url_update,
         tracked_callsign: tracked_callsign,
-        deployed_at: deployed_at,
         one_day_ago: one_day_ago
       }) do
     # Don't override trail_duration and historical_hours if they're already set
@@ -114,7 +113,6 @@ defmodule AprsmeWeb.MapLive.State do
       historical_hours: historical_hours,
       packet_age_threshold: packet_age_threshold,
       slideover_open: slideover_open,
-      deployed_at: deployed_at,
       buffer_timer: nil,
       batcher_pid: batcher_pid,
       station_popup_open: false,

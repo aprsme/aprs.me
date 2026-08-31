@@ -809,26 +809,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert html =~ "TRACKME"
     end
 
-    test "deployment_events broadcast updates deployed_at", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-
-      deploy_time = DateTime.utc_now()
-
-      # Send the deployment broadcast as a Phoenix.Socket.Broadcast (what the
-      # PubSub subscriber receives in the real system).
-      send(
-        view.pid,
-        %Phoenix.Socket.Broadcast{
-          topic: "deployment_events",
-          event: "new_deployment",
-          payload: {:new_deployment, %{deployed_at: deploy_time}}
-        }
-      )
-
-      Process.sleep(20)
-      assert Process.alive?(view.pid)
-    end
-
     test "handles drain_connections with small to_drain value", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
@@ -1149,12 +1129,45 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert has_element?(view, ~s(select#historical-hours[name="historical_hours"]))
     end
 
-    test "the navigation section is a heading, not a label", %{conn: conn} do
+    test "the drawer carries the map controls, not a second copy of the site nav", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      assert has_element?(view, "h3#map-navigation-heading")
-      assert has_element?(view, ~s(nav[aria-labelledby="map-navigation-heading"]))
+      # The site header is visible on the map page, so duplicating its links
+      # inside the drawer would just spend scarce sidebar space on noise.
+      refute has_element?(view, ~s(#slideover-panel nav))
       refute render(view) =~ ~s(<label class="mb-3 flex items-center gap-2)
+    end
+
+    test "the map page still has a page name for assistive technology", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, "h1.sr-only")
+    end
+
+    test "the time controls explain what they change", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, ~s(select#trail-duration[aria-describedby="trail-duration-hint"]))
+      assert has_element?(view, "#trail-duration-hint")
+      assert has_element?(view, ~s(select#historical-hours[aria-describedby="historical-hours-hint"]))
+      assert has_element?(view, "#historical-hours-hint")
+    end
+  end
+
+  describe "map page layout" do
+    test "the rendered map page opts into the map layout", %{conn: conn} do
+      # Guards the real mount path rather than a hand-built socket: when this
+      # flag silently stayed false the map painted over the site header, which
+      # left every header link invisible but still in the tab order.
+      html = conn |> get("/") |> html_response(200)
+
+      assert html =~ ~s(data-map-page="true")
+    end
+
+    test "a non-map page does not opt into the map layout", %{conn: conn} do
+      html = conn |> get("/about") |> html_response(200)
+
+      assert html =~ ~s(data-map-page="false")
     end
   end
 end

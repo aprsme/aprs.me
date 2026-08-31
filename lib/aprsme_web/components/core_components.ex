@@ -379,274 +379,91 @@ defmodule AprsmeWeb.CoreComponents do
   end
 
   @doc """
-  Renders a navigation menu component that can be used in both regular pages and map sidebars.
+  Renders the site navigation links.
+
+  `:horizontal` is the desktop header row and `:vertical` is the mobile
+  disclosure menu. Both render the same links in the same order so the two
+  menus can never drift apart.
   """
   attr :class, :string, default: ""
-  attr :variant, :atom, values: [:horizontal, :vertical, :sidebar], default: :horizontal
+  attr :variant, :atom, values: [:horizontal, :vertical], default: :horizontal
   attr :current_user, :any, default: nil
   attr :current_path, :string, default: nil
-  attr :map_state, :map, default: nil
-  attr :tracked_callsign, :string, default: ""
 
   def navigation(assigns) do
-    # Build home URL with map state if available
-    home_url =
-      if assigns[:map_state] do
-        base_url = "/?lat=#{assigns.map_state.lat}&lng=#{assigns.map_state.lng}&z=#{assigns.map_state.zoom}"
-
-        if assigns[:tracked_callsign] && assigns.tracked_callsign != "" do
-          base_url <> "&call=#{assigns.tracked_callsign}"
-        else
-          base_url
-        end
-      else
-        "/"
-      end
-
-    current_path = assigns[:current_path]
-
-    assigns =
-      assign(assigns, %{
-        home_url: home_url,
-        active: %{
-          home: home_active?(current_path),
-          api: nav_active?(current_path, "/api"),
-          about: nav_active?(current_path, "/about"),
-          settings: nav_active?(current_path, "/users/settings"),
-          register: nav_active?(current_path, "/users/register"),
-          log_in: nav_active?(current_path, "/users/log_in")
-        }
-      })
+    assigns = assign(assigns, :links, nav_links(assigns.current_user, assigns.current_path))
 
     ~H"""
-    <%= if @variant == :horizontal do %>
-      <.link
-        navigate={@home_url}
-        aria-current={@active.home && "page"}
-        class={[
-          "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.home, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        {gettext("Home")}
-      </.link>
-      <.link
-        navigate="/api"
-        aria-current={@active.api && "page"}
-        class={[
-          "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.api, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        API
-      </.link>
-      <.link
-        navigate="/about"
-        aria-current={@active.about && "page"}
-        class={[
-          "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.about, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        {gettext("About")}
-      </.link>
-      <%= if @current_user do %>
-        <.link
-          navigate="/users/settings"
-          aria-current={@active.settings && "page"}
-          class={[
-            "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-            if(@active.settings, do: "bg-white/10 text-white", else: "text-gray-300")
-          ]}
-        >
-          {gettext("Settings")}
-        </.link>
-        <.link
-          href="/users/log_out"
-          method="delete"
-          class="rounded-md px-3 py-2 text-sm font-medium text-gray-300 hover:bg-white/5 hover:text-white"
-        >
-          {gettext("Log out")}
-        </.link>
-      <% else %>
-        <.link
-          navigate="/users/register"
-          aria-current={@active.register && "page"}
-          class={[
-            "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-            if(@active.register, do: "bg-white/10 text-white", else: "text-gray-300")
-          ]}
-        >
-          {gettext("Register")}
-        </.link>
-        <.link
-          navigate="/users/log_in"
-          aria-current={@active.log_in && "page"}
-          class="rounded-md bg-indigo-500 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-400"
-        >
-          {gettext("Log in")}
-        </.link>
-      <% end %>
-    <% end %>
-    <%= if @variant == :vertical do %>
-      <.link
-        navigate={@home_url}
-        aria-current={@active.home && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.home, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        {gettext("Home")}
-      </.link>
-      <.link
-        navigate="/api"
-        aria-current={@active.api && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.api, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        API
-      </.link>
-      <.link
-        navigate="/about"
-        aria-current={@active.about && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-          if(@active.about, do: "bg-white/10 text-white", else: "text-gray-300")
-        ]}
-      >
-        {gettext("About")}
-      </.link>
-      <%= if @current_user do %>
-        <.link
-          navigate="/users/settings"
-          aria-current={@active.settings && "page"}
-          class={[
-            "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-            if(@active.settings, do: "bg-white/10 text-white", else: "text-gray-300")
-          ]}
-        >
-          {gettext("Settings")}
-        </.link>
-        <.link
-          href="/users/log_out"
-          method="delete"
-          class="block rounded-md px-3 py-2 text-sm font-medium text-gray-300 hover:bg-white/5 hover:text-white"
-        >
-          {gettext("Log out")}
-        </.link>
-      <% else %>
-        <.link
-          navigate="/users/register"
-          aria-current={@active.register && "page"}
-          class={[
-            "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white",
-            if(@active.register, do: "bg-white/10 text-white", else: "text-gray-300")
-          ]}
-        >
-          {gettext("Register")}
-        </.link>
-        <.link
-          navigate="/users/log_in"
-          aria-current={@active.log_in && "page"}
-          class="block rounded-md bg-indigo-500 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-400"
-        >
-          {gettext("Log in")}
-        </.link>
-      <% end %>
-    <% end %>
-    <%= if @variant == :sidebar do %>
-      <.link
-        navigate={@home_url}
-        aria-current={@active.home && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-white",
-          if(@active.home,
-            do: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300",
-            else: "text-gray-700 dark:text-gray-300"
-          )
-        ]}
-      >
-        {gettext("Home")}
-      </.link>
-      <.link
-        navigate="/api"
-        aria-current={@active.api && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-white",
-          if(@active.api,
-            do: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300",
-            else: "text-gray-700 dark:text-gray-300"
-          )
-        ]}
-      >
-        API
-      </.link>
-      <.link
-        navigate="/about"
-        aria-current={@active.about && "page"}
-        class={[
-          "block rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-white",
-          if(@active.about,
-            do: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300",
-            else: "text-gray-700 dark:text-gray-300"
-          )
-        ]}
-      >
-        {gettext("About")}
-      </.link>
-      <%= if @current_user do %>
-        <.link
-          navigate="/users/settings"
-          aria-current={@active.settings && "page"}
-          class={[
-            "block rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-white",
-            if(@active.settings,
-              do: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300",
-              else: "text-gray-700 dark:text-gray-300"
-            )
-          ]}
-        >
-          {gettext("Settings")}
-        </.link>
-        <.link
-          href="/users/log_out"
-          method="delete"
-          class="block rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/5 dark:hover:text-white"
-        >
-          {gettext("Log out")}
-        </.link>
-      <% else %>
-        <.link
-          navigate="/users/register"
-          aria-current={@active.register && "page"}
-          class={[
-            "block rounded-md px-3 py-2 text-sm font-medium hover:bg-gray-100 dark:hover:bg-white/5 dark:hover:text-white",
-            if(@active.register,
-              do: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300",
-              else: "text-gray-700 dark:text-gray-300"
-            )
-          ]}
-        >
-          {gettext("Register")}
-        </.link>
-        <.link
-          navigate="/users/log_in"
-          aria-current={@active.log_in && "page"}
-          class="block rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500"
-        >
-          {gettext("Log in")}
-        </.link>
-      <% end %>
-    <% end %>
+    <.link
+      :for={link <- @links}
+      navigate={link.navigate}
+      aria-current={link.active && "page"}
+      class={nav_link_class(@variant, link.style, link.active)}
+    >
+      {link.label}
+    </.link>
+    <.link
+      :if={@current_user}
+      href="/users/log_out"
+      method="delete"
+      class={nav_link_class(@variant, :default, false)}
+    >
+      {gettext("Log out")}
+    </.link>
     """
   end
 
-  # A navigation target is current when the browser path matches it exactly.
+  # Sections first, then account links. Every page reachable by a human belongs
+  # here: a page that is only reachable by typing its URL may as well not exist.
+  defp nav_links(current_user, current_path) do
+    account =
+      if current_user do
+        [nav_link(gettext("Settings"), "/users/settings", current_path)]
+      else
+        [
+          nav_link(gettext("Register"), "/users/register", current_path),
+          %{nav_link(gettext("Log in"), "/users/log_in", current_path) | style: :primary}
+        ]
+      end
+
+    [
+      %{nav_link(gettext("Map"), "/", current_path) | active: home_active?(current_path)},
+      nav_link(gettext("Packets"), "/packets", current_path),
+      nav_link(gettext("Status"), "/status", current_path),
+      nav_link("API", "/api", current_path),
+      nav_link(gettext("About"), "/about", current_path)
+    ] ++ account
+  end
+
+  defp nav_link(label, path, current_path) do
+    %{label: label, navigate: path, active: nav_active?(current_path, path), style: :default}
+  end
+
+  # The current link carries two cues, background *and* text colour: a single
+  # cue is the most common way a "you are here" indicator gets missed.
+  defp nav_link_class(variant, :default, active?) do
+    [
+      nav_link_base(variant),
+      if(active?, do: "bg-white/10 text-white", else: "text-gray-300")
+    ]
+  end
+
+  defp nav_link_class(variant, :primary, _active?) do
+    [
+      nav_link_base(variant),
+      "bg-indigo-500 font-semibold text-white shadow-xs hover:bg-indigo-400"
+    ]
+  end
+
+  defp nav_link_base(:horizontal), do: "rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white"
+
+  defp nav_link_base(:vertical), do: "block rounded-md px-3 py-2 text-sm font-medium hover:bg-white/5 hover:text-white"
+
+  # A section is current on its own page and on any page nested under it, so
+  # "/packets/W5ISP" still shows the user which section they are standing in.
   defp nav_active?(nil, _target), do: false
-  defp nav_active?(current_path, target), do: current_path == target
+
+  defp nav_active?(current_path, target), do: current_path == target or String.starts_with?(current_path, target <> "/")
 
   # Home is the map, reachable at "/" and at the bare-callsign route ("/W5ISP-9").
   # The router matches the static single-segment routes ahead of "/:callsign", so

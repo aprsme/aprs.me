@@ -8,9 +8,9 @@ defmodule AprsmeWeb.UserResetPasswordLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          Reset Password
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Reset password")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           Enter your new password below
         </p>
@@ -140,7 +140,7 @@ defmodule AprsmeWeb.UserResetPasswordLive do
           socket
       end
 
-    {:ok, socket, temporary_assigns: [changeset: nil]}
+    {:ok, assign(socket, :page_title, gettext("Reset password")), temporary_assigns: [changeset: nil]}
   end
 
   # Do not log in the user after reset password to avoid a

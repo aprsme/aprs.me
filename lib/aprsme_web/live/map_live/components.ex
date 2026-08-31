@@ -32,12 +32,17 @@ defmodule AprsmeWeb.MapLive.Components do
   def map_styles(assigns) do
     ~H"""
     <style>
+      /*
+       * The map fills its positioned ancestor (`main`), which the app layout
+       * sizes to everything below the site header. Anchoring to `main` rather
+       * than the viewport keeps the header visible and clickable.
+       */
       #aprs-map {
         position: absolute;
         top: 0;
         left: 0;
+        right: 0;
         bottom: 0;
-        height: 100vh;
         z-index: 1;
         transition: right 0.3s ease-in-out;
       }
@@ -158,10 +163,10 @@ defmodule AprsmeWeb.MapLive.Components do
 
       /* Slideover panel styles */
       .slideover-panel {
-        position: fixed;
+        position: absolute;
         top: 0;
         right: 0;
-        height: 100vh;
+        height: 100%;
         background: white;
         box-shadow: -4px 0 16px rgba(0, 0, 0, 0.1);
         z-index: 1000;
@@ -212,7 +217,7 @@ defmodule AprsmeWeb.MapLive.Components do
 
       /* Slideover toggle button */
       .slideover-toggle {
-        position: fixed;
+        position: absolute;
         top: 50%;
         transform: translateY(-50%);
         z-index: 999;

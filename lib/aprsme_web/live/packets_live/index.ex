@@ -26,6 +26,7 @@ defmodule AprsmeWeb.PacketsLive.Index do
      socket
      |> put_private(:packet_buffer, [])
      |> put_private(:flush_timer, nil)
+     |> assign(:page_title, gettext("Live packets"))
      |> assign(:packet_count, 0)
      |> stream(:packets, [], at: 0)}
   end

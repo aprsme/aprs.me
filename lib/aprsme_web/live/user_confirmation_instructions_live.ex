@@ -9,9 +9,9 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          Resend confirmation instructions
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Resend confirmation instructions")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           Enter your email address to receive a new confirmation link
         </p>
@@ -79,7 +79,10 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLive do
   def mount(_params, _session, socket) do
     # connect_info is only readable during mount, so the client address is
     # resolved here for the resend budget below.
-    {:ok, assign(socket, :client_ip, RateLimiter.extract_socket_ip(socket))}
+    {:ok,
+     socket
+     |> assign(:page_title, gettext("Resend confirmation instructions"))
+     |> assign(:client_ip, RateLimiter.extract_socket_ip(socket))}
   end
 
   # One response for every address: the same flash and the same redirect

@@ -38,7 +38,7 @@ defmodule AprsmeWeb.CoreComponentsTest do
       html = render_component(&CoreComponents.header/1, %{})
       # This is the site header component (not a generic header), so it
       # always emits the nav links regardless of the assigns.
-      assert html =~ "Home"
+      assert html =~ "Map"
       assert html =~ "About"
       assert html =~ "aprs.me"
     end
@@ -206,7 +206,7 @@ defmodule AprsmeWeb.CoreComponentsTest do
 
   describe "navigation/1 current page" do
     test "marks exactly the matching link with aria-current in every variant" do
-      for variant <- [:horizontal, :vertical, :sidebar] do
+      for variant <- [:horizontal, :vertical] do
         html = render_component(&CoreComponents.navigation/1, %{variant: variant, current_path: "/about"})
 
         assert html =~ ~s(aria-current="page")
@@ -214,26 +214,42 @@ defmodule AprsmeWeb.CoreComponentsTest do
       end
     end
 
-    test "home is current on the map route and on a bare-callsign route" do
+    test "the map is current on the map route and on a bare-callsign route" do
       assert render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/"}) =~
                ~s(aria-current="page")
 
-      assert render_component(&CoreComponents.navigation/1, %{variant: :sidebar, current_path: "/W5ISP-9"}) =~
+      assert render_component(&CoreComponents.navigation/1, %{variant: :vertical, current_path: "/W5ISP-9"}) =~
                ~s(aria-current="page")
     end
 
-    test "no link is current on an unrelated page" do
-      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/status"})
+    test "no link is current on a page that is not in the navigation" do
+      html =
+        render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/users/reset_password"})
 
       refute html =~ "aria-current"
     end
 
+    test "a section stays current on its nested pages" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/packets/W5ISP-9"})
+
+      assert html =~ ~s(aria-current="page")
+      assert length(String.split(html, ~s(aria-current="page"))) == 2
+    end
+
     test "applies a visible active style alongside aria-current" do
-      sidebar = render_component(&CoreComponents.navigation/1, %{variant: :sidebar, current_path: "/api"})
+      vertical = render_component(&CoreComponents.navigation/1, %{variant: :vertical, current_path: "/api"})
       horizontal = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/api"})
 
-      assert sidebar =~ "bg-indigo-50 text-indigo-700"
+      assert vertical =~ "bg-white/10 text-white"
       assert horizontal =~ "bg-white/10 text-white"
+    end
+
+    test "every section reachable by a human is linked" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/"})
+
+      for path <- ~w(/ /packets /status /api /about) do
+        assert html =~ ~s(href="#{path}")
+      end
     end
 
     test "log out is never marked as the current page" do

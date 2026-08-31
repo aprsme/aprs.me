@@ -22,6 +22,7 @@ defmodule AprsmeWeb.StatusLive.Index do
         page_title: "System Status",
         aprs_status: aprs_status,
         current_time: DateTime.utc_now(),
+        deployed_at: Aprsme.Release.deployed_at(),
         health_score: calculate_health_score(aprs_status)
       )
 
@@ -107,9 +108,15 @@ defmodule AprsmeWeb.StatusLive.Index do
         <div class="px-6 py-8">
           <div class="flex justify-between items-center mb-6">
             <h1 class="text-3xl font-bold text-gray-900 dark:text-white">{gettext("APRS.me System Status")}</h1>
-            <div class="text-sm text-gray-500 dark:text-gray-400">
-              {gettext("Last updated:")}
-              <span class="font-mono">{Calendar.strftime(@current_time, "%H:%M:%S UTC")}</span>
+            <div class="text-right text-sm text-gray-500 dark:text-gray-400">
+              <div>
+                {gettext("Last updated:")}
+                <span class="font-mono">{Calendar.strftime(@current_time, "%H:%M:%S UTC")}</span>
+              </div>
+              <div>
+                {gettext("Deployed:")}
+                <span class="font-mono">{Calendar.strftime(@deployed_at, "%Y-%m-%d %H:%M UTC")}</span>
+              </div>
             </div>
           </div>
           <!-- Overall Status Alert -->

@@ -76,10 +76,10 @@ defmodule AprsmeWeb.LocaleHookTest do
     test "map_page is true when the socket's view is MapLive.Index" do
       Application.put_env(:aprsme, :env, :dev)
 
-      socket = %Socket{
-        assigns: %{__changed__: %{}},
-        private: %{phoenix_live_view: %{view: AprsmeWeb.MapLive.Index}}
-      }
+      # LiveView carries the view module in the public `:view` field. An earlier
+      # version read `socket.private[:phoenix_live_view]`, which is never
+      # populated that way at runtime, so map_page was silently always false.
+      socket = %Socket{assigns: %{__changed__: %{}}, private: %{}, view: AprsmeWeb.MapLive.Index}
 
       {:cont, socket} = LocaleHook.on_mount(:set_locale, %{}, %{}, socket)
       assert socket.assigns.map_page == true

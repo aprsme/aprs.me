@@ -11,18 +11,17 @@ defmodule AprsmeWeb.UserRegistrationLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          {gettext("Register for an account")}
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Register")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           {gettext("Already registered?")}
           <.link
             navigate={~p"/users/log_in"}
             class="font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
           >
-            {gettext("Sign in")}
+            {gettext("Log in")}
           </.link>
-          {gettext("to your account now.")}
         </p>
       </div>
 
@@ -161,7 +160,8 @@ defmodule AprsmeWeb.UserRegistrationLive do
 
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{})
-    {:ok, assign(socket, changeset: changeset), temporary_assigns: [changeset: nil]}
+
+    {:ok, assign(socket, page_title: gettext("Register"), changeset: changeset), temporary_assigns: [changeset: nil]}
   end
 
   def handle_event("save", %{"user" => user_params}, socket) do

@@ -8,9 +8,9 @@ defmodule AprsmeWeb.UserForgotPasswordLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          Forgot your password?
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Forgot your password?")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           We'll send a password reset link to your inbox
         </p>
@@ -76,7 +76,7 @@ defmodule AprsmeWeb.UserForgotPasswordLive do
   end
 
   def mount(_params, _session, socket) do
-    {:ok, socket}
+    {:ok, assign(socket, :page_title, gettext("Forgot your password?"))}
   end
 
   def handle_event("send_email", %{"user" => %{"email" => email}}, socket) do

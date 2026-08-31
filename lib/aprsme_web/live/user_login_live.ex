@@ -9,18 +9,17 @@ defmodule AprsmeWeb.UserLoginLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          {gettext("Sign in to account")}
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Log in")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           {gettext("Don't have an account?")}
           <.link
             navigate={~p"/users/register"}
             class="font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
           >
-            {gettext("Sign up")}
+            {gettext("Register")}
           </.link>
-          {gettext("for an account now.")}
         </p>
       </div>
 
@@ -97,9 +96,9 @@ defmodule AprsmeWeb.UserLoginLive do
               <button
                 type="submit"
                 class="flex w-full justify-center rounded-md bg-indigo-600 px-3 py-1.5 text-sm/6 font-semibold text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:focus-visible:outline-indigo-500"
-                phx-disable-with={gettext("Signing in...")}
+                phx-disable-with={gettext("Logging in...")}
               >
-                {gettext("Sign in")}
+                {gettext("Log in")}
               </button>
             </div>
           </.simple_form>
@@ -111,6 +110,7 @@ defmodule AprsmeWeb.UserLoginLive do
 
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{})
-    {:ok, assign(socket, changeset: changeset), temporary_assigns: [changeset: nil]}
+
+    {:ok, assign(socket, page_title: gettext("Log in"), changeset: changeset), temporary_assigns: [changeset: nil]}
   end
 end

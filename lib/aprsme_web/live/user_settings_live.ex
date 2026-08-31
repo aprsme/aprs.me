@@ -397,6 +397,7 @@ defmodule AprsmeWeb.UserSettingsLive do
 
     socket =
       socket
+      |> assign(:page_title, gettext("Account Settings"))
       |> assign(:current_password, nil)
       |> assign(:email_form_current_password, nil)
       |> assign(:callsign_form_current_password, nil)

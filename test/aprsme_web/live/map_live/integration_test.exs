@@ -315,13 +315,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render(view) =~ "aprs-map"
     end
 
-    test "{:new_deployment, _} message updates deployed_at", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-      send(view.pid, {:new_deployment, %{deployed_at: DateTime.utc_now()}})
-      Process.sleep(20)
-      assert render(view) =~ "aprs-map"
-    end
-
     test "{:drain_connections, n} message processes drain", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:drain_connections, 0})

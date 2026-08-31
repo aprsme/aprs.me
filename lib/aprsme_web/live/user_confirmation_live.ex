@@ -8,9 +8,9 @@ defmodule AprsmeWeb.UserConfirmationLive do
     ~H"""
     <div class="flex min-h-full flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div class="sm:mx-auto sm:w-full sm:max-w-md">
-        <h2 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
-          Confirm your account
-        </h2>
+        <h1 class="text-center text-2xl/9 font-bold tracking-tight text-gray-900 dark:text-white">
+          {gettext("Confirm your account")}
+        </h1>
         <p class="mt-2 text-center text-sm/6 text-gray-500 dark:text-gray-400">
           Click the button below to confirm your account
         </p>
@@ -63,7 +63,8 @@ defmodule AprsmeWeb.UserConfirmationLive do
   end
 
   def mount(params, _session, socket) do
-    {:ok, assign(socket, token: params["token"]), temporary_assigns: [token: nil]}
+    {:ok, assign(socket, page_title: gettext("Confirm your account"), token: params["token"]),
+     temporary_assigns: [token: nil]}
   end
 
   # Do not log in the user after confirmation to avoid a

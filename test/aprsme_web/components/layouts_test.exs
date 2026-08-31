@@ -31,7 +31,19 @@ defmodule AprsmeWeb.LayoutsTest do
         })
 
       assert html =~ ~s(data-map-page="true")
-      assert html =~ "min-h-screen"
+    end
+
+    test "offers a skip link that targets the main landmark" do
+      html =
+        render_component(&Layouts.app/1, %{
+          flash: %{},
+          current_user: nil,
+          inner_content: {:safe, "inner-content-marker"}
+        })
+
+      assert html =~ ~s(href="#main-content")
+      assert html =~ ~s(id="main-content")
+      assert html =~ ~s(tabindex="-1")
     end
   end
 

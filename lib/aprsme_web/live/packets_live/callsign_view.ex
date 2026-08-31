@@ -34,6 +34,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
 
   defp assign_valid(socket, callsign, stored) do
     socket
+    |> assign(:page_title, gettext("Packets for %{callsign}", callsign: callsign))
     |> assign(:callsign, callsign)
     |> assign(:packets, stored)
     |> assign(:live_packets, [])
@@ -45,6 +46,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
 
   defp assign_invalid(socket, callsign) do
     socket
+    |> assign(:page_title, gettext("Packets for %{callsign}", callsign: callsign))
     |> assign(:callsign, callsign)
     |> assign(:packets, [])
     |> assign(:live_packets, [])

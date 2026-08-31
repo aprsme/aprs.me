@@ -1,80 +1,49 @@
 <% assigns = assign_new(assigns, :map_page, fn -> false end) %>
 <style>
-  /* Map page constraints */
+  /*
+   * Map page layout.
+   *
+   * The map is a fixed, non-scrolling viewport that fills everything below the
+   * site header. The header stays in normal flow and keeps its own height, so
+   * nothing here hard-codes a header height: the LiveView column is a flex
+   * column and `main` simply takes the remaining space.
+   */
   body:has(#main-content[data-map-page="true"]) {
-    overflow: hidden !important;
-    height: 100vh !important;
-  }
-
-  /* Map page specific styles - hide site header */
-  body:has(#main-content[data-map-page="true"]) .site-header {
-    display: none;
-  }
-
-  body:has(#main-content[data-map-page="true"]) main {
-    padding: 0;
-    max-width: none;
-    height: 100vh;
     overflow: hidden;
+    height: 100dvh;
   }
 
-  body:has(#main-content[data-map-page="true"]) main > div {
-    max-width: none;
-    height: 100%;
+  body:has(#main-content[data-map-page="true"]) [data-phx-main] {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
   }
 
-  body:has(#main-content[data-map-page="true"]) .phx-main {
+  /* `main` is the positioning context every map overlay is anchored to. */
+  body:has(#main-content[data-map-page="true"]) #main-content {
+    flex: 1 1 auto;
+    min-height: 0;
     position: relative;
-    height: 100vh;
-    overflow: hidden;
   }
 
-  body:has(#main-content[data-map-page="true"]) div[data-phx-main="true"] {
-    height: 100vh;
-    overflow: hidden;
-  }
-
-  /* Full page map for APRS home page and callsign pages */
-  body:has(#main-content[data-map-page="true"]) #aprs-map {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    height: 100vh !important;
-    z-index: 1 !important;
-    transition: right 0.3s ease-in-out !important;
-  }
-
-  /* Desktop slideover behavior for map */
-  @media (min-width: 1024px) {
-    body:has(#main-content[data-map-page="true"]) #aprs-map.slideover-open {
-      right: 352px !important;
-    }
-
-    body:has(#main-content[data-map-page="true"]) #aprs-map.slideover-closed {
-      right: 0 !important;
-    }
-  }
-
-  /* Mobile slideover behavior for map */
-  @media (max-width: 1023px) {
-    body:has(#main-content[data-map-page="true"]) #aprs-map {
-      right: 0 !important;
-    }
+  body:has(#main-content[data-map-page="true"]) #main-content > div {
+    position: absolute;
+    inset: 0;
   }
 </style>
 
+<a
+  href="#main-content"
+  class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[2000] focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-gray-900 focus:shadow-lg focus:outline-2 focus:outline-offset-2 focus:outline-indigo-500"
+>
+  {gettext("Skip to main content")}
+</a>
 <.header
   dev_mode={Application.get_env(:aprsme, :dev_routes, false)}
   current_user={@current_user}
   current_path={assigns[:current_path]}
 />
-<main
-  id="main-content"
-  class={if assigns[:map_page], do: "min-h-screen", else: ""}
-  data-map-page={to_string(assigns[:map_page] || false)}
->
+<main id="main-content" tabindex="-1" data-map-page={to_string(assigns[:map_page] || false)}>
   <div>
     <.flash kind={:info} title={gettext("Success!")} flash={@flash} />
     <.flash kind={:error} title={gettext("Error!")} flash={@flash} />

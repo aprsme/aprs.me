@@ -6,27 +6,23 @@
     <div class="container mx-auto px-4 sm:px-6 lg:px-8">
       <div class="py-5 md:flex md:items-center md:justify-between">
         <div class="min-w-0 flex-1">
-          <div class="flex items-center">
-            <h1 class="text-xl font-bold leading-7 sm:truncate sm:text-2xl">
-              {gettext("APRS Station")}
+          <div class="flex items-center gap-3">
+            <%= if @packet do %>
+              <% {symbol_table, symbol_code} = AprsmeWeb.AprsSymbol.extract_from_packet(@packet) %>
+              <% display_symbol =
+                if symbol_table && String.match?(symbol_table, ~r/^[A-Z0-9]$/),
+                  do: symbol_table,
+                  else:
+                    "#{AprsmeWeb.AprsSymbol.normalize_symbol_table(symbol_table)}#{AprsmeWeb.AprsSymbol.normalize_symbol_code(symbol_code)}" %>
+              <div title={display_symbol}>
+                {render_symbol_html(@packet)}
+              </div>
+            <% end %>
+            <h1 class="font-mono text-xl font-bold leading-7 sm:truncate sm:text-2xl">
+              {@callsign}
             </h1>
-            <div class="ml-3 flex items-center space-x-3">
-              <%= if @packet do %>
-                <% {symbol_table, symbol_code} = AprsmeWeb.AprsSymbol.extract_from_packet(@packet) %>
-                <% display_symbol =
-                  if symbol_table && String.match?(symbol_table, ~r/^[A-Z0-9]$/),
-                    do: symbol_table,
-                    else:
-                      "#{AprsmeWeb.AprsSymbol.normalize_symbol_table(symbol_table)}#{AprsmeWeb.AprsSymbol.normalize_symbol_code(symbol_code)}" %>
-                <div title={display_symbol}>
-                  {render_symbol_html(@packet)}
-                </div>
-              <% end %>
-              <span class="inline-flex items-center rounded-md bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 ring-1 ring-inset ring-indigo-700/10 dark:bg-indigo-400/10 dark:text-indigo-400 dark:ring-indigo-400/30">
-                {@callsign}
-              </span>
-            </div>
           </div>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{gettext("APRS Station")}</p>
         </div>
         <div class="mt-3 flex md:ml-4 md:mt-0">
           <div class="flex space-x-2">

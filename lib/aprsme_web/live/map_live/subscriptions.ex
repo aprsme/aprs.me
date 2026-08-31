@@ -90,9 +90,6 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
       # Still subscribe to bad packets (they don't have location)
       :ok = PubSub.subscribe(Aprsme.PubSub, "bad_packets")
 
-      # Subscribe to deployment events
-      :ok = PubSub.subscribe(Aprsme.PubSub, "deployment_events")
-
       _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
       # Register the actual initial viewport.
