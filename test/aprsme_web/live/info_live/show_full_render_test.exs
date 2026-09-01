@@ -254,6 +254,12 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       {:ok, _lv, html} = live(conn, ~p"/info/RICH1", on_error: :warn)
       assert html =~ "RICH1"
       assert html =~ "Some comment text"
+      assert html =~ "300.5 ft"
+      # `speed` is stored in knots, as `Aprs.parse/1` reports it. `LocaleHook`
+      # only assigns a locale in :prod, so outside it the metric branch runs:
+      # 25 kn -> 46.3 km/h (it used to be rendered as a bare "25.0 MPH").
+      assert html =~ "46.3 km/h"
+      refute html =~ "MPH"
     end
 
     test "renders 'Weather charts' link when station has weather packets", %{conn: conn} do

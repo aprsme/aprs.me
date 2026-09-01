@@ -5,7 +5,6 @@ defmodule Aprsme.EncodingUtils do
   and validating data.
   """
 
-  alias Aprs.Types.MicE
   alias Aprsme.Encoding
 
   @doc """
@@ -286,18 +285,13 @@ defmodule Aprsme.EncodingUtils do
     end
   end
 
-  # Sanitizes the `data_extended` field: `nil` passes through, maps get their
-  # `:comment` sanitized, Mic-E structs their `:message`, and generic maps all
-  # string values.
-  @spec sanitize_data_extended(nil | map() | MicE.t() | any()) :: nil | map() | MicE.t() | any()
+  # Sanitizes the `data_extended` field: `nil` passes through, maps with a
+  # `:comment` get it sanitized, and generic maps all their string values.
+  @spec sanitize_data_extended(nil | map() | any()) :: nil | map() | any()
   defp sanitize_data_extended(nil), do: nil
 
   defp sanitize_data_extended(%{comment: comment} = data_extended) when is_map(data_extended) do
     %{data_extended | comment: sanitize_string(comment)}
-  end
-
-  defp sanitize_data_extended(%MicE{message: message} = mic_e) do
-    %{mic_e | message: sanitize_string(message)}
   end
 
   defp sanitize_data_extended(data_extended) when is_map(data_extended) and not is_struct(data_extended) do

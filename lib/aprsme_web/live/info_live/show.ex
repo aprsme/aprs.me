@@ -8,6 +8,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   import Phoenix.HTML, only: [raw: 1]
 
   alias Aprsme.Callsign
+  alias Aprsme.Convert
   alias Aprsme.EncodingUtils
   alias Aprsme.GeoUtils
   alias Aprsme.Packets
@@ -321,7 +322,7 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   # English locale uses imperial (ft/mi), everything else uses metric (m/km).
   defp format_distance(km, "en") do
-    miles = Aprsme.Convert.kph_to_mph(km)
+    miles = Convert.kph_to_mph(km)
     format_imperial_distance(miles)
   end
 
@@ -333,6 +334,10 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp format_metric_distance(km) when km < 1.0, do: "#{Float.round(km * 1000, 0)} m"
   defp format_metric_distance(km), do: "#{Float.round(km, 2)} km"
+
+  # `Aprs.parse/1` reports speed in knots for every packet format.
+  defp format_speed(knots, "en"), do: "#{Float.round(Convert.knots_to_mph(knots), 1)} mph"
+  defp format_speed(knots, _locale), do: "#{Float.round(Convert.knots_to_kph(knots), 1)} km/h"
 
   defp calculate_course(lat1, lon1, lat2, lon2) do
     # Convert Decimal to float if needed.

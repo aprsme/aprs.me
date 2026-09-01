@@ -4,7 +4,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   Used across multiple LiveView modules for consistent coordinate handling.
   """
 
-  alias Aprs.Types.MicE
   alias Aprsme.GeoUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
 
@@ -13,11 +12,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
   Returns {lat, lon, data_extended} tuple.
   """
   @spec get_coordinates(map() | struct()) :: {number() | nil, number() | nil, map() | nil}
-  def get_coordinates(%{data_extended: %MicE{} = mic_e}) do
-    {lat, lon} = get_coordinates_from_mic_e(mic_e)
-    {lat, lon, mic_e}
-  end
-
   def get_coordinates(%{data_extended: %{latitude: lat, longitude: lon}} = packet) do
     {lat, lon, packet.data_extended}
   end
@@ -28,34 +22,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
     data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended"))
     {lat, lon, data_extended}
   end
-
-  # Extract coordinates from MicE data format.
-  @spec get_coordinates_from_mic_e(MicE.t()) :: {number() | nil, number() | nil}
-  defp get_coordinates_from_mic_e(mic_e) do
-    lat =
-      apply_hemisphere_sign(
-        mic_e.lat_degrees + mic_e.lat_minutes / 60.0 + mic_e.lat_fractional / 6000.0,
-        mic_e.lat_direction,
-        :south
-      )
-
-    lon =
-      apply_hemisphere_sign(
-        mic_e.lon_degrees + mic_e.lon_minutes / 60.0 + mic_e.lon_fractional / 6000.0,
-        mic_e.lon_direction,
-        :west
-      )
-
-    maybe_return_coords(lat, lon)
-  end
-
-  # Negate the value when the hemisphere indicator matches the negative axis.
-  defp apply_hemisphere_sign(value, direction, negative) when direction == negative, do: -value
-  defp apply_hemisphere_sign(value, _direction, _negative), do: value
-
-  defp maybe_return_coords(lat, lon) when lat >= -90 and lat <= 90 and lon >= -180 and lon <= 180, do: {lat, lon}
-
-  defp maybe_return_coords(_lat, _lon), do: {nil, nil}
 
   @doc """
   Check if packet has position data in any format.
@@ -93,8 +59,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtils do
     data_extended = Map.get(packet, :data_extended, Map.get(packet, "data_extended"))
     has_position_in_data_extended_case?(data_extended)
   end
-
-  defp has_position_in_data_extended_case?(%MicE{}), do: true
 
   defp has_position_in_data_extended_case?(%{latitude: lat, longitude: lon}) when not is_nil(lat) and not is_nil(lon),
     do: true

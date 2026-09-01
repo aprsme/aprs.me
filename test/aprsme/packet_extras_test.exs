@@ -21,11 +21,8 @@ defmodule Aprsme.PacketExtrasTest do
       assert result[:sender] == "TEST"
     end
 
-    test "ParseError struct in data_extended yields no extras" do
-      err = %Aprs.Types.ParseError{error_code: :unsupported, error_message: "x", raw_data: "y"}
-      attrs = %{sender: "TEST", data_type: "position", data_extended: err}
-      result = Packet.extract_additional_data(attrs, "raw")
-      assert result[:sender] == "TEST"
+    test "unparseable packets never reach extraction — Aprs.parse returns an error tuple" do
+      assert {:error, _reason} = Aprs.parse("not a packet")
     end
   end
 

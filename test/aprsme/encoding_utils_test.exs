@@ -1,7 +1,6 @@
 defmodule Aprsme.EncodingUtilsTest do
   use ExUnit.Case
 
-  alias Aprs.Types.MicE
   alias Aprsme.EncodingUtils
   alias Aprsme.Packet
 
@@ -129,14 +128,15 @@ defmodule Aprsme.EncodingUtilsTest do
       assert result.data_extended.longitude == -56.78
     end
 
-    test "sanitizes message field in MicE data_extended struct" do
-      invalid_message = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
-      mic_e = %MicE{message: invalid_message, lat_degrees: 40}
+    test "sanitizes the comment of a parsed Mic-E data_extended" do
+      invalid_comment = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
+      {:ok, packet} = Aprs.parse(~s(KD8XYZ-9>T2SXTS,WIDE1-1:`(_fn"Oj/]"4H}Testing Mic-E))
+      data_extended = %{packet.data_extended | comment: invalid_comment}
 
-      result = EncodingUtils.sanitize_packet(%{data_extended: mic_e})
+      result = EncodingUtils.sanitize_packet(%{data_extended: data_extended})
 
-      assert String.valid?(result.data_extended.message)
-      assert result.data_extended.lat_degrees == 40
+      assert String.valid?(result.data_extended.comment)
+      assert result.data_extended.latitude == packet.data_extended.latitude
     end
 
     test "passes non-string values through unchanged" do
@@ -269,8 +269,8 @@ defmodule Aprsme.EncodingUtilsTest do
     end
 
     test "converts struct to map and sanitizes" do
-      result = EncodingUtils.sanitize_packet(%{data: %{"mice" => %MicE{message: <<0, 72, 73>>}}})
-      assert result.data["mice"][:message] == "HI"
+      result = EncodingUtils.sanitize_packet(%{data: %{"uri" => %URI{path: <<0, 72, 73>>}}})
+      assert result.data["uri"][:path] == "HI"
     end
 
     test "passes non-binary values through" do

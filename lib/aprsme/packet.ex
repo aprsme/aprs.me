@@ -2,7 +2,6 @@ defmodule Aprsme.Packet do
   @moduledoc false
   use Ecto.Schema
 
-  alias Aprs.Types.MicE
   alias Aprsme.DataExtended
 
   @primary_key {:id, :binary_id, autogenerate: true}
@@ -98,22 +97,9 @@ defmodule Aprsme.Packet do
     # and preserve it if not already in base_attrs
     base_attrs = add_symbol_data(base_attrs, attrs)
 
-    # Extract data based on the type of data_extended
-    additional_data =
-      case data_extended do
-        %MicE{} = mic_e ->
-          extract_from_mic_e(mic_e)
-
-        # Handle ParseError structs gracefully
-        %{__struct__: Aprs.Types.ParseError} ->
-          %{}
-
-        %{} when is_map(data_extended) ->
-          extract_from_map(data_extended)
-
-        _ ->
-          %{}
-      end
+    # `data_extended` is a plain map for every packet type the parser emits,
+    # Mic-E included, so one extraction path covers them all.
+    additional_data = extract_from_map(data_extended)
 
     # Merge all extracted data, then sweep display-only fields into data map
     # and strip dead parser compat fields
@@ -218,6 +204,9 @@ defmodule Aprsme.Packet do
     # 3. Actual weather data patterns in the content
     result
   end
+
+  # Anything the parser could not turn into a map carries no extractable data.
+  defp extract_from_map(_data_extended), do: %{}
 
   defp put_symbol_fields(map, data_extended) do
     # First try to get symbol data from the data_extended map
@@ -365,19 +354,6 @@ defmodule Aprsme.Packet do
   end
 
   defp normalize_telemetry_value(_), do: 0
-
-  # Extract data from MicE packets
-  defp extract_from_mic_e(mic_e) do
-    %{}
-    |> maybe_put(:lat, mic_e[:latitude])
-    |> maybe_put(:lon, mic_e[:longitude])
-    |> maybe_put(:comment, mic_e[:message])
-    |> maybe_put(:manufacturer, mic_e[:manufacturer])
-    |> maybe_put(:course, mic_e[:heading])
-    |> maybe_put(:speed, mic_e[:speed])
-    |> maybe_put(:symbol_code, mic_e[:symbol_code])
-    |> maybe_put(:symbol_table_id, mic_e[:symbol_table_id])
-  end
 
   # Extract weather data from various formats, including new wx field
   defp extract_weather_data(attrs, data_extended) do
