@@ -2,7 +2,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
-  alias Aprs.Types.MicE
   alias AprsmeWeb.Live.Shared.CoordinateUtils
 
   describe "get_coordinates/1" do
@@ -28,22 +27,13 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
       assert ext.extra == :keep
     end
 
-    test "extracts coordinates from a MicE data_extended" do
-      mic_e = %MicE{
-        lat_degrees: 30,
-        lat_minutes: 30,
-        lat_fractional: 0,
-        lat_direction: :north,
-        lon_degrees: 95,
-        lon_minutes: 0,
-        lon_fractional: 0,
-        lon_direction: :west
-      }
+    test "extracts coordinates from a parsed Mic-E data_extended" do
+      {:ok, packet} = Aprs.parse(~s(KD8XYZ-9>T2SXTS,WIDE1-1:`(_fn"Oj/]"4H}Testing Mic-E))
 
-      {lat, lon, ext} = CoordinateUtils.get_coordinates(%{data_extended: mic_e})
-      assert_in_delta lat, 30.5, 0.001
-      assert_in_delta lon, -95.0, 0.001
-      assert ext == mic_e
+      {lat, lon, ext} = CoordinateUtils.get_coordinates(packet)
+      assert_in_delta lat, 42.6405, 0.001
+      assert_in_delta lon, -112.129, 0.001
+      assert ext == packet.data_extended
     end
 
     test "returns data_extended map when no latitude/longitude keys" do
@@ -52,58 +42,6 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
       assert lat == 1.0
       assert lon == 2.0
       assert ext == %{other: :value}
-    end
-  end
-
-  describe "MicE coordinate extraction via get_coordinates/1" do
-    test "combines degrees, minutes, and fractional minutes" do
-      # lat = deg + min/60 + frac/6000 = 30 + 30/60 + 3000/6000 = 31.0
-      mic_e = %MicE{
-        lat_degrees: 30,
-        lat_minutes: 30,
-        lat_fractional: 3000,
-        lat_direction: :north,
-        lon_degrees: 95,
-        lon_minutes: 15,
-        lon_fractional: 0,
-        lon_direction: :east
-      }
-
-      {lat, lon, _ext} = CoordinateUtils.get_coordinates(%{data_extended: mic_e})
-      assert_in_delta lat, 31.0, 0.0001
-      assert_in_delta lon, 95.25, 0.0001
-    end
-
-    test "negates for southern/western hemispheres" do
-      mic_e = %MicE{
-        lat_degrees: 30,
-        lat_minutes: 0,
-        lat_fractional: 0,
-        lat_direction: :south,
-        lon_degrees: 95,
-        lon_minutes: 0,
-        lon_fractional: 0,
-        lon_direction: :west
-      }
-
-      {lat, lon, _ext} = CoordinateUtils.get_coordinates(%{data_extended: mic_e})
-      assert lat == -30.0
-      assert lon == -95.0
-    end
-
-    test "returns nil coordinates for out-of-range values" do
-      mic_e = %MicE{
-        lat_degrees: 200,
-        lat_minutes: 0,
-        lat_fractional: 0,
-        lat_direction: :north,
-        lon_degrees: 0,
-        lon_minutes: 0,
-        lon_fractional: 0,
-        lon_direction: :east
-      }
-
-      assert CoordinateUtils.get_coordinates(%{data_extended: mic_e}) == {nil, nil, mic_e}
     end
   end
 
@@ -117,8 +55,9 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
       assert CoordinateUtils.has_position_data?(%{data_extended: %{latitude: 1.0, longitude: 2.0}})
     end
 
-    test "returns true for MicE data_extended" do
-      assert CoordinateUtils.has_position_data?(%{data_extended: %MicE{}})
+    test "returns true for a parsed Mic-E data_extended" do
+      {:ok, packet} = Aprs.parse(~s(KD8XYZ-9>T2SXTS,WIDE1-1:`(_fn"Oj/]"4H}Testing Mic-E))
+      assert CoordinateUtils.has_position_data?(packet)
     end
 
     test "returns false for empty maps" do

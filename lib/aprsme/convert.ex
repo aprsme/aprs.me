@@ -23,6 +23,22 @@ defmodule Aprsme.Convert do
   end
 
   @doc """
+  Converts knots to mph.
+
+  `Aprs.parse/1` reports `speed` in knots for every packet format.
+  """
+  def knots_to_mph(knots) when is_number(knots) do
+    knots * 1.15077945
+  end
+
+  @doc """
+  Converts knots to km/h.
+  """
+  def knots_to_kph(knots) when is_number(knots) do
+    knots * 1.852
+  end
+
+  @doc """
   Converts inches to mm
   """
   def inches_to_mm(inches) when is_number(inches) do

@@ -72,4 +72,50 @@ defmodule Aprsme.DeviceParserTest do
       assert DeviceParser.extract_device_identifier(%{device_identifier: 123}) == nil
     end
   end
+
+  describe "extract_device_identifier/1 for Mic-E packets" do
+    # A Mic-E destination holds the encoded latitude, never a TOCALL, so it
+    # must never be used as the device identifier.
+    test "identifies the radio from the comment prefix/suffix" do
+      packet = %{
+        data_type: :mic_e,
+        destination: "S3RS2Y",
+        data_extended: %{comment: "Happy Trails ...146.52_%"}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == "APY400"
+    end
+
+    test "accepts the string data_type left by normalize_data_type/1" do
+      packet = %{
+        data_type: "mic_e_old",
+        destination: "S3RS2Y",
+        data_extended: %{comment: "]Kenwood="}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == "APK102"
+    end
+
+    test "returns nil rather than the encoded-latitude destination when unidentifiable" do
+      packet = %{
+        data_type: :mic_e,
+        destination: "T5TYR2",
+        data_extended: %{comment: "432.812MHz Andy"}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == nil
+    end
+
+    test "still prefers an already-resolved device_identifier" do
+      packet = %{device_identifier: "APK004", data_type: :mic_e, destination: "S3RS2Y"}
+      assert DeviceParser.extract_device_identifier(packet) == "APK004"
+    end
+
+    test "identifies a Mic-E radio end to end from a raw packet" do
+      raw = ~s(W5DGK-9>S3RS2Y,WIDE1-1,qAR,W5NGU-3:`|<yl k/`"6;}Happy Trails ...146.52_% )
+      {:ok, parsed} = Aprs.parse(raw)
+
+      assert DeviceParser.extract_device_identifier(parsed) == "APY400"
+    end
+  end
 end

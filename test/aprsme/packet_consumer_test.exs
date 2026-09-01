@@ -4,7 +4,6 @@ defmodule Aprsme.PacketConsumerTest do
   import Ecto.Query
   import ExUnit.CaptureLog
 
-  alias Aprs.Types.ParseError
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
   alias Aprsme.SpatialPubSub
@@ -888,9 +887,7 @@ defmodule Aprsme.PacketConsumerTest do
       assert packet_count <= 100
     end
 
-    test "inserts a packet whose data_extended is a non-Access struct (ParseError)" do
-      parse_error = struct(ParseError, error_code: :parse_error, error_message: "bad packet", raw_data: "PARSEERR>APRS")
-
+    test "inserts a packet whose data_extended is a non-Access struct" do
       events = [
         %{
           sender: "PARSEERR",
@@ -899,10 +896,10 @@ defmodule Aprsme.PacketConsumerTest do
           destination: "APRS",
           path: "WIDE1-1",
           data_type: "position",
-          # No top-level lat/lon and no position in data_extended; the
-          # ParseError struct does not implement Access, so it must not
-          # raise and must not discard the packet.
-          data_extended: parse_error,
+          # No top-level lat/lon and no position in data_extended; a struct
+          # does not implement Access, so it must not raise and must not
+          # discard the packet.
+          data_extended: %URI{scheme: "https", host: "example.test"},
           information_field: "Parse error test",
           raw_packet: "PARSEERR>APRS,WIDE1-1:Parse error test"
         }
@@ -917,7 +914,7 @@ defmodule Aprsme.PacketConsumerTest do
 
       packet = hd(packets)
       assert packet.sender == "PARSEERR"
-      # Stored without a position because ParseError carries none.
+      # Stored without a position because the struct carries none.
       assert packet.location == nil
     end
 
