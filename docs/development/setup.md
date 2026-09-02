@@ -119,7 +119,9 @@ CSS: Tailwind v4 in `assets/css/app.css` with custom dark mode and Leaflet overr
 | `mix phx.routes` | List all routes |
 | `mix ecto.migrate` | Run pending migrations |
 | `mix ecto.rollback` | Rollback last migration |
-| `mix parse_file <path>` | Parse raw APRS log file |
+
+Packet-parsing audit tasks (`mix aprs.parse_feed`, `mix aprs.parse_file`) live in
+the [aprs parser](https://github.com/aprsme/aprs) project, not here.
 
 ## Project Structure
 

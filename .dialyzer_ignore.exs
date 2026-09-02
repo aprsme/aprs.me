@@ -26,9 +26,7 @@
   # guard in the && expression can't match binary(), but the function can receive nil in practice
   {"lib/aprsme_web/live/info_live/show.ex", :guard_fail},
 
-  # Mix.Task PLT limitations: Mix.Task behaviour types and Mix.shell/0 are not available
-  # in the dialyzer PLT; also the aprs library's return type is inferred incorrectly from
-  # the compiled beam without full type specs
-  {"lib/mix/tasks/aprs.parse_file.ex"},
+  # Mix.Task PLT limitations: Mix.Task behaviour types and Mix.shell/0 are not
+  # available in the dialyzer PLT
   {"lib/mix/tasks/aprsme.user_role.ex"}
 ]
