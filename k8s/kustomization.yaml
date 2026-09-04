@@ -10,5 +10,6 @@ resources:
   - networkpolicy-web.yaml
   - networkpolicy-cluster.yaml
   - networkpolicy-metrics.yaml
-  - networkpolicy-cloudflared.yaml
+  - networkpolicy-traefik.yaml
   - networkpolicy-egress.yaml
+  - ingress.yaml

@@ -1,0 +1,26 @@
+---
+# Traefik ingress for aprs.me. TLS is terminated by Traefik with a
+# Let's Encrypt certificate via the `letsencrypt` resolver (configured on the
+# k3s-bundled Traefik in kube-system). Ingress to the pod is governed by the
+# NetworkPolicies; `aprs-allow-traefik` admits the kube-system namespace on
+# TCP 4000.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aprs
+  namespace: aprs
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: aprs.me
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: aprs
+                port:
+                  number: 4000
