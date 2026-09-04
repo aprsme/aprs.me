@@ -34,7 +34,7 @@ dialyzer/
 # Documentation
 docs/
 README.md
-CLAUDE.md
+AGENTS.md
 *.md
 LICENSE*
 CHANGELOG*
