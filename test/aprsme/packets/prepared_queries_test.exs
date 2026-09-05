@@ -653,4 +653,41 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       assert PreparedQueries.weather_callsigns([]) == MapSet.new()
     end
   end
+
+  # Both nearby queries prefilter with a geometry bounding box before the exact
+  # geodesic refinement. A box built naively from the centre longitude would
+  # exclude everything on the far side of the ±180° seam.
+  describe "antimeridian" do
+    test "get_nearby_weather_stations/4 finds a station across the seam" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "WXDATE-1",
+          base_callsign: "WXDATE",
+          lat: Decimal.new("0.0000"),
+          lon: Decimal.new("-179.9900"),
+          temperature: 70.0,
+          symbol_table_id: "/",
+          symbol_code: "_"
+        })
+
+      # 179.99E to 179.99W is ~2.2 km at the equator.
+      results = PreparedQueries.get_nearby_weather_stations(0.0, 179.99, 10.0)
+
+      assert Enum.map(results, & &1.callsign) == ["WXDATE-1"]
+    end
+
+    test "get_nearby_stations_knn/4 finds a station across the seam" do
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "DATE-1",
+          base_callsign: "DATE",
+          lat: Decimal.new("0.0000"),
+          lon: Decimal.new("-179.9900")
+        })
+
+      results = PreparedQueries.get_nearby_stations_knn(0.0, 179.99, nil, %{max_radius_km: 10})
+
+      assert Enum.map(results, & &1.callsign) == ["DATE-1"]
+    end
+  end
 end

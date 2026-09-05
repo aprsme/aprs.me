@@ -137,7 +137,6 @@ defmodule Aprsme.Packets do
       from(p in Packet)
       |> QueryBuilder.with_position()
       |> QueryBuilder.with_time_range(opts)
-      |> QueryBuilder.maybe_filter_region(opts)
       |> maybe_filter_by_callsign(opts)
       |> maybe_filter_by_bounds(bounds)
       |> select(count())
@@ -217,7 +216,6 @@ defmodule Aprsme.Packets do
 
     # Filter for weather packets at the database level
     base_query
-    |> QueryBuilder.maybe_filter_region(opts)
     |> maybe_filter_by_callsign(opts)
     |> maybe_filter_by_bounds(bounds)
     |> maybe_apply_cursor(Map.get(opts, :cursor))
@@ -417,23 +415,27 @@ defmodule Aprsme.Packets do
   interior-wildcard patterns are rejected with an empty result, so a
   match-all query can never scan the entire retained history.
 
+  A trailing `*` makes the query a prefix search. Without it the result covers
+  the station and its SSIDs only (`"W5ISP"` matches `W5ISP` and `W5ISP-1` but
+  not `W5ISPX`), matching the live mobile matcher.
+
   Results are raw `Packet` structs ordered ascending by `received_at`.
   """
   @spec get_callsign_history(String.t(), integer(), pos_integer()) :: [Packet.t()]
   def get_callsign_history(callsign, hours_back, limit \\ 1000)
       when is_binary(callsign) and is_integer(hours_back) and is_integer(limit) do
     case validate_search_prefix(callsign) do
-      {:ok, _prefix} ->
-        pattern = callsign_history_pattern(callsign)
+      {:ok, prefix} ->
         since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
 
-        Repo.all(
-          from p in Packet,
-            where: p.received_at >= ^since,
-            where: ilike(p.sender, ^pattern) or ilike(p.base_callsign, ^pattern),
-            order_by: [asc: p.received_at],
-            limit: ^limit
+        from(p in Packet,
+          where: p.received_at >= ^since,
+          where: fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "%")),
+          order_by: [asc: p.received_at],
+          limit: ^limit
         )
+        |> restrict_to_station(callsign, prefix)
+        |> Repo.all()
 
       {:error, reason} ->
         Logger.warning("Rejecting callsign history query #{inspect(callsign)}: #{inspect(reason)}")
@@ -459,15 +461,21 @@ defmodule Aprsme.Packets do
     )
   end
 
-  defp callsign_history_pattern(callsign) do
+  # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE
+  # metacharacter, so it goes into the pattern verbatim. The prefix LIKE in
+  # `get_callsign_history/3` is the part `idx_packets_upper_sender_pattern`
+  # serves; this clause only narrows its output back to the station itself
+  # plus its SSIDs, which is what the dropped `base_callsign` branch did.
+  defp restrict_to_station(query, callsign, prefix) do
     if String.contains?(callsign, "*") do
-      callsign |> escape_like() |> String.replace("*", "%")
+      query
     else
-      escape_like(callsign)
+      from p in query,
+        where:
+          fragment("upper(?::text)", p.sender) == ^prefix or
+            fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "-%"))
     end
   end
-
-  defp escape_like(value), do: String.replace(value, ~r/([%_\\])/, "\\\\\\1")
 
   @doc """
   Gets the most recent packet for a callsign regardless of type or age.
@@ -499,13 +507,16 @@ defmodule Aprsme.Packets do
 
   @doc """
   Gets the most recent weather packet for a callsign.
-  Looks for any packet containing weather data fields.
+
+  Matches the sender case-insensitively so `idx_packets_upper_sender` serves
+  the lookup; the `has_weather` flag is a residual filter on the few rows the
+  index returns.
   """
   @spec get_latest_weather_packet(String.t()) :: struct() | nil
   def get_latest_weather_packet(callsign) when is_binary(callsign) do
     query =
       from p in Packet,
-        where: p.sender == ^callsign,
+        where: fragment("upper(?::text)", p.sender) == ^Callsign.normalize(callsign),
         where: p.has_weather == true,
         order_by: [desc: p.received_at],
         limit: 1

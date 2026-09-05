@@ -3,6 +3,30 @@ defmodule Aprsme.PacketTest do
 
   alias Aprsme.Packet
 
+  doctest Packet
+
+  describe "information_field/1" do
+    test "returns everything after the first colon" do
+      packet = %Packet{raw_packet: "W5ISP-1>APRS,TCPIP*:=4042.77N/07400.36W>Test"}
+
+      assert Packet.information_field(packet) == "=4042.77N/07400.36W>Test"
+    end
+
+    test "keeps every colon after the first" do
+      packet = %Packet{raw_packet: "W5ISP>APRS::W5ISP-1  :hello{42"}
+
+      assert Packet.information_field(packet) == ":W5ISP-1  :hello{42"
+    end
+
+    test "returns nil when the raw packet has no colon" do
+      assert Packet.information_field(%Packet{raw_packet: "W5ISP-1>APRS,TCPIP*"}) == nil
+    end
+
+    test "returns nil without a raw packet" do
+      assert Packet.information_field(%Packet{}) == nil
+    end
+  end
+
   describe "extract_additional_data/2 with telemetry data" do
     test "converts string telemetry_vals to integers" do
       raw_packet = "W5ISP>APRS,TCPIP*:T#005,12.80,0.00,0.00,0.00,0.00,00000000"

@@ -14,12 +14,10 @@ defmodule Aprsme.PacketFieldWhitelist do
     base_callsign
     comment
     course
-    dao
     data
     data_type
     destination
     device_identifier
-    equipment_type
     has_position
     has_weather
     humidity
@@ -30,7 +28,6 @@ defmodule Aprsme.PacketFieldWhitelist do
     lat
     location
     lon
-    manufacturer
     message_number
     message_text
     object_name
@@ -41,7 +38,6 @@ defmodule Aprsme.PacketFieldWhitelist do
     rain_since_midnight
     raw_packet
     received_at
-    region
     sender
     snow
     speed
@@ -53,8 +49,6 @@ defmodule Aprsme.PacketFieldWhitelist do
     wind_direction
     wind_gust
     wind_speed
-    inserted_at
-    updated_at
   ]
 
   @allowed_set MapSet.new(@allowed_fields)

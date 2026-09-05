@@ -165,9 +165,7 @@ defmodule Aprsme.PacketsFixtures do
           path: Map.get(base_attrs, :path, "APRS"),
           comment: Map.get(base_attrs, :comment, "Test station #{i}"),
           symbol_code: ">",
-          symbol_table_id: "/",
-          inserted_at: now,
-          updated_at: now
+          symbol_table_id: "/"
         }
       end
 

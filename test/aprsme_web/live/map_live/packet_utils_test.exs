@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.MapLive.PacketUtilsTest do
-  use ExUnit.Case, async: true
+  use Aprsme.DataCase, async: true
 
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
@@ -308,8 +308,19 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
       refute SharedPacketUtils.has_weather_data?(regular_packet)
     end
 
-    test "has_weather_packets? returns false for non-existent callsign" do
-      # This should return false since the database call will fail in test context
+    test "has_weather_packets? matches a stored weather packet case-insensitively" do
+      insert_weather_packet!("W5ISP-1", has_weather: true)
+
+      assert PacketUtils.has_weather_packets?("w5isp-1")
+    end
+
+    test "has_weather_packets? ignores stations whose packets carry no weather" do
+      insert_weather_packet!("W5ISP-2", has_weather: false)
+
+      refute PacketUtils.has_weather_packets?("W5ISP-2")
+    end
+
+    test "has_weather_packets? returns false for a callsign with no packets" do
       refute PacketUtils.has_weather_packets?("NONEXISTENT")
     end
 
@@ -405,5 +416,19 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
 
       assert SharedPacketUtils.generate_callsign(packet) == "TEST"
     end
+  end
+
+  defp insert_weather_packet!(sender, has_weather: has_weather) do
+    {base_callsign, ssid} = Aprsme.Callsign.extract_parts(sender)
+
+    Repo.insert!(%Aprsme.Packet{
+      sender: sender,
+      base_callsign: base_callsign,
+      ssid: ssid,
+      data_type: "weather",
+      received_at: DateTime.truncate(DateTime.utc_now(), :second),
+      temperature: 72.0,
+      has_weather: has_weather
+    })
   end
 end

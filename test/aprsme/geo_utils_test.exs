@@ -112,6 +112,61 @@ defmodule Aprsme.GeoUtilsTest do
     end
   end
 
+  describe "radius_envelope/3" do
+    test "brackets the centre point" do
+      {west, south, east, north} = GeoUtils.radius_envelope(33.0, -96.0, 50_000)
+
+      assert west < -96.0
+      assert east > -96.0
+      assert south < 33.0
+      assert north > 33.0
+    end
+
+    test "widens longitude faster than latitude away from the equator" do
+      {west, south, east, north} = GeoUtils.radius_envelope(60.0, 0.0, 50_000)
+
+      assert east - west > north - south
+    end
+
+    test "clamps latitude at the poles" do
+      {west, south, east, north} = GeoUtils.radius_envelope(89.9, 10.0, 100_000)
+
+      assert north == 90.0
+      assert south > 88.0
+      # Every meridian is within the circle once the box touches the pole.
+      assert {west, east} == {-180.0, 180.0}
+    end
+
+    test "returns the full longitude range when the box would cross the antimeridian" do
+      assert {-180.0, _, 180.0, _} = GeoUtils.radius_envelope(0.0, 179.99, 10_000)
+      assert {-180.0, _, 180.0, _} = GeoUtils.radius_envelope(0.0, -179.99, 10_000)
+    end
+
+    test "returns the full longitude range when the radius spans more than a hemisphere" do
+      assert {-180.0, _, 180.0, _} = GeoUtils.radius_envelope(0.0, 0.0, 25_000_000)
+    end
+  end
+
+  describe "property: radius_envelope" do
+    # The envelope is only sound as an `ST_DWithin` prefilter if it is a strict
+    # superset of the geodesic circle. Both edges of the box must therefore sit
+    # at least `radius` away from the centre.
+    property "every edge is at least the radius away from the centre" do
+      check all(
+              lat <- float(min: -80.0, max: 80.0),
+              lon <- float(min: -150.0, max: 150.0),
+              radius <- integer(1_000..200_000)
+            ) do
+        {west, south, east, north} = GeoUtils.radius_envelope(lat, lon, radius)
+
+        assert GeoUtils.haversine_distance(lat, lon, north, lon) >= radius
+        assert GeoUtils.haversine_distance(lat, lon, south, lon) >= radius
+        assert GeoUtils.haversine_distance(lat, lon, lat, east) >= radius
+        assert GeoUtils.haversine_distance(lat, lon, lat, west) >= radius
+      end
+    end
+  end
+
   describe "property: haversine_distance" do
     property "is always non-negative for numeric inputs" do
       check all(

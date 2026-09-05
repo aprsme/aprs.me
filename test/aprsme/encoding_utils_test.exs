@@ -42,7 +42,7 @@ defmodule Aprsme.EncodingUtilsTest do
 
   describe "sanitize_packet/1" do
     test "sanitizes string values in data map" do
-      invalid_info = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
+      invalid_bits = <<72, 101, 108, 108, 111, 211, 87, 111, 114, 108, 100>>
 
       packet = %Packet{
         id: "test-id",
@@ -52,64 +52,37 @@ defmodule Aprsme.EncodingUtilsTest do
         data_type: :position,
         base_callsign: "TEST",
         ssid: "1",
-        data: %{"information_field" => invalid_info, "radiorange" => "0050"},
-        data_extended: %{comment: "Valid comment"}
+        data: %{"telemetry_bits" => invalid_bits, "radiorange" => "0050"}
       }
 
       sanitized = EncodingUtils.sanitize_packet(packet)
 
-      assert String.valid?(sanitized.data["information_field"])
-      assert String.contains?(sanitized.data["information_field"], "Hello")
-      assert String.contains?(sanitized.data["information_field"], "World")
+      assert String.valid?(sanitized.data["telemetry_bits"])
+      assert String.contains?(sanitized.data["telemetry_bits"], "Hello")
+      assert String.contains?(sanitized.data["telemetry_bits"], "World")
       # Non-string values in data map are preserved
       assert sanitized.data["radiorange"] == "0050"
     end
 
-    test "sanitizes comment in data_extended" do
-      invalid_comment = <<85, 78, 73, 211, 78, 32, 80, 65, 78, 65, 77, 69, 209, 65>>
+    test "leaves a packet without a data map alone" do
+      packet = %Packet{id: "test-id", sender: "TEST-1", data: nil}
 
-      packet = %Packet{
-        id: "test-id",
-        sender: "TEST-1",
-        path: "TCPIP*",
-        destination: "APX100",
-        data_type: :position,
-        base_callsign: "TEST",
-        ssid: "1",
-        data_extended: %{comment: invalid_comment}
-      }
-
-      sanitized = EncodingUtils.sanitize_packet(packet)
-
-      assert String.valid?(sanitized.data_extended.comment)
-      assert String.contains?(sanitized.data_extended.comment, "UNI")
+      assert EncodingUtils.sanitize_packet(packet).data == nil
     end
 
-    test "handles packet with nil data_extended" do
-      packet = %Packet{
-        id: "test-id",
-        sender: "TEST-1",
-        path: "TCPIP*",
-        destination: "APX100",
-        data_type: :position,
-        base_callsign: "TEST",
-        ssid: "1",
-        data_extended: nil
-      }
+    test "passes a non-map data value through untouched" do
+      packet = %Packet{id: "test-id", sender: "TEST-1", data: "not-a-map"}
 
-      sanitized = EncodingUtils.sanitize_packet(packet)
-
-      assert sanitized.data_extended == nil
+      assert EncodingUtils.sanitize_packet(packet).data == "not-a-map"
     end
   end
 
-  # sanitize_data_extended/1 is private; it is reached through sanitize_packet/1,
-  # which applies it to the packet's `:data_extended` field.
+  # `data_extended` is a parser attr, not a stored column: the consumer drops it
+  # before insert, so only in-flight attrs maps ever carry it.
+  # sanitize_data_extended/1 is private and reached through sanitize_packet/1.
   describe "sanitize_packet/1 data_extended sanitization" do
     test "passes nil data_extended through unchanged" do
-      # Plain maps route nil around the sanitizer; %Packet{} hands nil to it directly.
       assert EncodingUtils.sanitize_packet(%{data_extended: nil}).data_extended == nil
-      assert EncodingUtils.sanitize_packet(%Packet{data_extended: nil}).data_extended == nil
     end
 
     test "sanitizes string-keyed comment in data_extended map" do

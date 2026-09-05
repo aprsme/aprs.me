@@ -15,15 +15,12 @@ defmodule Aprsme.PacketSanitizer do
     data_type: 50,
     symbol_code: 5,
     symbol_table_id: 5,
-    region: 50,
     timestamp: 50,
     message_number: 20,
     addressee: 50,
 
     # These fields can be longer but still have sanity limits
     path: 500,
-    manufacturer: 100,
-    equipment_type: 100,
     device_identifier: 255,
     item_name: 100,
     object_name: 100,
@@ -36,10 +33,8 @@ defmodule Aprsme.PacketSanitizer do
 
   # Max lengths for string values inside the JSONB `data` map
   @data_string_max_lengths %{
-    "information_field" => 5000,
     "radiorange" => 1000,
-    "telemetry_bits" => 1000,
-    "format" => 100
+    "telemetry_bits" => 1000
   }
 
   @doc """

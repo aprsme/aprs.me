@@ -9,19 +9,25 @@ Core domain for APRS packet storage, retrieval, querying, and management.
 
 ## Schema: `Aprsme.Packet` (`lib/aprsme/packet.ex`)
 
-The `packets` table is **daily-partitioned** on `received_at`. Composite primary key: `{id, received_at}`.
+The `packets` table is **daily-partitioned** on `received_at`. Uniqueness and `ON CONFLICT` dedup come from
+`packets_received_at_id_uidx UNIQUE (received_at, id)`; there is no declared primary key, because leading with the
+content-hash `id` made every insert land on a random B-tree leaf (see `20260905000000_packet_index_diet`).
 
 ### Key Field Groups
 
 | Group | Fields |
 |---|---|
 | **Identity** | `id`, `sender` (callsign), `base_callsign`, `ssid`, `destination`, `path` |
-| **Position** | `lat` (decimal), `lon` (decimal), `location` (PostGIS geometry), `has_position` (boolean), `dao` (map) |
+| **Position** | `lat` (decimal), `lon` (decimal), `location` (PostGIS geometry), `has_position` (boolean) |
+| **Movement** | `course`, `speed`, `altitude` |
 | **Symbol** | `symbol_code`, `symbol_table_id` |
 | **Weather** | `temperature`, `humidity`, `wind_speed`, `wind_direction`, `wind_gust`, `pressure`, `rain_1h`, `rain_24h`, `rain_since_midnight`, `snow`, `has_weather` |
-| **Equipment** | `manufacturer`, `equipment_type`, `course`, `speed`, `altitude` |
 | **Messaging** | `addressee`, `message_text`, `message_number` |
-| **Other** | `data_type`, `region`, `comment`, `raw_packet`, `device_identifier`, `data` (JSONB) |
+| **Other** | `data_type`, `comment`, `raw_packet`, `device_identifier`, `data` (JSONB) |
+
+The APRS information field is **not** stored: `Aprsme.Packet.information_field/1` derives it from `raw_packet`
+(everything after the first `:`). Equipment identification comes from the device cache keyed on
+`device_identifier`, not from packet columns.
 
 ### Changeset Pipeline
 
@@ -30,7 +36,9 @@ The `changeset/2` function auto-computes:
 - `location` PostGIS point from lat/lon
 - Symbol normalization
 - Course/wind_direction normalization
-- Display-only fields swept into `data` JSONB column
+- Display-only fields swept into `data` JSONB: `telemetry_seq`, `telemetry_vals`, `telemetry_bits`, `phg_power`,
+  `phg_height`, `phg_gain`, `phg_directivity`, `radiorange`, `posresolution`, `position_ambiguity`, `luminosity`,
+  and `rain_midnight`
 
 ## Schema: `Aprsme.BadPacket` (`lib/aprsme/bad_packet.ex`)
 
@@ -71,7 +79,7 @@ Failed packets stored in `badpackets` table:
 ## Submodules
 
 ### QueryBuilder (`lib/aprsme/packets/query_builder.ex`)
-Composable Ecto query helpers: `with_position/1`, `for_callsign/2`, `within_bounds/2`, `with_time_range/2`, `maybe_filter_region/2`, `with_coordinates/1`, `select_map_fields/1`, `weather_packets/1`.
+Composable Ecto query helpers: `with_position/1`, `for_callsign/2`, `within_bounds/2`, `with_time_range/2`, `with_coordinates/1`, `select_map_fields/1`, `weather_packets/1`.
 
 ### PreparedQueries (`lib/aprsme/packets/prepared_queries.ex`)
 High-performance prepared statements for hot paths: KNN nearby stations, nearby weather stations, batch latest-packet/position lookups, weather-callsign lookups.

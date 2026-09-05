@@ -65,7 +65,7 @@
         <div class="px-6 py-6">
           <% dt =
             AprsmeWeb.TimeHelpers.to_datetime(
-              Map.get(@weather_packet, :inserted_at) || Map.get(@weather_packet, "inserted_at")
+              Map.get(@weather_packet, :received_at) || Map.get(@weather_packet, "received_at")
             ) %>
           <div class="flex items-center mb-3">
             <div class="flex-shrink-0">
@@ -92,7 +92,7 @@
               <dd class="mt-1 text-sm font-semibold">
                 <%= if dt do %>
                   {Calendar.strftime(dt, "%Y-%m-%d %H:%M:%S UTC")} ({AprsmeWeb.TimeHelpers.time_ago_in_words(dt)})<br />
-                  <%!-- <span class="text-xs text-gray-500">{Calendar.strftime(dt, "%Y-%m-%d %H:%M:%S %Z")} local time at {Map.get(@weather_packet, :region) || Map.get(@weather_packet, "region") || "Unknown location"} [?]</span> --%>
+                  <%!-- <span class="text-xs text-gray-500">{Calendar.strftime(dt, "%Y-%m-%d %H:%M:%S %Z")} local time [?]</span> --%>
                 <% else %>
                   {gettext("Unknown")}
                 <% end %>

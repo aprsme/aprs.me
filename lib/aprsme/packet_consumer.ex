@@ -507,6 +507,13 @@ defmodule Aprsme.PacketConsumer do
     # Detect and set item/object fields
     attrs = detect_item_or_object(attrs)
 
+    # Object/item detection is the last reader of `information_field`. Drop it
+    # here rather than in the insert whitelist: `base_attrs` below feeds both
+    # the insert row and the broadcast payload, and that payload is copied once
+    # per BEAM `send` on the way to every connected client. It is derived from
+    # `raw_packet` on read via `Aprsme.Packet.information_field/1`.
+    attrs = Map.drop(attrs, [:information_field, "information_field"])
+
     # Sanitize packet data (truncate + encoding) in one pass
     attrs = Aprsme.PacketSanitizer.sanitize_packet_with_encoding(attrs)
 
@@ -538,8 +545,6 @@ defmodule Aprsme.PacketConsumer do
     insert_attrs =
       base_attrs
       |> create_location_geometry()
-      |> Map.put(:inserted_at, current_time)
-      |> Map.put(:updated_at, current_time)
       |> Map.put(:id, packet_id)
       |> remove_non_schema_fields()
 
@@ -611,8 +616,12 @@ defmodule Aprsme.PacketConsumer do
     end
   end
 
+  # The parser hands us `information_field` at the top level; the field
+  # whitelist strips it before insert because it is derived from `raw_packet`
+  # on read (`Aprsme.Packet.information_field/1`). Object and item detection
+  # runs before the whitelist, so it reads the attr directly.
   defp object_packet?(attrs) do
-    info_field = get_in(attrs, [:data, "information_field"])
+    info_field = attrs[:information_field]
 
     attrs[:data_type] == "object" or attrs["data_type"] == "object" or
       (is_binary(info_field) and String.starts_with?(info_field, ";"))
@@ -623,7 +632,7 @@ defmodule Aprsme.PacketConsumer do
   end
 
   defp apply_object_fields(attrs) do
-    info_field = get_in(attrs, [:data, "information_field"])
+    info_field = attrs[:information_field]
 
     object_name =
       extract_object_name(attrs) ||

@@ -53,6 +53,51 @@ defmodule Aprsme.GeoUtils do
     end
   end
 
+  # Conservative metres per degree of latitude. WGS84 ranges from 110 574 m at
+  # the equator to 111 694 m at the poles; using a value below the minimum makes
+  # `radius_envelope/3` a strict superset of the geodesic circle, so the
+  # bounding-box prefilter can never drop a row the exact `ST_DWithin`
+  # refinement would have kept.
+  @meters_per_degree 110_000
+
+  @doc """
+  Bounding box `{west, south, east, north}` in degrees that contains every point
+  within `radius_meters` of `{lat, lon}`.
+
+  Intended as a cheap geometry prefilter (`location && ST_MakeEnvelope(...)`)
+  ahead of an exact `ST_DWithin(...::geography, ...)` refinement, so it is
+  deliberately generous: latitude is clamped to the poles and the full
+  longitude range is returned whenever the box would cross the antimeridian or
+  the longitude span exceeds a hemisphere.
+
+  ## Examples
+
+      iex> Aprsme.GeoUtils.radius_envelope(0.0, 179.99, 10_000)
+      {-180.0, -0.09090909090909091, 180.0, 0.09090909090909091}
+  """
+  @spec radius_envelope(number(), number(), number()) :: {float(), float(), float(), float()}
+  def radius_envelope(lat, lon, radius_meters) when is_number(lat) and is_number(lon) and is_number(radius_meters) do
+    lat_delta = radius_meters / @meters_per_degree
+    south = max(lat - lat_delta, -90.0) * 1.0
+    north = min(lat + lat_delta, 90.0) * 1.0
+
+    # A degree of longitude shrinks towards the poles, so scale by the widest
+    # parallel the box touches rather than by the centre latitude.
+    lon_delta = lon_delta(lat_delta, max(abs(south), abs(north)))
+
+    if lon_delta >= 180.0 or lon - lon_delta < -180.0 or lon + lon_delta > 180.0 do
+      {-180.0, south, 180.0, north}
+    else
+      {lon - lon_delta, south, lon + lon_delta, north}
+    end
+  end
+
+  defp lon_delta(_lat_delta, max_abs_lat) when max_abs_lat >= 90.0, do: 180.0
+
+  defp lon_delta(lat_delta, max_abs_lat) do
+    lat_delta / :math.cos(max_abs_lat * :math.pi() / 180)
+  end
+
   # Known no-GPS-fix default positions: D-STAR/Fusion radios beacon exactly
   # 50.000, -3.000; some trackers emit 0, 0. Hundreds of stations stack on
   # these points, so map display paths skip them (the DB map query filters

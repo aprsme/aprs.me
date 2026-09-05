@@ -13,10 +13,9 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
       destination: "APN382",
       path: "WIDE1-1",
       data_type: "position",
-      data: %{"information_field" => "raw data"},
+      data: %{},
       raw_packet: "K5ABC-9>APN382,WIDE1-1:!3000.00N/09500.00W>test",
       received_at: ~U[2024-01-15 12:00:00Z],
-      region: "US",
       has_position: true,
       lat: 30.5,
       lon: -95.0,
@@ -38,13 +37,9 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
       rain_24h: nil,
       rain_since_midnight: nil,
       device_identifier: nil,
-      manufacturer: nil,
-      equipment_type: nil,
       addressee: nil,
       message_text: nil,
-      message_number: nil,
-      inserted_at: ~N[2024-01-15 12:00:00],
-      updated_at: ~N[2024-01-15 12:00:00]
+      message_number: nil
     }
 
     struct(Packet, Map.merge(defaults, attrs))
@@ -71,14 +66,25 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
       assert result.data.callsign == "K5ABC"
     end
 
-    test "extracts information_field from data map" do
+    test "derives information_field from raw_packet after the first colon" do
       result = CallsignJSON.render("show.json", %{packet: base_packet()})
-      assert result.data.information_field == "raw data"
+
+      assert result.data.information_field == "!3000.00N/09500.00W>test"
     end
 
-    test "handles nil data map without crashing" do
-      result = CallsignJSON.render("show.json", %{packet: base_packet(%{data: nil})})
+    test "returns nil information_field when raw_packet is nil" do
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{raw_packet: nil})})
+
       assert result.data.information_field == nil
+    end
+
+    test "retains region and timestamps as compatibility fields" do
+      packet = base_packet()
+      result = CallsignJSON.render("show.json", %{packet: packet})
+
+      assert result.data.region == nil
+      assert result.data.inserted_at == packet.received_at
+      assert result.data.updated_at == packet.received_at
     end
 
     test "includes position with altitude/course/speed when present" do
@@ -188,20 +194,6 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
     test "returns nil equipment when no equipment data" do
       result = CallsignJSON.render("show.json", %{packet: base_packet()})
       assert result.data.equipment == nil
-    end
-
-    test "includes manufacturer/equipment_type when set (no device cache hit)" do
-      packet =
-        base_packet(%{
-          manufacturer: "Yaesu",
-          equipment_type: "FT1D",
-          # "" avoids a DeviceCache.lookup_device/1 call (nil/"" short-circuits).
-          device_identifier: ""
-        })
-
-      result = CallsignJSON.render("show.json", %{packet: packet})
-      assert result.data.equipment.manufacturer == "Yaesu"
-      assert result.data.equipment.equipment_type == "FT1D"
     end
   end
 end

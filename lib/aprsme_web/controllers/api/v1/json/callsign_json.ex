@@ -31,10 +31,11 @@ defmodule AprsmeWeb.Api.V1.CallsignJSON do
       destination: packet.destination,
       path: packet.path,
       data_type: packet.data_type,
-      information_field: get_in(packet.data || %{}, ["information_field"]),
+      information_field: Packet.information_field(packet),
       raw_packet: sanitize_raw_packet(packet.raw_packet),
       received_at: packet.received_at,
-      region: packet.region,
+      # Retained for API compatibility after the region column was dropped.
+      region: nil,
       position: position_json(packet),
       symbol: symbol_json(packet),
       comment: packet.comment,
@@ -44,8 +45,10 @@ defmodule AprsmeWeb.Api.V1.CallsignJSON do
       equipment: equipment_json(packet),
       message: message_json(packet),
       has_position: packet.has_position,
-      inserted_at: packet.inserted_at,
-      updated_at: packet.updated_at
+      # Retained for API compatibility after the timestamp columns were dropped.
+      inserted_at: packet.received_at,
+      # Retained for API compatibility after the timestamp columns were dropped.
+      updated_at: packet.received_at
     }
   end
 
@@ -109,8 +112,6 @@ defmodule AprsmeWeb.Api.V1.CallsignJSON do
     equipment_data =
       %{}
       |> maybe_add(:device_identifier, packet.device_identifier)
-      |> maybe_add(:manufacturer, packet.manufacturer)
-      |> maybe_add(:equipment_type, packet.equipment_type)
       |> add_device_attributes(device)
 
     case equipment_data do

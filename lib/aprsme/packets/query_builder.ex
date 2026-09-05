@@ -120,20 +120,6 @@ defmodule Aprsme.Packets.QueryBuilder do
   end
 
   @doc """
-  Filters by region if provided in options.
-  """
-  @spec maybe_filter_region(Ecto.Query.t(), map() | keyword()) :: Ecto.Query.t()
-  def maybe_filter_region(query, opts) when is_list(opts) do
-    maybe_filter_region(query, Map.new(opts))
-  end
-
-  def maybe_filter_region(query, %{region: region}) when not is_nil(region) do
-    from p in query, where: p.region == ^region
-  end
-
-  def maybe_filter_region(query, _), do: query
-
-  @doc """
   Filters by map bounds using bounding box coordinates.
 
   ## Example

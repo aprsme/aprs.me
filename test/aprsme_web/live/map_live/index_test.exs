@@ -112,7 +112,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
           lat: 39.8283,
           lon: -98.5795,
           received_at: two_hours_ago,
-          inserted_at: two_hours_ago,
           has_position: true,
           comment: "Historical packet 1"
         },
@@ -127,7 +126,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
           lat: 40.0,
           lon: -99.0,
           received_at: one_hour_ago,
-          inserted_at: one_hour_ago,
           has_position: true,
           comment: "Historical packet 2"
         }

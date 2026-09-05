@@ -106,6 +106,9 @@ defmodule Aprsme.PacketConsumerTest do
   end
 
   describe "item/object detection" do
+    # Detection reads the top-level `information_field` parser attr. It is no
+    # longer copied into `data`, so this is the only source available before the
+    # field whitelist strips it.
     test "detects object via info_field prefix ';'" do
       events = [
         %{
@@ -116,8 +119,7 @@ defmodule Aprsme.PacketConsumerTest do
           destination: "APRS",
           path: "WIDE1-1",
           information_field: ";MYOBJ    *192200z3500.00N/07500.00W#Test",
-          raw_packet: "INFOBJ-1>APRS",
-          data: %{"information_field" => ";MYOBJ    *192200z3500.00N/07500.00W#Test"}
+          raw_packet: "INFOBJ-1>APRS"
         }
       ]
 
@@ -126,6 +128,11 @@ defmodule Aprsme.PacketConsumerTest do
       Process.sleep(50)
 
       assert new_state.batch == []
+
+      packet = Repo.one(from p in Packet, where: p.sender == "INFOBJ-1")
+      assert packet.is_object
+      assert packet.object_name == "MYOBJ"
+      refute Map.has_key?(packet.data, "information_field")
     end
 
     test "detects item via :itemname" do
@@ -367,7 +374,6 @@ defmodule Aprsme.PacketConsumerTest do
           lon: -96.0,
           data_extended: %{some: "junk"},
           information_field: ";REGEXNAME*192200z3500.00N/07500.00W#Test",
-          data: %{"information_field" => ";REGEXNAME*192200z3500.00N/07500.00W#Test"},
           raw_packet: "OBJ-RG>APRS"
         }
       ]
@@ -605,6 +611,41 @@ defmodule Aprsme.PacketConsumerTest do
       assert packet.sender == "MyItem", "Expected sender to be item name MyItem, got #{packet.sender}"
       assert packet.latitude == 35.0
       assert packet.longitude == -75.0
+    end
+  end
+
+  describe "broadcast payload" do
+    test "omits information_field, which is derivable from raw_packet" do
+      bounds = %{north: 40.0, south: 30.0, east: -70.0, west: -80.0}
+      subscribe_to_bounds(bounds)
+
+      raw = "PAYLOAD-1>APRS,WIDE1-1:!3500.00N/07500.00W>Test"
+
+      events = [
+        %{
+          sender: "PAYLOAD-1",
+          lat: 35.0,
+          lon: -75.0,
+          data_type: "position",
+          destination: "APRS",
+          path: "WIDE1-1",
+          information_field: "!3500.00N/07500.00W>Test",
+          raw_packet: raw
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+
+      packet = receive_spatial_packet()
+
+      # This term is copied on every BEAM send between the consumer,
+      # SpatialPubSub and each subscribed client, so it must not carry a string
+      # that is already inside raw_packet.
+      refute Map.has_key?(packet, :information_field)
+      refute Map.has_key?(packet.data || %{}, "information_field")
+      assert Packet.information_field(packet) == "!3500.00N/07500.00W>Test"
     end
   end
 

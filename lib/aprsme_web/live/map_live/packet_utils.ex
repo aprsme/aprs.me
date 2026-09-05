@@ -38,24 +38,16 @@ defmodule AprsmeWeb.MapLive.PacketUtils do
     end
   end
 
+  # `has_weather` is set by the ingest pipeline for exactly the packets the old
+  # 11-way `IS NOT NULL` disjunction matched, and `upper(sender)` matches the
+  # `idx_packets_upper_sender` expression index, so this is an index-only probe
+  # instead of a scan over every packet from the station.
   defp build_weather_check_query(callsign) do
+    normalized = Aprsme.Callsign.normalize(callsign)
+
     from p in Aprsme.Packet,
-      where: p.sender == ^callsign,
-      where:
-        fragment(
-          "? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL OR ?->>'luminosity' IS NOT NULL OR ?->>'rain_midnight' IS NOT NULL",
-          p.temperature,
-          p.humidity,
-          p.pressure,
-          p.wind_direction,
-          p.wind_speed,
-          p.wind_gust,
-          p.rain_1h,
-          p.rain_24h,
-          p.snow,
-          p.data,
-          p.data
-        ),
+      where: fragment("upper(?::text)", p.sender) == ^normalized,
+      where: p.has_weather == true,
       select: fragment("1"),
       limit: 1
   end

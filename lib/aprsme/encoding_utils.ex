@@ -209,11 +209,7 @@ defmodule Aprsme.EncodingUtils do
         other -> other
       end
 
-    %{
-      packet
-      | data: sanitized_data,
-        data_extended: sanitize_data_extended(packet.data_extended)
-    }
+    %{packet | data: sanitized_data}
   end
 
   def sanitize_packet(packet) when is_map(packet) do
@@ -231,13 +227,10 @@ defmodule Aprsme.EncodingUtils do
     :sender,
     :base_callsign,
     :ssid,
-    :manufacturer,
-    :equipment_type,
     :message_text,
     :addressee,
     :symbol_code,
     :symbol_table_id,
-    :dao,
     :timestamp,
     :device_identifier
   ]

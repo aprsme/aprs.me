@@ -389,11 +389,11 @@ defmodule AprsmeWeb.InfoLive.Show do
         sender as digipeater,
         location::geography as dig_loc
       FROM packets
-      WHERE sender IN (
+      WHERE upper(sender::text) IN (
         SELECT DISTINCT
           substring(path from '([A-Z0-9]+-?[0-9]*)\\*')
         FROM packets
-        WHERE sender = $1
+        WHERE upper(sender::text) = $1
           AND received_at >= $2
           AND path IS NOT NULL
           AND path != ''
@@ -420,7 +420,7 @@ defmodule AprsmeWeb.InfoLive.Show do
           ELSE NULL
         END as first_digipeater
       FROM packets
-      WHERE sender = $1
+      WHERE upper(sender::text) = $1
         AND received_at >= $2
         AND path IS NOT NULL
         AND path != ''
@@ -430,7 +430,8 @@ defmodule AprsmeWeb.InfoLive.Show do
     longest_paths AS (
       SELECT DISTINCT ON (pp.first_digipeater)
         pp.first_digipeater,
-        pp.id as longest_path_packet_id
+        pp.id as longest_path_packet_id,
+        pp.received_at as longest_path_received_at
       FROM parsed_paths pp
       WHERE pp.first_digipeater IS NOT NULL
         AND pp.lat IS NOT NULL
@@ -450,11 +451,12 @@ defmodule AprsmeWeb.InfoLive.Show do
         MIN(pp.received_at) as first_heard,
         MAX(pp.received_at) as last_heard,
         COUNT(*) as packet_count,
-        lp.longest_path_packet_id
+        lp.longest_path_packet_id,
+        lp.longest_path_received_at
       FROM parsed_paths pp
       LEFT JOIN longest_paths lp ON lp.first_digipeater = pp.first_digipeater
       WHERE pp.first_digipeater IS NOT NULL
-      GROUP BY pp.first_digipeater, lp.longest_path_packet_id
+      GROUP BY pp.first_digipeater, lp.longest_path_packet_id, lp.longest_path_received_at
     )
     SELECT
       ds.digipeater,
@@ -468,7 +470,11 @@ defmodule AprsmeWeb.InfoLive.Show do
         ELSE NULL
       END as longest_distance_km
     FROM digipeater_stats ds
-    LEFT JOIN packets p ON p.id = ds.longest_path_packet_id
+    -- Both key columns: packets is keyed (received_at, id), so naming
+    -- received_at lets the join use the unique index and prune partitions.
+    LEFT JOIN packets p
+      ON p.id = ds.longest_path_packet_id
+      AND p.received_at = ds.longest_path_received_at
     LEFT JOIN digipeater_location dl ON dl.digipeater = ds.digipeater
     ORDER BY ds.last_heard DESC
     LIMIT 50
@@ -497,7 +503,7 @@ defmodule AprsmeWeb.InfoLive.Show do
       -- Get the most recent location for the digipeater (cached once)
       SELECT location::geography as dig_loc
       FROM packets
-      WHERE sender = $1
+      WHERE upper(sender::text) = $1
         AND location IS NOT NULL
       ORDER BY received_at DESC
       LIMIT 1

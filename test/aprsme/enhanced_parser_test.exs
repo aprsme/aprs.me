@@ -132,7 +132,7 @@ defmodule Aprsme.EnhancedParserTest do
       assert result[:data]["phg_directivity"] == 0
     end
 
-    test "collect_into_data_map sweeps all 14 fields into data" do
+    test "collect_into_data_map sweeps display-only fields into data" do
       attrs = %{
         sender: "W1AW",
         base_callsign: "W1AW",
@@ -153,15 +153,17 @@ defmodule Aprsme.EnhancedParserTest do
 
       # These fields should be in the data map, not at top level
       assert result[:data]["phg_power"] == 25
-      assert result[:data]["format"] == "uncompressed"
       assert result[:data]["posresolution"] == 18.52
       assert result[:data]["position_ambiguity"] == 0
 
       # They should NOT be at top level
       refute Map.has_key?(result, :phg_power)
-      refute Map.has_key?(result, :format)
       refute Map.has_key?(result, :posresolution)
       refute Map.has_key?(result, :position_ambiguity)
+
+      # `format` is not stored anywhere any more: nothing read it.
+      refute Map.has_key?(result, :format)
+      refute Map.has_key?(result[:data], "format")
     end
 
     test "telemetry fields are moved into data map" do

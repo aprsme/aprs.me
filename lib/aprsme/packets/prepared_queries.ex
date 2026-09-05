@@ -6,6 +6,7 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   import Ecto.Query
 
+  alias Aprsme.GeoUtils
   alias Aprsme.Packet
   alias Aprsme.Repo
 
@@ -138,11 +139,18 @@ defmodule Aprsme.Packets.PreparedQueries do
     # Build point for KNN search
     point = %Geo.Point{coordinates: {lon, lat}, srid: 4326}
 
+    # `&&` against the envelope is a bounding-box test the partial geometry
+    # GiST index (`idx_packets_location`) can answer; `ST_DWithin(::geography)`
+    # then refines the superset to the exact geodesic circle. Without the
+    # prefilter only a geography GiST index could serve this predicate.
+    {west, south, east, north} = GeoUtils.radius_envelope(lat, lon, max_radius_meters)
+
     base_query =
       from(p in Packet,
         where: p.has_position == true,
         where: p.received_at >= ^cutoff_time,
         where: not is_nil(p.location),
+        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
         where: fragment("ST_DWithin(?::geography, ?::geography, ?)", p.location, ^point, ^max_radius_meters),
         distinct: p.base_callsign,
         order_by: [
@@ -253,6 +261,11 @@ defmodule Aprsme.Packets.PreparedQueries do
     # Build point for spatial query
     point = %Geo.Point{coordinates: {lon, lat}, srid: 4326}
 
+    # Bounding-box prefilter served by `idx_packets_weather_location`
+    # (partial GiST on location WHERE has_weather); the geodesic
+    # `ST_DWithin(::geography)` below refines the superset.
+    {west, south, east, north} = GeoUtils.radius_envelope(lat, lon, radius_meters)
+
     # Query: Find weather stations within radius and time window
     # Use DISTINCT ON base_callsign to deduplicate SSIDs (gets most recent)
     query =
@@ -260,6 +273,7 @@ defmodule Aprsme.Packets.PreparedQueries do
         where: p.has_weather == true,
         where: p.has_position == true,
         where: p.received_at >= ^cutoff_time,
+        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
         where:
           fragment(
             "ST_DWithin(?::geography, ?::geography, ?)",

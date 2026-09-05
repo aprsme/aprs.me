@@ -2,8 +2,6 @@ defmodule Aprsme.Packet do
   @moduledoc false
   use Ecto.Schema
 
-  alias Aprsme.DataExtended
-
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
@@ -15,7 +13,6 @@ defmodule Aprsme.Packet do
     field(:sender, :string)
     field(:ssid, :string)
     field(:received_at, :utc_datetime)
-    field(:region, :string)
     field(:lat, :decimal)
     field(:lon, :decimal)
     field(:location, Geo.PostGIS.Geometry)
@@ -43,9 +40,7 @@ defmodule Aprsme.Packet do
     field(:rain_since_midnight, :float)
     field(:snow, :float)
 
-    # Equipment/status information
-    field(:manufacturer, :string)
-    field(:equipment_type, :string)
+    # Movement
     field(:course, :integer)
     field(:speed, :float)
     field(:altitude, :float)
@@ -67,16 +62,48 @@ defmodule Aprsme.Packet do
     field(:object_name, :string)
     field(:is_item, :boolean, default: false)
     field(:is_object, :boolean, default: false)
-
-    # DAO (Datum As Offset) extension for extra position precision
-    field(:dao, :map)
-
-    embeds_one(:data_extended, DataExtended)
-
-    timestamps(type: :utc_datetime)
   end
 
   @type t :: %__MODULE__{}
+
+  @doc """
+  The APRS information field: everything in `raw_packet` after the first `:`.
+
+  This used to be stored a second time as `data["information_field"]`, which
+  cost ~90 B/row on disk and in every in-memory broadcast copy of the packet.
+  Deriving it from `raw_packet` is one `:binary.split/2`.
+
+  Returns `nil` when there is no raw packet or it carries no `:`.
+
+  ## Examples
+
+      iex> Aprsme.Packet.information_field(%{raw_packet: "N0CALL>APRS,TCPIP*:!4903.50N/07201.75W-Hi"})
+      "!4903.50N/07201.75W-Hi"
+
+      iex> Aprsme.Packet.information_field(%{raw_packet: "N0CALL>APRS::N0CALL-1 :hi{1"})
+      ":N0CALL-1 :hi{1"
+
+      iex> Aprsme.Packet.information_field(%{raw_packet: "no colon here"})
+      nil
+
+      iex> Aprsme.Packet.information_field(%{raw_packet: nil})
+      nil
+  """
+  @spec information_field(map()) :: String.t() | nil
+  def information_field(packet) when is_map(packet) do
+    packet
+    |> Map.get(:raw_packet)
+    |> split_information_field()
+  end
+
+  defp split_information_field(raw) when is_binary(raw) do
+    case :binary.split(raw, ":") do
+      [_header, information] -> information
+      _no_colon -> nil
+    end
+  end
+
+  defp split_information_field(_raw), do: nil
 
   @doc """
   Extracts additional data from the raw packet and data_extended structure
@@ -135,9 +162,12 @@ defmodule Aprsme.Packet do
     |> Map.merge(radio_range_data)
   end
 
-  # Fields that get swept into the JSONB `data` column
+  # Fields that get swept into the JSONB `data` column. `information_field` is
+  # deliberately absent: it is a verbatim substring of `raw_packet`, so
+  # `information_field/1` derives it instead of storing it twice. The consumer's
+  # field whitelist drops the top-level attr before insert.
   @data_fields ~w[telemetry_seq telemetry_vals telemetry_bits phg_power phg_height
-    phg_gain phg_directivity radiorange information_field format posresolution
+    phg_gain phg_directivity radiorange posresolution
     position_ambiguity luminosity rain_midnight]a
 
   defp collect_into_data_map(attrs) do
@@ -227,7 +257,6 @@ defmodule Aprsme.Packet do
     )
     |> maybe_put(:position_ambiguity, data_extended[:position_ambiguity])
     |> maybe_put(:posresolution, data_extended[:posresolution])
-    |> maybe_put(:format, normalize_format_field(data_extended[:format]))
   end
 
   defp put_weather_fields(map, data_extended) do
@@ -237,6 +266,9 @@ defmodule Aprsme.Packet do
     end)
   end
 
+  # Equipment identification comes from the device cache keyed on
+  # `device_identifier`, not from the parser, so `manufacturer` and
+  # `equipment_type` are no longer extracted or stored.
   defp put_equipment_fields(map, data_extended) do
     # Extract altitude from comment if not already in data_extended
     altitude =
@@ -255,8 +287,6 @@ defmodule Aprsme.Packet do
       |> Map.put(:phg, phg)
 
     map
-    |> maybe_put(:manufacturer, get_field_value(data_extended, :manufacturer))
-    |> maybe_put(:equipment_type, get_field_value(data_extended, :equipment_type))
     |> maybe_put(:course, get_field_value(data_extended, :course))
     |> maybe_put(:speed, get_field_value(data_extended, :speed))
     |> maybe_put(:altitude, altitude)
@@ -508,12 +538,6 @@ defmodule Aprsme.Packet do
   # PHG directivity: 0-8 = directional (n * 45 degrees), 9 = omni (360 degrees)
   defp calculate_phg_directivity(<<?9>>), do: 360
   defp calculate_phg_directivity(<<n>>) when n in ?0..?8, do: (n - ?0) * 45
-
-  # Normalize format field from atom to string
-  defp normalize_format_field(nil), do: nil
-  defp normalize_format_field(format) when is_atom(format), do: to_string(format)
-  defp normalize_format_field(format) when is_binary(format), do: format
-  defp normalize_format_field(_), do: nil
 
   # Extract radio range field
   defp put_radio_range_field(map, data) do

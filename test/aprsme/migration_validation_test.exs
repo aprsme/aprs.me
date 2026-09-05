@@ -84,6 +84,126 @@ defmodule Aprsme.MigrationValidationTest do
     end
   end
 
+  # ── 1b. Index diet (PacketIndexDiet migration) ──────────────────────────
+
+  @dropped_indexes ~w[
+    idx_packets_base_callsign_pattern idx_packets_base_callsign_trgm idx_packets_data_gin
+    idx_packets_datatype_sender_time idx_packets_device_identifier idx_packets_device_received
+    idx_packets_digipeater idx_packets_has_weather idx_packets_has_weather_time
+    idx_packets_location_geography idx_packets_path_pattern idx_packets_path_trgm
+    idx_packets_position_time idx_packets_positioned idx_packets_received_desc
+    idx_packets_region idx_packets_region_data_type idx_packets_region_position
+    idx_packets_region_position_time idx_packets_region_received idx_packets_sender_position
+    idx_packets_sender_received idx_packets_sender_trgm idx_packets_sender_weather_lookup
+    idx_packets_spatial_temporal idx_packets_stations_heard idx_packets_symbol_time
+    idx_packets_upper_base_callsign idx_packets_weather
+  ]
+
+  describe "index diet" do
+    test "the append-friendly unique index exists on the parent and every partition" do
+      {:ok, %{rows: [[definition]]}} =
+        Repo.query("""
+        SELECT indexdef
+        FROM pg_indexes
+        WHERE tablename = 'packets'
+          AND schemaname = 'public'
+          AND indexname = 'packets_received_at_id_uidx'
+        """)
+
+      assert definition =~ "UNIQUE"
+      assert definition =~ "(received_at, id)"
+
+      {:ok, %{rows: partitions}} =
+        Repo.query("""
+        SELECT inhrelid::regclass::text
+        FROM pg_inherits
+        WHERE inhparent = 'packets'::regclass
+        """)
+
+      {:ok, %{rows: attached}} =
+        Repo.query("""
+        SELECT inhrelid::regclass::text
+        FROM pg_inherits
+        WHERE inhparent = 'packets_received_at_id_uidx'::regclass
+        """)
+
+      assert length(attached) == length(partitions)
+    end
+
+    test "the composite primary key is gone" do
+      {:ok, %{rows: rows}} =
+        Repo.query("""
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'packets'::regclass
+          AND contype = 'p'
+        """)
+
+      assert rows == []
+    end
+
+    test "id and received_at are still NOT NULL" do
+      {:ok, %{rows: rows}} =
+        Repo.query("""
+        SELECT attname
+        FROM pg_attribute
+        WHERE attrelid = 'packets'::regclass
+          AND attname IN ('id', 'received_at')
+          AND attnotnull
+        """)
+
+      assert Enum.sort(List.flatten(rows)) == ["id", "received_at"]
+    end
+
+    test "on_conflict still infers the unique index for a duplicate (id, received_at)" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      row = %{
+        id: Ecto.UUID.generate(),
+        sender: "DUPE-1",
+        base_callsign: "DUPE",
+        ssid: "1",
+        data_type: "position",
+        received_at: now
+      }
+
+      opts = [on_conflict: :nothing, conflict_target: [:id, :received_at]]
+
+      assert {1, nil} = Repo.insert_all(Aprsme.Packet, [row], opts)
+      assert {0, nil} = Repo.insert_all(Aprsme.Packet, [row], opts)
+    end
+
+    test "the nearby-weather query has a partial GiST index" do
+      {:ok, %{rows: [[definition]]}} =
+        Repo.query("""
+        SELECT indexdef
+        FROM pg_indexes
+        WHERE tablename = 'packets'
+          AND schemaname = 'public'
+          AND indexname = 'idx_packets_weather_location'
+        """)
+
+      assert definition =~ "gist (location)"
+      assert definition =~ "has_weather"
+    end
+
+    test "none of the dropped indexes remain" do
+      {:ok, %{rows: rows}} =
+        Repo.query(
+          """
+          SELECT indexname
+          FROM pg_indexes
+          WHERE tablename LIKE 'packets%'
+            AND schemaname = 'public'
+            AND indexname = ANY($1)
+          """,
+          [@dropped_indexes]
+        )
+
+      assert rows == []
+    end
+  end
+
   # ── 2. Counter reconciliation ───────────────────────────────────────────
 
   describe "packet counter reconciliation" do
@@ -95,10 +215,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query!(
           """
           INSERT INTO packets (id, sender, base_callsign, ssid, destination, raw_packet,
-            data_type, lat, lon, received_at, inserted_at, updated_at)
+            data_type, lat, lon, received_at)
           VALUES (gen_random_uuid(), 'RECON' || $1, 'RECON', $1::text, 'APRS',
-            'RECON' || $1 || '>APRS:test', 'position', 39.0, -98.0,
-            $2, $2, $2)
+            'RECON' || $1 || '>APRS:test', 'position', 39.0, -98.0, $2)
           ON CONFLICT DO NOTHING
           """,
           ["#{i}", DateTime.shift(now, minute: -i)]
@@ -192,10 +311,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query(
           """
           INSERT INTO packets (id, sender, base_callsign, ssid, destination, raw_packet,
-            data_type, lat, lon, location, has_position, received_at, inserted_at, updated_at)
+            data_type, lat, lon, location, has_position, received_at)
           VALUES (gen_random_uuid(), 'TRIGTST', 'TRIGTST', '0', 'APRS', 'TRIGTST>APRS:test',
-            'position', 39.0, -98.0, ST_SetSRID(ST_MakePoint(-98.0, 39.0), 4326), true,
-            $1, $1, $1)
+            'position', 39.0, -98.0, ST_SetSRID(ST_MakePoint(-98.0, 39.0), 4326), true, $1)
           RETURNING id
           """,
           [now]
@@ -229,9 +347,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query(
           """
           INSERT INTO packets (id, sender, base_callsign, ssid, destination, raw_packet,
-            data_type, received_at, inserted_at, updated_at)
+            data_type, received_at)
           VALUES (gen_random_uuid(), 'BDSTART', 'BDSTART', '0', 'APRS', 'BDSTART>APRS:test',
-            'status', $1, $1, $1)
+            'status', $1)
           RETURNING id
           """,
           [from_dt]
@@ -242,9 +360,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query(
           """
           INSERT INTO packets (id, sender, base_callsign, ssid, destination, raw_packet,
-            data_type, received_at, inserted_at, updated_at)
+            data_type, received_at)
           VALUES (gen_random_uuid(), 'BDEND', 'BDEND', '0', 'APRS', 'BDEND>APRS:test',
-            'status', $1, $1, $1)
+            'status', $1)
           RETURNING id
           """,
           [to_dt]
@@ -271,9 +389,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query(
           """
           INSERT INTO packets (id, sender, base_callsign, ssid, destination, raw_packet,
-            data_type, received_at, inserted_at, updated_at)
+            data_type, received_at)
           VALUES (gen_random_uuid(), 'ROUTABLE', 'ROUTABLE', '0', 'APRS', 'ROUTABLE>APRS:test',
-            'status', $1, $1, $1)
+            'status', $1)
           RETURNING id
           """,
           [to_dt]

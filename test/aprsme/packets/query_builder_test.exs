@@ -251,18 +251,6 @@ defmodule Aprsme.Packets.QueryBuilderTest do
     end
   end
 
-  describe "maybe_filter_region/2" do
-    test "keyword opts without region is a no-op" do
-      query = QueryBuilder.maybe_filter_region(Packet, limit: 10)
-      assert query |> limit(5) |> Aprsme.Repo.all()
-    end
-
-    test "map opts with nil region is a no-op" do
-      query = QueryBuilder.maybe_filter_region(Packet, %{region: nil})
-      assert query |> limit(5) |> Aprsme.Repo.all()
-    end
-  end
-
   describe "select_map_fields/1" do
     test "returns only the subset of fields used for map rendering" do
       query = QueryBuilder.select_map_fields(Packet)

@@ -933,6 +933,22 @@ defmodule Aprsme.PacketsTest do
 
       assert Enum.any?(packets, &(&1.sender == "W5ISP-1"))
     end
+
+    test "a bare callsign covers its SSIDs but not longer callsigns" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP", base_callsign: "W5ISP", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-1", base_callsign: "W5ISP", ssid: "1"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+
+      senders = Enum.map(Packets.get_callsign_history("W5ISP", 24), & &1.sender)
+
+      assert Enum.sort(senders) == ["W5ISP", "W5ISP-1"]
+    end
+
+    test "matches case-insensitively" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-1", base_callsign: "W5ISP", ssid: "1"})
+
+      assert [%{sender: "W5ISP-1"}] = Packets.get_callsign_history("w5isp-1", 24)
+    end
   end
 
   defp restore_env(key, nil), do: Application.delete_env(:aprsme, key)

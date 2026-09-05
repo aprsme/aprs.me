@@ -4,6 +4,7 @@ defmodule AprsmeWeb.ApiDocsLive do
   """
   use AprsmeWeb, :live_view
 
+  alias Aprsme.Packet
   alias AprsmeWeb.Plugs.RateLimiter
 
   # Shared with the REST API's `:api` pipeline (see router.ex). The tester is
@@ -144,10 +145,11 @@ defmodule AprsmeWeb.ApiDocsLive do
             "destination" => packet.destination,
             "path" => packet.path,
             "data_type" => packet.data_type,
-            "information_field" => get_in(packet.data || %{}, ["information_field"]),
+            "information_field" => Packet.information_field(packet),
             "raw_packet" => sanitize_raw_packet(packet.raw_packet),
             "received_at" => packet.received_at,
-            "region" => packet.region,
+            # Retained for API compatibility after the region column was dropped.
+            "region" => nil,
             "position" => format_position(packet),
             "symbol" => format_symbol(packet),
             "comment" => packet.comment,
@@ -157,8 +159,10 @@ defmodule AprsmeWeb.ApiDocsLive do
             "equipment" => format_equipment(packet),
             "message" => format_message(packet),
             "has_position" => packet.has_position,
-            "inserted_at" => packet.inserted_at,
-            "updated_at" => packet.updated_at
+            # Retained for API compatibility after the timestamp columns were dropped.
+            "inserted_at" => packet.received_at,
+            # Retained for API compatibility after the timestamp columns were dropped.
+            "updated_at" => packet.received_at
           }
 
           response = %{"data" => packet_data}
@@ -226,8 +230,6 @@ defmodule AprsmeWeb.ApiDocsLive do
     equipment =
       %{}
       |> maybe_add("device_identifier", packet.device_identifier)
-      |> maybe_add("manufacturer", packet.manufacturer)
-      |> maybe_add("equipment_type", packet.equipment_type)
       |> maybe_add("device_model", device && device.model)
       |> maybe_add("device_vendor", device && device.vendor)
       |> maybe_add("device_contact", device && device.contact)
@@ -301,7 +303,7 @@ defmodule AprsmeWeb.ApiDocsLive do
     "information_field": "!4740.00N/12200.00W>Mobile Station",
     "raw_packet": "N0CALL-9>APRS,WIDE1-1,WIDE2-1:!4740.00N/12200.00W>Mobile Station",
     "received_at": "2024-01-15T10:30:45Z",
-    "region": "US-West",
+    "region": null,
     "position": {
       "latitude": 47.666667,
       "longitude": -122.0,
@@ -319,8 +321,6 @@ defmodule AprsmeWeb.ApiDocsLive do
     "weather": null,
     "equipment": {
       "device_identifier": "APK004",
-      "manufacturer": "Kenwood",
-      "equipment_type": "TM-D710",
       "device_model": "TM-D710G",
       "device_vendor": "Kenwood",
       "device_class": "rig"
@@ -758,7 +758,8 @@ defmodule AprsmeWeb.ApiDocsLive do
                     </td>
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">object</td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
-                      Equipment information (device_identifier, manufacturer, equipment_type, device_model, device_vendor, device_class, device_contact)
+                      Equipment information (device_identifier, device_model, device_vendor, device_class,
+                      device_contact)
                     </td>
                   </tr>
                   <tr>
