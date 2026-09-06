@@ -7,6 +7,7 @@ defmodule Aprsme.PacketConsumerTest do
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
   alias Aprsme.SpatialPubSub
+  alias AprsmeWeb.MapLive.PacketUtils
 
   describe "start_link/1" do
     test "starts an unnamed GenStage consumer when no :name option is given" do
@@ -102,6 +103,70 @@ defmodule Aprsme.PacketConsumerTest do
       assert state.batch_timeout == 1000
       assert state.max_batch_size == 1000
       Process.cancel_timer(state.timer)
+    end
+  end
+
+  describe "weather flag on stored packets" do
+    # `has_weather` is the only gate on the weather read paths, so a station
+    # whose packet carries weather columns has to come back out of
+    # `PacketUtils.has_weather_packets?/1` — the probe the info page and map
+    # popups use.
+    test "a parsed weather packet is stored with has_weather set" do
+      raw_packet = "WXTEST-1>APRS,TCPIP*:!3240.46N/09657.49W_225/004g009t075r000p000h61b10206wx"
+      {:ok, parsed} = Aprs.parse(raw_packet)
+
+      events = [
+        %{
+          sender: "WXTEST-1",
+          base_callsign: "WXTEST",
+          ssid: "1",
+          destination: "APRS",
+          path: "TCPIP*",
+          data_type: to_string(parsed[:data_type]),
+          information_field: "!3240.46N/09657.49W_225/004g009t075r000p000h61b10206wx",
+          data_extended: parsed,
+          raw_packet: raw_packet
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+
+      packet = Repo.one(from p in Packet, where: p.sender == "WXTEST-1")
+      assert packet.temperature == 75.0
+      assert packet.has_weather
+      assert PacketUtils.has_weather_packets?("WXTEST-1")
+    end
+
+    test "weather fields arriving at the top level also set has_weather" do
+      # Device/legacy parser shapes surface weather outside a `:wx` sub-map;
+      # those rows used to store the columns with the flag left false, which
+      # hid the station from every weather query.
+      events = [
+        %{
+          sender: "WXTOP-1",
+          base_callsign: "WXTOP",
+          ssid: "1",
+          destination: "APRS",
+          path: "WIDE1-1",
+          data_type: "position",
+          lat: 33.0,
+          lon: -96.0,
+          temperature: 72,
+          humidity: 50,
+          information_field: "test",
+          raw_packet: "WXTOP-1>APRS:top-level weather"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
+      Process.sleep(50)
+
+      packet = Repo.one(from p in Packet, where: p.sender == "WXTOP-1")
+      assert packet.has_weather
+      assert PacketUtils.has_weather_packets?("WXTOP-1")
     end
   end
 

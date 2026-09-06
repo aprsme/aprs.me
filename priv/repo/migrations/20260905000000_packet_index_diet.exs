@@ -38,18 +38,69 @@ defmodule Aprsme.Repo.Migrations.PacketIndexDiet do
   Partitions created later by `Aprsme.PartitionManager` inherit the parent's
   index set automatically.
 
+  This migration is re-runnable. It holds no migration lock and runs for hours,
+  so an interrupted attempt (statement timeout, evicted pod) leaves no
+  `schema_migrations` row and Ecto starts `up/0` again from the top. The index
+  DDL is guarded with `IF NOT EXISTS`/`IF EXISTS`, and `Aprsme.PartitionedIndex`
+  skips any partition that already has a child index attached to the parent —
+  including the ones PostgreSQL attached itself for partitions
+  `Aprsme.PartitionManager` created after the first attempt — and rebuilds
+  invalid leftovers from a killed `CREATE INDEX CONCURRENTLY`.
+
   There is deliberately no `SET statement_timeout` here. `@disable_ddl_transaction`
   means `SET LOCAL` would have no transaction to scope it to, and a plain `SET`
   would leave `statement_timeout` altered on a connection that can go back to
   the pool. `Aprsme.Release.migrate/0` already raises the migration session's
   timeout to `MIGRATION_TIMEOUT` (2 h by default) before running migrations.
+
+  ## Lock budget
+
+  The two new indexes are built one partition at a time with
+  `CREATE INDEX CONCURRENTLY` (`Aprsme.PartitionedIndex`), so the hours-long
+  part of this migration never blocks ingest. The teardown does not have that
+  property: `ALTER TABLE ... DROP CONSTRAINT` plus 29 `DROP INDEX` statements
+  each take `ACCESS EXCLUSIVE` on `packets` and — since the indexes are
+  partitioned — on every partition of the tree.
+
+  Each statement is catalog-only (no heap or index rewrite), so it holds the
+  lock for milliseconds once granted. The *wait* is unbounded: the request
+  queues behind any transaction touching the table, and while it waits every
+  arriving insert queues behind it, so the stall is as long as the slowest
+  overlapping transaction and repeats for all 30 statements. `PacketProducer`
+  buffers 1000 packets and then drops the oldest, so a long enough stall drops
+  packets rather than applying backpressure to APRS-IS.
+
+  Run the drop phase in a maintenance or low-traffic window, or with an
+  explicitly accepted packet-drop budget. Do not treat the buffer as a
+  guarantee.
+
+  `DROP INDEX CONCURRENTLY` is not an alternative: PostgreSQL rejects it for
+  partitioned indexes (`cannot drop partitioned index concurrently`) and refuses
+  to drop an attached child index on its own (`cannot drop index ... because
+  index ... requires it`), so the cascaded per-partition drops cannot be made
+  concurrent.
   """
 
   @disable_ddl_transaction true
   @disable_migration_lock true
 
+  alias Aprsme.PartitionedIndex
+
   @unique_index "packets_received_at_id_uidx"
   @weather_index "idx_packets_weather_location"
+
+  @unique_child %{
+    parent: @unique_index,
+    suffix: "received_at_id_uidx",
+    definition: "(received_at, id)",
+    unique: true
+  }
+
+  @weather_child %{
+    parent: @weather_index,
+    suffix: "weather_location_gist_idx",
+    definition: "USING gist (location) WHERE has_weather = true"
+  }
 
   @dropped_indexes [
     "idx_packets_base_callsign_pattern",
@@ -172,7 +223,15 @@ defmodule Aprsme.Repo.Migrations.PacketIndexDiet do
         "CREATE INDEX IF NOT EXISTS #{@weather_index} ON ONLY packets USING gist (location) WHERE has_weather = true"
       )
 
-      Enum.each(partitions(), &build_and_attach/1)
+      # `execute/1` only queues DDL; `PartitionedIndex` runs its statements
+      # immediately and reads the catalogs, so the parent indexes above have to
+      # be in place first.
+      flush()
+
+      for partition <- PartitionedIndex.partitions(repo(), "packets") do
+        PartitionedIndex.ensure_attached(repo(), partition, @unique_child)
+        PartitionedIndex.ensure_attached(repo(), partition, @weather_child)
+      end
     end
 
     # Only drop the old arbiter once its replacement is attached everywhere.
@@ -193,34 +252,11 @@ defmodule Aprsme.Repo.Migrations.PacketIndexDiet do
     execute("DROP INDEX IF EXISTS #{@unique_index}")
   end
 
-  defp sandbox?, do: Aprsme.Repo.config()[:pool] == Ecto.Adapters.SQL.Sandbox
-
-  defp partitions do
-    "SELECT inhrelid::regclass::text FROM pg_inherits WHERE inhparent = 'packets'::regclass"
-    |> Aprsme.Repo.query!()
-    |> Map.fetch!(:rows)
-    |> List.flatten()
-  end
-
-  defp build_and_attach(partition) do
-    safe =
-      partition
-      |> String.trim("\"")
-      |> String.replace(~r/[^a-zA-Z0-9_]/, "_")
-
-    unique_index = "#{safe}_received_at_id_uidx"
-    weather_index = "#{safe}_weather_location_gist_idx"
-
-    execute(
-      "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS #{unique_index} ON #{partition} (received_at, id)"
-    )
-
-    execute("ALTER INDEX #{@unique_index} ATTACH PARTITION #{unique_index}")
-
-    execute(
-      "CREATE INDEX CONCURRENTLY IF NOT EXISTS #{weather_index} ON #{partition} USING gist (location) WHERE has_weather = true"
-    )
-
-    execute("ALTER INDEX #{@weather_index} ATTACH PARTITION #{weather_index}")
-  end
+  # Branches on the pool of the repo actually running the migration, so the
+  # concurrent path can be exercised in CI: `Aprsme.PacketIndexDietMigrationTest`
+  # runs `up/0` through `Aprsme.ScratchRepo` (normal pool, scratch `search_path`)
+  # and `Aprsme.PartitionedIndexTest` covers the per-partition helper directly.
+  # `Ecto.Repo.in_transaction?/0` cannot stand in for this check — it reports
+  # false inside the sandbox transaction by design.
+  defp sandbox?, do: repo().config()[:pool] == Ecto.Adapters.SQL.Sandbox
 end

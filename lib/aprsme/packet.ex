@@ -132,6 +132,7 @@ defmodule Aprsme.Packet do
     # and strip dead parser compat fields
     base_attrs
     |> merge_extracted_data(additional_data, attrs)
+    |> put_has_weather()
     |> collect_into_data_map()
     |> strip_dead_fields()
   end
@@ -264,6 +265,29 @@ defmodule Aprsme.Packet do
       value = data_extended[field] || data_extended[to_string(field)]
       maybe_put(acc, field, value)
     end)
+  end
+
+  # `has_weather` is the only gate left on the weather read paths: the partial
+  # GiST index behind the nearby-weather query, the weather badge/page probes in
+  # `PacketUtils` and `Packets.get_latest_weather_packet/1`, and the
+  # `weather:<callsign>` broadcast. It therefore has to be true for exactly the
+  # rows whose weather columns are populated, which is what the read paths used
+  # to test with an 11-way `IS NOT NULL` disjunction.
+  #
+  # So it is derived here, from the merged attrs, and never taken from the
+  # parser. The parser sets it only when it emits a `:wx`/`:weather` sub-map
+  # (`process_weather_data/2`): weather arriving as plain keys — top level of
+  # `data_extended` via `put_weather_fields/2`, or top level of `attrs` for
+  # device/legacy parser paths — was stored with the columns set and the flag
+  # false, and a sub-map carrying no storable value set the flag on a row with
+  # no weather columns at all.
+  defp put_has_weather(attrs) do
+    Map.put(attrs, :has_weather, Enum.any?(Aprsme.EncodingUtils.weather_fields(), &weather_value?(attrs, &1)))
+  end
+
+  defp weather_value?(attrs, field) do
+    value = attrs[field] || attrs[to_string(field)]
+    not is_nil(value) and value != ""
   end
 
   # Equipment identification comes from the device cache keyed on
