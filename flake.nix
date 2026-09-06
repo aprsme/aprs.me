@@ -37,13 +37,16 @@
             inherit system;
             overlays = [
               # Pin the BEAM toolchain to OTP 29 / Elixir 1.20, matching the
-              # Dockerfile build args: Elixir 1.20.3, Erlang 29.0.5.
+              # Dockerfile build args: Elixir 1.20.4, Erlang 29.0.6.
               (
                 final: prev:
                 let
-                  # nixpkgs' OTP 29 set is 29.0.5, which carries the ERTS fixes
-                  # for CVE-2026-59251, CVE-2026-55737 and CVE-2026-55953 that
-                  # the container scan flagged in 29.0.3.
+                  # nixpkgs' OTP 29 set is 29.0.6, the 2026-09-01 security
+                  # release: its ERTS carries the fixes for the eleven high
+                  # CVEs 29.0.5 is flagged for, CVE-2026-75538 (signed length
+                  # overflow in the inet TCP driver, reachable from an
+                  # unauthenticated peer) among them. Elixir 1.20.4 likewise
+                  # clears CVE-2026-75758.
                   #
                   # Elixir and every beamPackages build must come from this same
                   # set, or they link against the default OTP 28 ERTS.

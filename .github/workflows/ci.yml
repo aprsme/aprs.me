@@ -29,8 +29,8 @@ jobs:
           submodules: recursive
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "29.0.5"
-          elixir-version: "1.20"
+          otp-version: "29.0.6"
+          elixir-version: "1.20.4"
       - uses: actions/cache@v4
         with:
           path: |
@@ -50,8 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
-      OTP_VERSION: "29.0.5"
-      ELIXIR_VERSION: "1.20"
+      OTP_VERSION: "29.0.6"
+      ELIXIR_VERSION: "1.20.4"
     steps:
       - uses: actions/checkout@v4
         with:
