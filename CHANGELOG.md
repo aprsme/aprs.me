@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Forgejo CI now runs on the newest published Elixir/OTP pair
+  (`hexpm/elixir:1.20.4-erlang-29.0.6-debian-trixie-20260824-slim`) instead of the
+  mutable `elixir-base:latest` container, which had drifted to OTP 29.0.4 /
+  Elixir 1.20.2 and failed the toolchain assertion
+  - Jobs install only `build-essential`, `git`, `nodejs` and `zstd`, clone
+    without the unused `vendor/` submodules, and cache Hex/deps/`_build` behind
+    a cache-service reachability probe
+  - Removed `scripts/assert-toolchain.sh`: the container tag is immutable, so
+    there is no runtime toolchain to re-check
+
 ### Fixed
 - Fixed "no available server" deployment issue caused by incorrect HEEx class attribute syntax
   - Corrected tuple-style class attributes to proper conditional syntax

@@ -5,12 +5,39 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: aprsme-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# The quality jobs run in the newest published Elixir/OTP pair (Elixir 1.20.4 on
+# OTP 29.0.6), taken straight from the upstream `hexpm/elixir` image that the
+# root Dockerfile also builds from. That tag is immutable: the Debian base is
+# date-stamped, so the toolchain a run executes is exactly the toolchain named
+# here.
+#
+# This replaces the old `git.mcintire.me/graham/elixir-base:latest` container.
+# That image is mutable, is no longer the artifact the elixir-base nightly
+# publishes (it now pushes `elixir-base/ci:latest` and `elixir-base/release:latest`),
+# and had drifted to OTP 29.0.4 / Elixir 1.20.2 — which is what the toolchain
+# assertion step was failing on. Pinning the upstream image removes both the
+# drift and the need for that assertion.
+#
+# `jobs.<id>.container.image` cannot read the `env` context and Forgejo parses
+# each job in isolation, so a YAML anchor is not in scope either. The image
+# literal is therefore repeated in both quality jobs; keep it in step with
+# CACHE_TOOLCHAIN below and with the Dockerfile's ELIXIR_VERSION/OTP_VERSION
+# when bumping.
+env:
+  CACHE_TOOLCHAIN: elixir1.20.4-otp29.0.6-trixie20260824
 
 jobs:
   quality:
     name: Build and test
     runs-on: ubuntu-latest
-    container: git.mcintire.me/graham/elixir-base:latest
+    container:
+      image: docker.io/hexpm/elixir:1.20.4-erlang-29.0.6-debian-trixie-20260824-slim
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -26,34 +53,125 @@ jobs:
     env:
       MIX_ENV: test
       PGHOST: postgres
-      OTP_VERSION: "29.0.6"
-      ELIXIR_VERSION: "1.20.4"
 
     steps:
-      - name: Configure git for submodules
+      # First, not after the clone: the clone step below is a hand-rolled
+      # `git fetch`, and this image is Debian slim plus a BEAM — it has no git.
+      #
+      #   build-essential  bcrypt_elixir and lazy_html are elixir_make packages,
+      #                    so compiling deps needs cc, c++ and make.
+      #   git              the clone step, plus the `aprs` parser, which mix.exs
+      #                    pulls straight from GitHub.
+      #   nodejs           Forgejo runs every `uses:` step, and evaluates
+      #                    hashFiles(), by exec'ing `node` INSIDE this container.
+      #                    Debian slim ships none, so without it every cache
+      #                    step below dies with "exec: node: executable file not
+      #                    found in $PATH".
+      #   zstd             actions/cache compresses with zstd when it is on PATH
+      #                    and silently falls back to gzip when it is not. The
+      #                    _build trees are large enough that it pays for itself
+      #                    on the first save.
+      #
+      # No postgresql-client: the `test` alias runs ecto.create/ecto.migrate
+      # through Postgrex, never psql. No curl: nothing here fetches over HTTP
+      # outside Hex, which uses Erlang's httpc.
+      #
+      # Hex and rebar3 are installed further down, after the Mix home cache has
+      # been restored, so a warm cache skips those two downloads too.
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          git config --global url."https://oauth2:${{ secrets.REGISTRY_TOKEN }}@git.mcintire.me/".insteadOf "ssh://git@git.mcintire.me:2222/"
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            build-essential git nodejs zstd
+          rm -rf /var/lib/apt/lists/*
 
-      - name: Checkout
-        uses: https://code.forgejo.org/actions/checkout@v4
-        with:
-          submodules: recursive
+      # Shallow, and without submodules on purpose: nothing in mix.exs, config/
+      # or the Dockerfile reads vendor/aprs or vendor/aprs-gleam — the parser is
+      # a Hex-style git dependency resolved by `mix deps.get` from GitHub.
+      - name: Clone repository
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin \
+            "https://oauth2:${{ forgejo.token }}@git.mcintire.me/${{ forgejo.repository }}.git"
+          git fetch --depth 1 origin "${{ forgejo.sha }}"
+          git checkout FETCH_HEAD
 
-      - name: Assert toolchain
-        run: ./scripts/assert-toolchain.sh
+      # actions/cache talks to the runner's cache service over ACTIONS_CACHE_URL,
+      # an address act_runner auto-detects on the host and which is not always
+      # routable from inside a job container. When it is not, every call hangs
+      # its full request timeout and caches nothing, which costs minutes. The
+      # probe settles that in one request and every cache step is gated on its
+      # verdict, so an unreachable service costs seconds instead.
+      - name: Probe the runner cache service
+        id: cache_probe
+        continue-on-error: true
+        run: bash .forgejo/scripts/probe-cache-service.sh
 
-      - name: Restore dependency and build caches
+      # Every cache step is `continue-on-error: true` on purpose: a cache is an
+      # optimisation, so a hiccup in the cache backend must degrade to "run cold
+      # this time", never fail the build.
+      #
+      # ~/.hex holds the registry index and every package tarball Hex has
+      # unpacked, so restoring it makes a `deps` miss a local copy rather than a
+      # round trip to hex.pm. ~/.mix holds the Hex and rebar3 archives the step
+      # below would otherwise download. Both fall back across lockfile changes,
+      # because a stale download cache is still a valid one.
+      - name: Cache Hex and Mix home
         uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
         with:
           path: |
-            deps
-            _build
-          key: ${{ runner.os }}-mix-${{ hashFiles('**/mix.lock') }}
+            ~/.hex
+            ~/.mix
+          key: hex-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-mix-
+            hex-${{ env.CACHE_TOOLCHAIN }}-
+
+      # Exact key, no fallback. A `deps/` restored under a stale key would be
+      # reconciled by `mix deps.get` anyway, but the tarball cache above already
+      # makes that refetch local, so the fallback buys nothing and leaves
+      # removed dependencies lying around in the tree.
+      - name: Cache deps
+        uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
+        with:
+          path: deps
+          key: deps-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+
+      # The expensive one: _build/test carries every compiled dependency, so a
+      # hit turns `mix compile` into just the files this commit touched. The
+      # commit sha is in the key so each run writes a fresh entry and the next
+      # restore is one commit behind HEAD rather than pinned to whenever
+      # mix.lock last moved; Mix decides staleness from the compile manifest's
+      # per-source digests, not mtimes, so a fresh shallow clone does not defeat
+      # it.
+      - name: Cache compiled build
+        uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
+        with:
+          path: _build/test
+          key: build-test-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-${{ forgejo.sha }}
+          restore-keys: |
+            build-test-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-
+            build-test-${{ env.CACHE_TOOLCHAIN }}-
+
+      # Both flags are idempotent, and both are no-ops once the Mix home cache
+      # above has restored the archives.
+      - name: Install Hex and rebar
+        run: |
+          set -euo pipefail
+          mix local.hex --force --if-missing
+          mix local.rebar --force --if-missing
 
       - name: Fetch dependencies
-        run: mix deps.get
+        run: bash .forgejo/scripts/mix-deps-get.sh
 
       - name: Check formatting
         run: mix format --check-formatted
@@ -67,44 +185,89 @@ jobs:
       - name: Run tests
         run: mix test
 
-
       - name: Run Hex Audit
         run: mix hex.audit
 
   dialyzer:
     name: Dialyzer
     runs-on: ubuntu-latest
-    container: git.mcintire.me/graham/elixir-base:latest
+    container:
+      image: docker.io/hexpm/elixir:1.20.4-erlang-29.0.6-debian-trixie-20260824-slim
+
     env:
       MIX_ENV: dev
-      OTP_VERSION: "29.0.6"
-      ELIXIR_VERSION: "1.20.4"
 
     steps:
-      - name: Configure git for submodules
+      # See the quality job for why this runs first and what each package is
+      # for. No database here, so no Postgres anything.
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          git config --global url."https://oauth2:${{ secrets.REGISTRY_TOKEN }}@git.mcintire.me/".insteadOf "ssh://git@git.mcintire.me:2222/"
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            build-essential git nodejs zstd
+          rm -rf /var/lib/apt/lists/*
 
-      - name: Checkout
-        uses: https://code.forgejo.org/actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: Clone repository
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin \
+            "https://oauth2:${{ forgejo.token }}@git.mcintire.me/${{ forgejo.repository }}.git"
+          git fetch --depth 1 origin "${{ forgejo.sha }}"
+          git checkout FETCH_HEAD
 
-      - name: Assert toolchain
-        run: ./scripts/assert-toolchain.sh
+      - name: Probe the runner cache service
+        id: cache_probe
+        continue-on-error: true
+        run: bash .forgejo/scripts/probe-cache-service.sh
 
-      - name: Restore PLT cache
+      - name: Cache Hex and Mix home
         uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
         with:
           path: |
-            deps
-            _build/dev/*.plt
-          key: ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-${{ hashFiles('**/mix.lock') }}
+            ~/.hex
+            ~/.mix
+          key: hex-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
           restore-keys: |
-            ${{ runner.os }}-dialyzer-otp${{ env.OTP_VERSION }}-elixir${{ env.ELIXIR_VERSION }}-
+            hex-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Cache deps
+        uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
+        with:
+          path: deps
+          key: deps-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+
+      # This job owns _build/dev outright, and mix.exs puts the PLT inside it
+      # (`_build/dev/dialyxir_erlang-<otp>_elixir-<version>_deps-dev.plt`), so
+      # one key covers both. The fallbacks matter as much as the hit:
+      # `mix dialyzer` updates an existing PLT incrementally, which is far
+      # cheaper and far less memory-hungry than a from-scratch build.
+      - name: Cache compiled build and PLT
+        uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
+        with:
+          path: _build/dev
+          key: build-dev-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-${{ forgejo.sha }}
+          restore-keys: |
+            build-dev-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-
+            build-dev-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Install Hex and rebar
+        run: |
+          set -euo pipefail
+          mix local.hex --force --if-missing
+          mix local.rebar --force --if-missing
 
       - name: Fetch dependencies
-        run: mix deps.get
+        run: bash .forgejo/scripts/mix-deps-get.sh
 
       - name: Run Dialyzer
         run: mix dialyzer
@@ -116,14 +279,8 @@ jobs:
     if: github.event_name == 'push'
 
     steps:
-      - name: Configure git for submodules
-        run: |
-          git config --global url."https://oauth2:${{ secrets.REGISTRY_TOKEN }}@git.mcintire.me/".insteadOf "ssh://git@git.mcintire.me:2222/"
-
       - name: Checkout code
         uses: https://code.forgejo.org/actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Generate image tag
         id: tag
