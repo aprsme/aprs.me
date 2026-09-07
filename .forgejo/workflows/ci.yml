@@ -67,14 +67,18 @@ jobs:
       #                    Debian slim ships none, so without it every cache
       #                    step below dies with "exec: node: executable file not
       #                    found in $PATH".
+      #   curl             the cache-service probe below is a curl call, and
+      #                    Debian slim carries no HTTP client at all — neither
+      #                    curl nor wget. Without it the probe exits 127, votes
+      #                    "unreachable" and every cache step silently skips
+      #                    for good.
       #   zstd             actions/cache compresses with zstd when it is on PATH
       #                    and silently falls back to gzip when it is not. The
       #                    _build trees are large enough that it pays for itself
       #                    on the first save.
       #
       # No postgresql-client: the `test` alias runs ecto.create/ecto.migrate
-      # through Postgrex, never psql. No curl: nothing here fetches over HTTP
-      # outside Hex, which uses Erlang's httpc.
+      # through Postgrex, never psql.
       #
       # Hex and rebar3 are installed further down, after the Mix home cache has
       # been restored, so a warm cache skips those two downloads too.
@@ -85,7 +89,7 @@ jobs:
           set -euo pipefail
           apt-get update -qq
           apt-get install -y --no-install-recommends \
-            build-essential git nodejs zstd
+            build-essential curl git nodejs zstd
           rm -rf /var/lib/apt/lists/*
 
       # Shallow, and without submodules on purpose: nothing in mix.exs, config/
@@ -207,7 +211,7 @@ jobs:
           set -euo pipefail
           apt-get update -qq
           apt-get install -y --no-install-recommends \
-            build-essential git nodejs zstd
+            build-essential curl git nodejs zstd
           rm -rf /var/lib/apt/lists/*
 
       - name: Clone repository
