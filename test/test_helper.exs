@@ -5,17 +5,18 @@
 # unexplainable OwnershipErrors.
 Ecto.Adapters.SQL.Sandbox.mode(Aprsme.Repo, :manual)
 
-# ExUnit's default (2x schedulers) is what we want: async modules are the unit of
-# parallelism, so the wall-time floor is the slowest single module. Coverage keeps
-# a file handle per tracked module per process, so it runs narrower to stay under
-# the descriptor limit. `Aprsme.Repo` pool_size is derived from this same value in
-# config/test.exs to maintain pool_size >= max_cases — below that, concurrent tests
-# starve waiting for a connection and die with ownership timeouts.
+# async modules are the unit of parallelism, so the wall-time floor is the slowest
+# single module. Coverage keeps a file handle per tracked module per process, so it
+# runs narrower to stay under the descriptor limit. `Aprsme.Repo` pool_size is
+# derived from this same value in config/runtime.exs to maintain pool_size >=
+# max_cases — below that, concurrent tests starve waiting for a connection and die
+# with ownership timeouts. Capped at 16 so a high-core box does not demand a pool
+# past a stock Postgres `max_connections = 100`.
 max_cases =
   if System.get_env("MIX_TEST_COVERAGE") do
     2
   else
-    System.schedulers_online() * 2
+    min(System.schedulers_online() * 2, 16)
   end
 
 ExUnit.start(

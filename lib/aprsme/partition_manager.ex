@@ -136,28 +136,44 @@ defmodule Aprsme.PartitionManager do
   end
 
   defp manage_partitions do
-    case ensure_partitions_exist() do
-      {:ok, []} ->
-        :ok
+    try do
+      case ensure_partitions_exist() do
+        {:ok, []} ->
+          :ok
 
-      {:ok, created} ->
-        Logger.info("Created #{length(created)} partition(s): #{Enum.join(created, ", ")}")
+        {:ok, created} ->
+          Logger.info("Created #{length(created)} partition(s): #{Enum.join(created, ", ")}")
+      end
+
+      retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+
+      case drop_old_partitions(retention_days) do
+        {:ok, []} ->
+          :ok
+
+        {:ok, dropped} ->
+          Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
+      end
+    rescue
+      error ->
+        Logger.error("Partition management failed: #{inspect(error)}")
     end
 
-    retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-
-    case drop_old_partitions(retention_days) do
-      {:ok, []} ->
-        :ok
-
-      {:ok, dropped} ->
-        Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
+    # Separately guarded rather than folded into the try/rescue above: the fold
+    # keeps the delta log small (and get_packet_count() cheap), so it must run
+    # even when partition creation/dropping failed — but it must not escape
+    # either. Connection-level failures come back as {:error, _} from non-bang
+    # Repo.query/1, but a repo that is not registered (mid-restart) raises from
+    # Ecto.Adapter.lookup_meta/1, and an escaping raise skips the
+    # Process.send_after/3 reschedule in handle_info/2, so the GenServer would
+    # restart, tick immediately from init/1, and crash-loop through the
+    # supervisor's max_restarts.
+    try do
+      roll_up_packet_counter()
+    rescue
+      error ->
+        Logger.error("Packet counter rollup failed: #{inspect(error)}")
     end
-
-    roll_up_packet_counter()
-  rescue
-    error ->
-      Logger.error("Partition management failed: #{inspect(error)}")
   end
 
   defp partition_exists?(name) do

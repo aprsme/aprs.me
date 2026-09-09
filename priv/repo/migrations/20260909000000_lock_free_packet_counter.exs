@@ -157,6 +157,17 @@ defmodule Aprsme.Repo.Migrations.LockFreePacketCounter do
     $$ LANGUAGE plpgsql STABLE
     """)
 
+    # Fold the log into the base row *before* dropping either, otherwise every
+    # delta written since the last rollup is lost and the restored
+    # base-row-only get_packet_count() under-reports forever.
+    #
+    # The lock closes the migration window itself: other sessions still run the
+    # committed (delta-writing) trigger until this transaction commits, so
+    # without it an insert in flight during the fold would commit its delta
+    # afterwards and the DROP would silently discard it. ACCESS EXCLUSIVE waits
+    # for those writers, so everything they append is folded.
+    execute("LOCK TABLE packet_counter_deltas IN ACCESS EXCLUSIVE MODE")
+    execute("SELECT rollup_packet_counters()")
     execute("DROP FUNCTION IF EXISTS rollup_packet_counters()")
 
     drop table(:packet_counter_deltas)

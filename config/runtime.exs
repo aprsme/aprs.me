@@ -33,7 +33,7 @@ if config_env() == :test do
     if System.get_env("MIX_TEST_COVERAGE") do
       4
     else
-      System.schedulers_online() * 2 + 4
+      min(System.schedulers_online() * 2, 16) + 4
     end
 
   config :aprsme, Aprsme.Repo, pool_size: pool_size
