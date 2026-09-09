@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.ErrorJSONTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   test "renders 404" do
     assert AprsmeWeb.ErrorJSON.render("404.json", %{}) == %{errors: %{detail: "Not Found"}}

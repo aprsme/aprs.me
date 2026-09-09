@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
@@ -75,7 +75,6 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
         )
       end
 
-      Process.sleep(100)
       html = render(view)
       assert html =~ "OVERFLOW-1"
     end
@@ -95,14 +94,15 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
       }
 
       Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:STRTIME-1", {:postgres_packet, payload})
-      Process.sleep(30)
       assert render(view) =~ "STRTIME-1"
     end
 
     test "ignores unknown messages without crashing", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/packets/UNKMSG-1", on_error: :warn)
       send(view.pid, :some_random)
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
   end

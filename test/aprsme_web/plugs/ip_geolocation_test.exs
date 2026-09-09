@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.Plugs.IPGeolocationTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   alias AprsmeWeb.Plugs.IPGeolocation
 

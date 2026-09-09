@@ -1,5 +1,5 @@
 defmodule Aprsme.Packets.QueryBuilderTest do
-  use Aprsme.DataCase
+  use Aprsme.DataCase, async: true
 
   import Ecto.Query
 

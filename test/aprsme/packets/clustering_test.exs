@@ -1,5 +1,5 @@
 defmodule Aprsme.Packets.ClusteringTest do
-  use Aprsme.DataCase
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.Packet
   alias Aprsme.Packets.Clustering

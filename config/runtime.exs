@@ -21,6 +21,24 @@ if System.get_env("PHX_SERVER") || config_env() == :prod do
   config :aprsme, AprsmeWeb.Endpoint, server: true
 end
 
+if config_env() == :test do
+  # Sized here rather than in config/test.exs because config/*.exs is evaluated
+  # at compile time and baked into _build. A cached build produced on a
+  # smaller/constrained machine would otherwise pin a pool far below
+  # ExUnit's max_cases, and concurrent tests would starve waiting for a
+  # connection and fail with ownership timeouts. Invariant: pool_size >= max_cases
+  # (see test/test_helper.exs), with headroom for tests that check out a second
+  # connection via Sandbox.allow/3.
+  pool_size =
+    if System.get_env("MIX_TEST_COVERAGE") do
+      4
+    else
+      System.schedulers_online() * 2 + 4
+    end
+
+  config :aprsme, Aprsme.Repo, pool_size: pool_size
+end
+
 if config_env() == :prod do
   # RemoteIp: trust the Cloudflare edge and the immediate ingress-nginx proxy
   # peers so forwarded client headers are respected. TRUSTED_PROXY_CIDRS is a

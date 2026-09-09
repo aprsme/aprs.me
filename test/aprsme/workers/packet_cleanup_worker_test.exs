@@ -1,5 +1,5 @@
 defmodule Aprsme.Workers.PacketCleanupWorkerTest do
-  use Aprsme.DataCase, async: false
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.BadPacket
   alias Aprsme.Workers.PacketCleanupWorker

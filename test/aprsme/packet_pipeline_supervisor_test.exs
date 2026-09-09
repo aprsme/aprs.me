@@ -1,4 +1,6 @@
 defmodule Aprsme.PacketPipelineSupervisorTest do
+  # async: false — mutates the global :packet_pipeline application env and starts named
+  # pipeline processes.
   use ExUnit.Case, async: false
 
   alias Aprsme.PacketPipelineSupervisor

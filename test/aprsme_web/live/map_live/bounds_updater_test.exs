@@ -1,7 +1,7 @@
 defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
   # Shares Mox stubs via the app-level :packets_module env, same as
   # HistoricalLoaderTest — pinned to async: false.
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Mox
 

@@ -63,4 +63,38 @@ defmodule AprsmeWeb.TestHelpers do
       "west" => "-96.0"
     }
   end
+
+  @doc """
+  Blocks until `fun` returns a truthy value, then returns it.
+
+  Use this instead of `Process.sleep/1` whenever a test is waiting on work it
+  cannot synchronise on with a `GenServer.call`-style barrier (`render/1`,
+  `:sys.get_state/1`) — for example a `Process.send_after/3` timer inside the
+  process under test.
+
+  A fixed sleep is wrong in both directions: it wastes the difference between
+  the sleep and the real settling time on every run, and it still fails when a
+  loaded machine takes longer than the guess. A bounded poll returns as soon as
+  the condition holds and only spends the full `timeout` when the test is
+  genuinely about to fail.
+  """
+  def wait_until(fun, timeout \\ 2_000) do
+    deadline = System.monotonic_time(:millisecond) + timeout
+    do_wait_until(fun, deadline)
+  end
+
+  defp do_wait_until(fun, deadline) do
+    case fun.() do
+      result when result not in [nil, false] ->
+        result
+
+      _falsy ->
+        if System.monotonic_time(:millisecond) >= deadline do
+          ExUnit.Assertions.flunk("wait_until/2 timed out before its condition held")
+        else
+          Process.sleep(5)
+          do_wait_until(fun, deadline)
+        end
+    end
+  end
 end

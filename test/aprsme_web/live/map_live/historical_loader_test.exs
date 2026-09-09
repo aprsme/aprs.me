@@ -472,10 +472,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
         })
 
       _ = HistoricalLoader.load_historical_batch(socket, 0, nil)
-      # RF path scheduling sends a :load_rf_path_station_packets after 100ms.
-      # Wait a bit, then check the mailbox.
-      Process.sleep(120)
-      assert_received {:load_rf_path_station_packets, _stations}
+      # RF path scheduling sends :load_rf_path_station_packets after 100 ms.
+      # assert_receive blocks until it arrives (or fails on the ExUnit
+      # assert_receive_timeout) instead of sleeping past a guessed interval.
+      assert_receive {:load_rf_path_station_packets, _stations}
     end
   end
 

@@ -1,5 +1,5 @@
 defmodule Aprsme.ApplicationTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   describe "config_change/3" do
     test "returns :ok" do

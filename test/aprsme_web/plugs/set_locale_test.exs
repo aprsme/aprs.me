@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.Plugs.SetLocaleTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   alias AprsmeWeb.Plugs.SetLocale
 

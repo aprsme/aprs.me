@@ -1,9 +1,10 @@
 defmodule AprsmeWeb.MobileChannelTest do
-  use AprsmeWeb.ChannelCase
+  use AprsmeWeb.ChannelCase, async: true
 
   alias Aprsme.Packet
   alias Aprsme.Repo
   alias AprsmeWeb.MobileUserSocket
+  alias Phoenix.Socket.Message
 
   setup do
     # Create test packets with truncated timestamps (no microseconds)
@@ -569,7 +570,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       send(socket.channel_pid, {:spatial_packet, packet})
 
       # Should receive the packet
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("TEST-1")
       assert pushed_packet.callsign == "TEST-1"
     end
 
@@ -578,18 +579,8 @@ defmodule AprsmeWeb.MobileChannelTest do
       ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
       assert_reply ref, :ok, _
 
-      # Clear historical packets from the mailbox
-      Process.sleep(100)
-      # Consume all pending messages in a loop
-      fn ->
-        receive do
-          _ -> true
-        after
-          0 -> false
-        end
-      end
-      |> Stream.repeatedly()
-      |> Enum.take_while(& &1)
+      # No mailbox drain needed: the assertions below match on the callsign this
+      # test sends, so a historical or foreign push cannot be mistaken for it.
 
       # Simulate matching packet
       packet1 = %{
@@ -602,7 +593,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       send(socket.channel_pid, {:spatial_packet, packet1})
 
       # Should receive the packet
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("W5ISP-9")
       assert pushed_packet.callsign == "W5ISP-9"
 
       # Simulate non-matching packet
@@ -616,7 +607,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       send(socket.channel_pid, {:spatial_packet, packet2})
 
       # Should NOT receive the packet
-      refute_push "packet", _
+      refute_packet_pushed(socket, "K5GVL-10")
     end
 
     test "receives live postgres packets after subscribing by callsign only", %{socket: socket} do
@@ -632,7 +623,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("W5ISP-9")
       assert pushed_packet.callsign == "W5ISP-9"
     end
 
@@ -653,7 +644,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         send(socket.channel_pid, {:spatial_packet, packet})
 
         # Should receive all W5ISP-* packets
-        assert_push "packet", pushed_packet
+        pushed_packet = assert_packet_pushed("W5ISP#{ssid}")
         assert String.starts_with?(pushed_packet.callsign, "W5ISP")
       end
     end
@@ -686,7 +677,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      refute_push "packet", _
+      refute_packet_pushed(socket, "K5GVL-10")
     end
 
     test "subscribing to bounds twice delivers a streaming packet exactly once", %{socket: socket} do
@@ -712,10 +703,10 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("DUP-1")
       assert pushed_packet.callsign == "DUP-1"
 
-      refute_push "packet", _
+      refute_packet_pushed(socket, "DUP-1")
     end
   end
 
@@ -748,7 +739,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("W5ISP-9")
       assert pushed_packet.id == "test-id"
       assert pushed_packet.callsign == "W5ISP-9"
       assert pushed_packet.lat == 33.1225
@@ -791,7 +782,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed_packet
+      pushed_packet = assert_packet_pushed("W5ISP-9")
       refute Map.has_key?(pushed_packet, :comment)
       refute Map.has_key?(pushed_packet, :altitude)
       refute Map.has_key?(pushed_packet, :speed)
@@ -847,7 +838,7 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       send(socket.channel_pid, {:spatial_packet, packet})
 
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("TYP-1")
       assert pushed.lat == 33.0
       assert pushed.lng == -96.5
       # NaiveDateTime format_timestamp converts to ISO8601.
@@ -869,23 +860,37 @@ defmodule AprsmeWeb.MobileChannelTest do
       send(socket.channel_pid, {:spatial_packet, packet})
 
       # Packet still pushes but lat/lng are missing (nil fields get stripped).
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("TYP-2")
       refute Map.has_key?(pushed, :lat)
       refute Map.has_key?(pushed, :lng)
     end
   end
 
   describe "handle_info catch-all and spatial_packet path" do
-    test "ignores unknown messages without changing socket state", %{socket: socket} do
+    test "unknown messages push nothing and leave the channel serving real packets", %{socket: socket} do
       # Hits the `def handle_info(_message, socket)` catch-all clause.
       send(socket.channel_pid, :totally_unrelated_message)
-      # Process must remain alive — proxy via a simple push that requires it.
       send(socket.channel_pid, :another_unknown)
-      # If the channel handled both messages without crashing, we're good.
-      Process.sleep(20)
-      assert Process.alive?(socket.channel_pid)
-      assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
-      assert AprsmeWeb.MobileChannel.__info__(:functions) != []
+
+      # :sys.get_state/1 is a call, so it queues behind both messages and
+      # returns only once the channel has handled them — no sleep needed.
+      _ = :sys.get_state(socket.channel_pid)
+      refute_received %Message{event: "packet"}
+
+      # The catch-all must be inert, not merely quiet: a real packet arriving
+      # afterwards is still built and pushed.
+      send(
+        socket.channel_pid,
+        {:spatial_packet,
+         %{
+           sender: "AFTER-1",
+           lat: 33.0,
+           lon: -96.5,
+           received_at: DateTime.truncate(DateTime.utc_now(), :second)
+         }}
+      )
+
+      assert assert_packet_pushed("AFTER-1").lat == 33.0
     end
 
     test "spatial_packet without tracked callsign pushes packet to client", %{socket: socket} do
@@ -900,7 +905,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       }
 
       send(socket.channel_pid, {:spatial_packet, packet})
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("PGTEST-1")
       assert pushed.lat == 33.0
     end
   end
@@ -931,7 +936,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       }
 
       send(socket.channel_pid, {:spatial_packet, packet})
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("DEC-1")
       assert pushed.lat == 33.0
       assert pushed.lng == -96.5
     end
@@ -948,7 +953,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       }
 
       send(socket.channel_pid, {:spatial_packet, packet})
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("ATM-1")
       refute Map.has_key?(pushed, :lat)
       refute Map.has_key?(pushed, :lng)
     end
@@ -966,7 +971,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       }
 
       send(socket.channel_pid, {:spatial_packet, packet})
-      assert_push "packet", pushed
+      pushed = assert_packet_pushed("TS-1")
       refute Map.has_key?(pushed, :timestamp)
     end
   end
@@ -1058,13 +1063,32 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       assert :error in results
     end
+  end
 
-    defp drain_mailbox do
-      receive do
-        _ -> drain_mailbox()
-      after
-        50 -> :ok
-      end
+  defp drain_mailbox do
+    receive do
+      _ -> drain_mailbox()
+    after
+      50 -> :ok
     end
+  end
+
+  # Aprsme.SpatialPubSub is a VM-wide bus, so a channel subscribed to bounds
+  # also receives positioned packets broadcast by any concurrently running test
+  # whose coordinates fall inside those bounds. These tests deliver their own
+  # packet straight to the channel pid, so match on the callsign they sent
+  # rather than taking whichever "packet" push arrives first — a selective
+  # receive skips foreign pushes instead of mistaking one for the expected one.
+  defp assert_packet_pushed(callsign) do
+    assert_receive %Message{event: "packet", payload: %{callsign: ^callsign} = payload}
+    payload
+  end
+
+  # :sys.get_state/1 is a call, so it queues behind the {:spatial_packet, _}
+  # message just sent: once it returns the channel has already decided whether
+  # to push, and refute_received needs no timing window to be meaningful.
+  defp refute_packet_pushed(socket, callsign) do
+    _ = :sys.get_state(socket.channel_pid)
+    refute_received %Message{event: "packet", payload: %{callsign: ^callsign}}
   end
 end

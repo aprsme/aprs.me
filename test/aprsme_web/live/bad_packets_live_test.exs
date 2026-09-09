@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.BadPacketsLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
 
@@ -68,9 +68,6 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       # by sending the :do_refresh message directly
       send(index_live.pid, :do_refresh)
 
-      # Wait for the async update
-      :timer.sleep(100)
-
       html = render(index_live)
       assert html =~ bad_packet.error_message
       assert html =~ bad_packet.error_type
@@ -90,7 +87,6 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       _ = render_hook(index_live, "refresh", %{})
 
       # Wait briefly for the :do_refresh message to be processed.
-      :timer.sleep(50)
       html = render(index_live)
       # After do_refresh runs, loading flips back to false; the page should still render.
       assert html =~ "shadow-sm"
@@ -102,7 +98,9 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       # Hits handle_info({:postgres_notify, _payload}, socket) — sends :do_refresh.
       send(index_live.pid, {:postgres_notify, %{event: "INSERT"}})
 
-      :timer.sleep(50)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(index_live)
       assert Process.alive?(index_live.pid)
     end
   end

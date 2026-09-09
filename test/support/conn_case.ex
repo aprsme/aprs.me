@@ -19,7 +19,9 @@ defmodule AprsmeWeb.ConnCase do
 
       import Aprsme.MockHelpers
       import AprsmeWeb.ConnCase
-      import Phoenix.ConnTest
+      # AprsmeWeb.ConnCase.build_conn/0 replaces the Phoenix one so every conn
+      # in the suite carries a source address unique to its test.
+      import Phoenix.ConnTest, except: [build_conn: 0]
       import Phoenix.LiveViewTest
       import Plug.Conn
 
@@ -41,7 +43,42 @@ defmodule AprsmeWeb.ConnCase do
 
   setup tags do
     Aprsme.DataCase.setup_sandbox(tags)
-    {:ok, conn: Phoenix.ConnTest.build_conn()}
+    {:ok, conn: build_conn()}
+  end
+
+  @doc """
+  Builds a conn whose source address is unique to the calling test.
+
+  Rate-limit buckets are keyed on the resolved client IP, so a shared
+  `127.0.0.1` puts every test that touches a throttled endpoint in one global
+  bucket. That is why these tests used to wipe the whole `Aprsme.RateLimiter`
+  ETS table in `setup` — a process-global mutation that corrupts any
+  concurrent test asserting on throttling, and therefore forced the files to
+  run synchronously. A per-test source address isolates the buckets with no
+  shared state to reset.
+
+  The same address is planted as the connection's peer data. Without it
+  `AprsmeWeb.Plugs.RateLimiter.extract_socket_ip/1` resolves a LiveView's
+  client IP through `Plug.Conn.get_peer_data/1`, which the test adapter answers
+  with a hardcoded `127.0.0.1` — so *every* concurrent LiveView test would
+  share one bucket no matter what `remote_ip` says. Production sockets carry
+  real peer data (the endpoint declares `:peer_data` in `connect_info`), so
+  this makes the test socket match production rather than papering over
+  anything.
+
+  The address stays inside `127.0.0.0/8` so it remains a trusted proxy peer
+  under the test `AprsmeWeb.Plugs.RemoteIp` config, preserving forwarded-header
+  behaviour for tests that exercise it.
+  """
+  def build_conn do
+    ip = unique_loopback_ip()
+
+    Plug.Test.put_peer_data(%{Phoenix.ConnTest.build_conn() | remote_ip: ip}, %{address: ip, port: 0, ssl_cert: nil})
+  end
+
+  defp unique_loopback_ip do
+    <<_::8, b, c, d>> = <<System.unique_integer([:positive, :monotonic])::32>>
+    {127, b, c, d}
   end
 
   @doc """

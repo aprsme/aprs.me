@@ -2,7 +2,7 @@ defmodule Aprsme.ConnectionPreventionTest do
   @moduledoc """
   Simple test to verify APRS connections are prevented in test environment.
   """
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
   use Aprsme.DataCase
 
   test "APRS connection is disabled in test environment" do

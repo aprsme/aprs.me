@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.Plugs.ContentSecurityPolicyTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   alias AprsmeWeb.Plugs.ContentSecurityPolicy
 

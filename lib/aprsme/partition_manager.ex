@@ -153,6 +153,8 @@ defmodule Aprsme.PartitionManager do
       {:ok, dropped} ->
         Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
     end
+
+    roll_up_packet_counter()
   rescue
     error ->
       Logger.error("Partition management failed: #{inspect(error)}")
@@ -199,16 +201,12 @@ defmodule Aprsme.PartitionManager do
         preserve_protected_packets(name)
         partition_count = exact_partition_row_count(name)
 
-        _ =
-          Repo.query!(
-            """
-            UPDATE packet_counters
-            SET count = GREATEST(0, count - $1),
-                updated_at = NOW()
-            WHERE counter_type = 'total_packets'
-            """,
-            [partition_count]
-          )
+        # Append-only adjustment: a DROP TABLE of a partition removes rows
+        # without firing the row/statement DELETE triggers, so the count is
+        # corrected explicitly. Writing a delta instead of updating the
+        # single counter row keeps this transaction from blocking concurrent
+        # packet writers for its whole (retry-wrapped) duration.
+        _ = Repo.query!("INSERT INTO packet_counter_deltas (delta) VALUES ($1)", [-partition_count])
 
         _ = Repo.query!("DROP TABLE IF EXISTS #{quoted_name}")
       end)
@@ -216,6 +214,19 @@ defmodule Aprsme.PartitionManager do
 
     Logger.debug("Dropped partition #{name}")
     name
+  end
+
+  # Folds packet_counter_deltas into the packet_counters base row so the
+  # append-only log stays small and get_packet_count() keeps summing a
+  # handful of rows rather than one row per ingestion batch since boot.
+  defp roll_up_packet_counter do
+    case Repo.query("SELECT rollup_packet_counters()") do
+      {:ok, %{rows: [[folded]]}} when is_integer(folded) and folded != 0 ->
+        Logger.debug("Rolled up #{folded} into the packet counter base")
+
+      _ ->
+        :ok
+    end
   end
 
   # Copies packets matching a protected callsign into the unpartitioned

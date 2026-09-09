@@ -1,5 +1,5 @@
 defmodule Aprsme.Is.IsSupervisorTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Aprsme.Is.IsSupervisor
 

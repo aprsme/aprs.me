@@ -1,5 +1,5 @@
 defmodule Aprsme.PacketParsingTest do
-  use Aprsme.DataCase
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.Packet
 

@@ -1,15 +1,9 @@
 defmodule AprsmeWeb.UserSessionControllerTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
 
   setup do
-    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
     %{user: user_fixture()}
   end
 

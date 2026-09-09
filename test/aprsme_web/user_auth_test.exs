@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.UserAuthTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
 

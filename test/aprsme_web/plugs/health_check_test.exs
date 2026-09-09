@@ -163,7 +163,10 @@ defmodule AprsmeWeb.Plugs.HealthCheckTest do
         :erlang.unregister(Aprsme.ShutdownHandler)
       end
 
-      task = Task.async(fn -> Process.sleep(500) end)
+      # Blocks on a receive rather than sleeping a fixed 500 ms: the pid only has
+      # to stay alive and unresponsive to :shutting_down? for the duration of the
+      # assertion, and Task.shutdown/2 below reaps it immediately afterwards.
+      task = Task.async(fn -> receive do: (:never -> :ok) end)
       Process.register(task.pid, Aprsme.ShutdownHandler)
 
       try do

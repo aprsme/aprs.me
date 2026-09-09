@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.MapLive.RfPathTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import AprsmeWeb.TestHelpers
   import Phoenix.LiveViewTest

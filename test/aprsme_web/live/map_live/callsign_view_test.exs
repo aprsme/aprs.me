@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.MapLive.CallsignViewTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
 

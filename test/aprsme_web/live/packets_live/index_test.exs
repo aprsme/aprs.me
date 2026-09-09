@@ -1,20 +1,32 @@
 defmodule AprsmeWeb.PacketsLive.IndexTest do
-  use AprsmeWeb.ConnCase, async: true
+  # async: false — PacketsLive subscribes to the shared
+  # "postgres:aprsme_packets" topic, so packets broadcast by any concurrently
+  # running test land in this view's buffer too. The bounded-stream test asserts
+  # exactly which of its own 105 rows survive the stream's :limit, which only
+  # holds when this view is the sole producer.
+  use AprsmeWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
   # `extract_coordinate/2` and `format_coordinate/1` are private render helpers of
   # AprsmeWeb.PacketsLive.Index, so they are exercised through the latitude and
   # longitude columns of the live packet table. Rows arrive on the
-  # "postgres:aprsme_packets" topic and are flushed into the stream on a 150 ms
-  # timer, so each test pushes a packet and then waits for the flush.
+  # "postgres:aprsme_packets" topic and are buffered in socket.private until a
+  # :flush_packets message drains them into the stream.
 
-  @flush_wait_ms 250
+  # Rather than sleeping past the LiveView's 150 ms flush timer, send the very
+  # message that timer would send and then use render/1 as a barrier: render/1
+  # is a GenServer.call, so it queues behind both the packet and the flush
+  # already sitting in the LiveView's mailbox. The pending timer still fires
+  # later and flushes an empty buffer, which is a no-op.
+  defp flush(view) do
+    send(view.pid, :flush_packets)
+    render(view)
+  end
 
   defp push_packet(view, packet) do
     send(view.pid, {:postgres_packet, packet})
-    Process.sleep(@flush_wait_ms)
-    render(view)
+    flush(view)
   end
 
   defp coordinate_cells(view, id) do
@@ -118,14 +130,13 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
     test "keeps only the newest 100 rows", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
 
-      # One flush timer covers the whole burst, so all 105 land in a single
-      # flush and the stream's :limit has to shed the 5 oldest.
+      # A single flush covers the whole burst, so all 105 land at once and the
+      # stream's :limit has to shed the 5 oldest.
       for id <- 1..105 do
         send(view.pid, {:postgres_packet, %{id: id, sender: "K5HHH", base_callsign: "K5HHH"}})
       end
 
-      Process.sleep(@flush_wait_ms)
-      html = render(view)
+      html = flush(view)
 
       assert length(Regex.scan(~r/id="packets-\d+"/, html)) == 100
       # at: 0 puts the newest at the front and a positive limit keeps the front.

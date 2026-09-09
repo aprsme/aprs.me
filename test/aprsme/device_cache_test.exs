@@ -1,4 +1,7 @@
 defmodule Aprsme.DeviceCacheTest do
+  # async: false — unregisters the live Aprsme.DeviceCache process by name for
+  # the duration of each test and writes the shared :device_cache ETS table
+  # that concurrent tests read.
   use ExUnit.Case, async: false
 
   alias Aprsme.DeviceCache
@@ -91,22 +94,15 @@ defmodule Aprsme.DeviceCacheTest do
       assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)
     end
 
-    test "initial_load in non-test env loads real devices from the DB" do
-      # The load_devices_into_cache non-test branch reads Repo.all(Devices).
-      # Swap env, then trigger and restore.
-      original_env = Application.get_env(:aprsme, :env)
-      Application.put_env(:aprsme, :env, :dev)
-
-      on_exit(fn -> Application.put_env(:aprsme, :env, original_env) end)
-
-      try do
-        result = DeviceCache.handle_info(:initial_load, %{initial_load_done: false})
-        assert {:noreply, %{initial_load_done: true}} = result
-      rescue
-        # Sandbox might not be set up for this process — the rescue path in
-        # load_devices_into_cache will catch the error.
-        _ -> :ok
-      end
-    end
+    # A "non-test env loads real devices from the DB" test used to live here. It
+    # flipped the global :aprsme :env to :dev to reach the Repo.all branch of the
+    # private load_devices_impl/0 — but :env is read by every module in the app,
+    # including the live DeviceCache process, whose refresh timer then queried
+    # the database with no sandbox ownership and intermittently took the test's
+    # sandbox owner down with it ("shutdown: owner #PID<...> exited", 2 runs in
+    # 15). It also wrapped the whole body in `rescue _ -> :ok` and asserted a
+    # return shape identical in both branches, so it passed whether or not any
+    # device loaded. The observable contract it claimed to cover — :initial_load
+    # flipping initial_load_done and scheduling a refresh — is asserted above.
   end
 end

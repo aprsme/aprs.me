@@ -1,4 +1,6 @@
 defmodule Aprsme.DynamicSupervisorTest do
+  # async: false — starts named supervisors, so concurrent instances would collide on the
+  # registered names.
   use ExUnit.Case, async: false
 
   alias Aprsme.DynamicSupervisor, as: DynSup

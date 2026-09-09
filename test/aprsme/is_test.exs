@@ -2,6 +2,8 @@ defmodule Aprsme.IsTest do
   @moduledoc """
   Tests for Aprsme.Is GenServer — APRS-IS connection management.
   """
+  # async: false — starts Aprsme.Is under its module name, mutates the global :env and
+  # :disable_aprs_connection application env, and truncates the packets table.
   use ExUnit.Case, async: false
   use Aprsme.DataCase
 
@@ -72,31 +74,19 @@ defmodule Aprsme.IsTest do
   # dispatch/1 is private; these exercise it through the real TCP data path.
   describe "line dispatch via handle_info({:tcp, ...})" do
     test "handles unverified login response" do
-      Logger.configure(level: :warning)
-
       log = capture_log(fn -> feed("# logresp TEST unverified, server T2TEXAS") end)
-
-      Logger.configure(level: :error)
 
       assert log =~ "APRS-IS login unverified"
     end
 
     test "handles accepted login response" do
-      Logger.configure(level: :info)
-
       log = capture_log(fn -> feed("# logresp TEST verified, server T2TEXAS") end)
-
-      Logger.configure(level: :error)
 
       assert log =~ "APRS-IS login accepted"
     end
 
     test "handles comment lines" do
-      Logger.configure(level: :debug)
-
       log = capture_log(fn -> feed("# some server comment") end)
-
-      Logger.configure(level: :error)
 
       assert log =~ "COMMENT"
     end
@@ -121,11 +111,8 @@ defmodule Aprsme.IsTest do
     end
 
     test "dispatches invalid packet and stores bad packet" do
-      Logger.configure(level: :debug)
-
       log = capture_log(fn -> feed("totally invalid data that cannot be parsed") end)
 
-      Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
 
       # Should not crash — the function handles errors gracefully
@@ -133,13 +120,9 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles minimal valid APRS packet with empty body" do
-      Logger.configure(level: :debug)
-
       # "X>Y:" is a minimal valid APRS packet (sender X, destination Y, empty body).
       # Aprs.parse/1 returns {:ok, ...} for this input, so no PARSE ERROR is emitted.
       log = capture_log(fn -> feed("X>Y:") end)
-
-      Logger.configure(level: :warning)
 
       refute log =~ "PARSE ERROR"
     end
@@ -408,8 +391,6 @@ defmodule Aprsme.IsTest do
 
   describe "line dispatch with various APRS formats" do
     setup do
-      Logger.configure(level: :error)
-      on_exit(fn -> Logger.configure(level: :error) end)
       :ok
     end
 
@@ -1258,25 +1239,19 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles rescue in dispatch when packet processing raises" do
-      Logger.configure(level: :debug)
-
       log = capture_log(fn -> feed("???") end)
 
-      Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
 
       assert log =~ "PARSE ERROR"
     end
 
     test "stores bad packet asynchronously on parse error without blocking the socket callback" do
-      Logger.configure(level: :debug)
       Repo.delete_all(Aprsme.BadPacket)
 
       raw = "not a valid aprs packet at all"
 
       log = capture_log(fn -> feed(raw) end)
-
-      Logger.configure(level: :warning)
 
       assert log =~ "PARSE ERROR"
 
@@ -1350,8 +1325,6 @@ defmodule Aprsme.IsTest do
     end
 
     test "well-formed packets still reach the producer while the budget is exhausted", %{unique: unique} do
-      Logger.configure(level: :debug)
-
       flood_log =
         capture_log(fn ->
           for i <- 1..20 do
@@ -1362,7 +1335,6 @@ defmodule Aprsme.IsTest do
       valid_log =
         capture_log(fn -> feed("W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#PHG2360 Testing") end)
 
-      Logger.configure(level: :warning)
       wait_for_broadcast_tasks()
 
       # The flood was seen and reported, but only the admitted evidence persisted.

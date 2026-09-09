@@ -1,23 +1,32 @@
-# Reduce parallelism when coverage is enabled to prevent file descriptor exhaustion
-# Reduced from System.schedulers_online() * 4 to avoid trigger-based
-# packet counter deadlocks under concurrent insert/delete workloads.
-# The packet counter trigger serializes on a single row; high parallelism
-# creates contention with no throughput benefit for insert-heavy tests.
+# Sandbox mode must be pinned to :manual *before* any test starts. DBConnection
+# applies a mode change by force-checking-in every connection currently held, so
+# if the first ConnCase setup performed the :auto -> :manual transition it would
+# kill the connections of every async test already running and produce a wave of
+# unexplainable OwnershipErrors.
+Ecto.Adapters.SQL.Sandbox.mode(Aprsme.Repo, :manual)
+
+# ExUnit's default (2x schedulers) is what we want: async modules are the unit of
+# parallelism, so the wall-time floor is the slowest single module. Coverage keeps
+# a file handle per tracked module per process, so it runs narrower to stay under
+# the descriptor limit. `Aprsme.Repo` pool_size is derived from this same value in
+# config/test.exs to maintain pool_size >= max_cases — below that, concurrent tests
+# starve waiting for a connection and die with ownership timeouts.
 max_cases =
   if System.get_env("MIX_TEST_COVERAGE") do
     2
   else
-    4
+    System.schedulers_online() * 2
   end
 
 ExUnit.start(
   max_cases: max_cases,
   timeout: 30_000,
   capture_log: true,
-  exclude: [:integration]
+  exclude: [:integration],
+  # Only failing waits pay this timeout, and it also feeds render_async/2.
+  # The 100ms default is too tight for a loaded, fully parallel suite.
+  assert_receive_timeout: 500
 )
-
-Ecto.Adapters.SQL.Sandbox.mode(Aprsme.Repo, :manual)
 
 # Configure Mox
 Mox.defmock(Aprsme.PacketsMock, for: Aprsme.PacketsBehaviour)

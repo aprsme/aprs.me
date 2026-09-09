@@ -1,19 +1,12 @@
 defmodule AprsmeWeb.MapLive.IndexTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
-  import Phoenix.ConnTest
+  import Phoenix.ConnTest, except: [build_conn: 0]
   import Phoenix.LiveViewTest
 
   setup do
     Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
-
-    # Reset the shared Hammer ETS so per-IP request counts don't bleed
-    # between test cases and trigger 429s in the middle of a run.
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
 
     :ok
   end
@@ -87,9 +80,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       # Simulate map initialization which should trigger historical packet loading
       assert render_hook(view, "map_ready", %{})
 
-      # Wait for the initialize_replay message to be processed
-      Process.sleep(20)
-
       # The view should still be rendering without errors after loading historical packets
       assert render(view) =~ "aprs-map"
     end
@@ -147,13 +137,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
 
       # Set historical_hours to 2 to test the time range
       render_hook(view, "update_historical_hours", %{"historical_hours" => "2"})
-      Process.sleep(10)
 
       # Simulate map initialization which should trigger historical packet loading
       assert render_hook(view, "map_ready", %{})
-
-      # Wait for the initialize_replay message to be processed
-      Process.sleep(20)
 
       # The view should still be rendering without errors after loading historical packets
       assert render(view) =~ "aprs-map"
@@ -699,7 +685,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
 
       bounds = %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
       send(view.pid, {:process_bounds_update, bounds})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -714,7 +699,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
       render_hook(view, "map_ready", %{})
-      Process.sleep(20)
 
       assert render_hook(view, "update_historical_hours", %{"historical_hours" => "6"})
     end
@@ -812,14 +796,18 @@ defmodule AprsmeWeb.MapLive.IndexTest do
 
       # to_drain * 10 << 100, likely no-op; still should keep process alive.
       send(view.pid, {:drain_connections, 1})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "handles clear_rf_path via direct send", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, :clear_rf_path)
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -827,28 +815,36 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       # Send with a generation that probably doesn't match — should just be ignored.
       send(view.pid, {:load_historical_batch, 0, 99_999})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "handles load_historical_batch with backward-compat 2-arg form", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:load_historical_batch, 0})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "handles historical_loading_timeout with stale generation", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:historical_loading_timeout, 99_999})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "handles process_pending_bounds with no pending", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:process_pending_bounds})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -856,7 +852,10 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/TRACKED1", on_error: :warn)
 
       render_hook(view, "map_ready", %{})
-      Process.sleep(30)
+      # map_ready sends the view follow-up messages (replay init, historical
+      # load). render/1 is a GenServer.call, so it drains them before the
+      # packet below is delivered.
+      _ = render(view)
 
       # Packet matching the tracked callsign — should process.
       packet = %{
@@ -874,7 +873,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -884,7 +885,10 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/TRACKED2", on_error: :warn)
 
       render_hook(view, "map_ready", %{})
-      Process.sleep(30)
+      # map_ready sends the view follow-up messages (replay init, historical
+      # load). render/1 is a GenServer.call, so it drains them before the
+      # packet below is delivered.
+      _ = render(view)
 
       # Packet from a different sender — dropped.
       packet = %{
@@ -902,7 +906,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -910,7 +916,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
       render_hook(view, "update_trail_duration", %{"trail_duration" => "6"})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -934,14 +942,15 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     test "handles load_rf_path_station_packets with empty list", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:load_rf_path_station_packets, []})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "historical_loading_timeout with matching generation forces completion", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       render_hook(view, "map_ready", %{})
-      Process.sleep(30)
 
       # Grab the current loading_generation from socket state via :sys.get_state
       # on the LiveView process is not safe; instead we send the timeout with
@@ -954,14 +963,18 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       # LiveView sock is at state.socket.assigns
       gen = state.socket.assigns[:loading_generation] || 0
       send(view.pid, {:historical_loading_timeout, gen})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
     test "show_error message sets flash and stays alive", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:show_error, "Something broke"})
-      Process.sleep(30)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(view)
       assert Process.alive?(view.pid)
     end
 
@@ -969,7 +982,10 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
 
       render_hook(view, "map_ready", %{})
-      Process.sleep(50)
+      # map_ready sends the view follow-up messages (replay init, historical
+      # load). render/1 is a GenServer.call, so it drains them before the
+      # packet below is delivered.
+      _ = render(view)
 
       packet = %{
         id: "pg-1",
@@ -986,7 +1002,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
   end

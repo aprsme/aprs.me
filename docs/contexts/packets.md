@@ -105,4 +105,13 @@ Grid-based heatmap clustering for low-zoom map views (zoom ≤ 8). Reduces thous
 - `packets` table: daily-partitioned, managed by `Aprsme.PartitionManager`
 - `badpackets` table: standard table for error logging
 - PostGIS extensions required for spatial queries
-- `get_packet_count()` PostgreSQL function for efficient counting
+- `get_packet_count()` PostgreSQL function for efficient counting. It returns
+  `packet_counters` (the rolled-up base) plus the sum of `packet_counter_deltas`,
+  an append-only log the statement-level packet triggers write to. The triggers
+  used to `UPDATE` the single `packet_counters` row, which took a row lock held
+  until commit and so serialized every concurrent packet writer — one
+  transaction at a time across the whole `PacketConsumerPool`, and one test at a
+  time under the Ecto sandbox. Appending never contends.
+  `rollup_packet_counters()` folds the log into the base row in a single
+  statement (so the rows it sums are exactly the rows it deletes) and is called
+  from `Aprsme.PartitionManager`'s periodic maintenance.

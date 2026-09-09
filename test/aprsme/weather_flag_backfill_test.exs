@@ -1,5 +1,5 @@
 defmodule Aprsme.WeatherFlagBackfillTest do
-  use Aprsme.DataCase, async: false
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.Packet
   alias Aprsme.WeatherFlagBackfill

@@ -1,20 +1,7 @@
 defmodule AprsmeWeb.Api.V1.CallsignControllerTest do
-  # async: false — shares the per-IP rate-limiter ETS with other API tests.
-  # Running concurrently trips the 100/min cap and causes 429s under load.
-  use AprsmeWeb.ConnCase, async: false
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
-
-  setup do
-    # Reset the Hammer rate-limiter ETS table so we don't trigger 429s from
-    # accumulated hits across the full test suite.
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "GET /api/v1/callsign/:callsign" do
     test "returns 400 for an invalid callsign format", %{conn: conn} do

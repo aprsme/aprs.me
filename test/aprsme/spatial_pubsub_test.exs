@@ -1,11 +1,17 @@
 defmodule Aprsme.SpatialPubSubTest do
+  # async: false — the "when the server is not running" block below stops the
+  # shared Aprsme.SpatialPubSub supervised child and restarts it in on_exit.
+  # That singleton holds every client viewport registration in the VM, so
+  # terminating it mid-run wipes the registrations of any concurrently
+  # executing test (observed as PacketConsumer broadcasts silently reaching
+  # no subscriber after the server came back with an empty client map).
   use ExUnit.Case, async: false
 
   alias Aprsme.SpatialPubSub
 
   describe "viewport registration" do
     test "unbounded clients receive positioned packets" do
-      client_id = "test_unbounded_#{:rand.uniform(100_000)}"
+      client_id = "test_unbounded_#{System.unique_integer([:positive])}"
       assert {:ok, topic} = SpatialPubSub.register_unbounded(client_id)
       :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
 
@@ -16,8 +22,8 @@ defmodule Aprsme.SpatialPubSubTest do
     end
 
     test "bounded and unbounded registrations for different clients each receive their own packet once" do
-      bounded_id = "test_bounded_#{:rand.uniform(100_000)}"
-      unbounded_id = "test_unbounded_#{:rand.uniform(100_000)}"
+      bounded_id = "test_bounded_#{System.unique_integer([:positive])}"
+      unbounded_id = "test_unbounded_#{System.unique_integer([:positive])}"
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
 
       assert {:ok, bounded_topic} = SpatialPubSub.register_viewport(bounded_id, bounds)
@@ -42,7 +48,7 @@ defmodule Aprsme.SpatialPubSubTest do
 
     test "date-line-crossing viewport registers without timeout" do
       bounds = %{north: 10.0, south: -10.0, east: -170.0, west: 170.0}
-      client_id = "test_dateline_#{:rand.uniform(100_000)}"
+      client_id = "test_dateline_#{System.unique_integer([:positive])}"
 
       # Before the fix, west=170 east=-170 generated ~341 grid cells.
       # Now it correctly generates ~21 cells.
@@ -53,7 +59,7 @@ defmodule Aprsme.SpatialPubSubTest do
 
     test "normal viewport registers successfully" do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
-      client_id = "test_normal_#{:rand.uniform(100_000)}"
+      client_id = "test_normal_#{System.unique_integer([:positive])}"
 
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
 
@@ -63,7 +69,7 @@ defmodule Aprsme.SpatialPubSubTest do
     test "update_viewport succeeds after registration" do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       new_bounds = %{north: 42.0, south: 41.0, east: -72.0, west: -73.0}
-      client_id = "test_update_#{:rand.uniform(100_000)}"
+      client_id = "test_update_#{System.unique_integer([:positive])}"
 
       {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
       assert :ok = SpatialPubSub.update_viewport(client_id, new_bounds)
@@ -73,7 +79,7 @@ defmodule Aprsme.SpatialPubSubTest do
 
     test "update_viewport on an unbounded client returns error without crashing" do
       bounds = %{north: 1.0, south: 0.0, east: 1.0, west: 0.0}
-      client_id = "test_unbounded_update_#{:rand.uniform(100_000)}"
+      client_id = "test_unbounded_update_#{System.unique_integer([:positive])}"
 
       assert {:ok, _topic} = SpatialPubSub.register_unbounded(client_id)
       assert {:error, :unbounded_client} = SpatialPubSub.update_viewport(client_id, bounds)
@@ -83,19 +89,20 @@ defmodule Aprsme.SpatialPubSubTest do
     end
 
     test "re-registering an existing client replaces the old viewport without inflating counts" do
-      client_id = "test_reregister_#{:rand.uniform(100_000)}"
+      client_id = "test_reregister_#{System.unique_integer([:positive])}"
       bounds_1 = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       bounds_2 = %{north: 36.0, south: 35.0, east: -79.0, west: -80.0}
 
-      before_count = client_count()
-
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds_1)
-      assert client_count() == before_count + 1
-
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds_2)
-      assert client_count() == before_count + 1
 
+      # Scoped to this client rather than the server's global clients_count:
+      # SpatialPubSub is a singleton shared by the whole suite, so a global
+      # count moves whenever any other test registers or unregisters. One
+      # entry holding only the second viewport is the actual contract, and it
+      # is a stronger assertion than a count delta.
       state = :sys.get_state(SpatialPubSub)
+      assert map_size(Map.take(state.clients, [client_id])) == 1
       assert state.clients[client_id].bounds == bounds_2
 
       SpatialPubSub.unregister_client(client_id)
@@ -132,7 +139,7 @@ defmodule Aprsme.SpatialPubSubTest do
 
     test "grid cells increase after registering viewport" do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
-      client_id = "test_stats_#{:rand.uniform(100_000)}"
+      client_id = "test_stats_#{System.unique_integer([:positive])}"
 
       before_cells = emitted_stats().clients.grid_cells
       {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
@@ -145,7 +152,7 @@ defmodule Aprsme.SpatialPubSubTest do
 
   describe "broadcast_packet" do
     test "broadcasts to clients whose viewport contains the packet location" do
-      client_id = "test_bc_#{:rand.uniform(100_000)}"
+      client_id = "test_bc_#{System.unique_integer([:positive])}"
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       {:ok, topic} = SpatialPubSub.register_viewport(client_id, bounds)
 
@@ -160,7 +167,7 @@ defmodule Aprsme.SpatialPubSubTest do
     end
 
     test "does not broadcast to clients outside the viewport" do
-      client_id = "test_outside_#{:rand.uniform(100_000)}"
+      client_id = "test_outside_#{System.unique_integer([:positive])}"
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       {:ok, topic} = SpatialPubSub.register_viewport(client_id, bounds)
 
@@ -181,7 +188,7 @@ defmodule Aprsme.SpatialPubSubTest do
     end
 
     test "binary-string coordinates in bounds are parsed" do
-      client_id = "test_strbounds_#{:rand.uniform(100_000)}"
+      client_id = "test_strbounds_#{System.unique_integer([:positive])}"
       bounds = %{north: "41.0", south: "40.0", east: "-73.0", west: "-74.0"}
       assert {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
       SpatialPubSub.unregister_client(client_id)
@@ -190,22 +197,23 @@ defmodule Aprsme.SpatialPubSubTest do
 
   describe "client lifecycle" do
     test "unregister removes client from spatial index" do
-      client_id = "test_unreg_#{:rand.uniform(100_000)}"
+      client_id = "test_unreg_#{System.unique_integer([:positive])}"
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
       {:ok, _topic} = SpatialPubSub.register_viewport(client_id, bounds)
 
-      before_count = client_count()
+      assert Map.has_key?(:sys.get_state(SpatialPubSub).clients, client_id)
+
       SpatialPubSub.unregister_client(client_id)
 
-      # client_count/0 issues a synchronous :sys.get_state call, so the
-      # unregister cast is guaranteed to have been processed by then.
-      assert client_count() < before_count
+      # :sys.get_state/1 is a call, so it queues behind the unregister cast.
+      # Asserting this client's own absence rather than a drop in the server's
+      # global clients_count, which any concurrent test can move.
       refute Map.has_key?(:sys.get_state(SpatialPubSub).clients, client_id)
     end
 
     test "update_viewport returns error for unregistered client" do
       bounds = %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
-      result = SpatialPubSub.update_viewport("never_registered_#{:rand.uniform(100_000)}", bounds)
+      result = SpatialPubSub.update_viewport("never_registered_#{System.unique_integer([:positive])}", bounds)
       assert result == {:error, :not_registered}
     end
   end

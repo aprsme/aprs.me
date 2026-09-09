@@ -9,6 +9,7 @@ defmodule Aprsme.PartitionedIndexTest do
   `Aprsme.PacketIndexDietMigrationTest` covers the migration branch that calls
   it.
   """
+  # async: false — creates partitions and inspects the shared schema's inherited indexes.
   use ExUnit.Case, async: false
 
   alias Aprsme.PartitionedIndex

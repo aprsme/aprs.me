@@ -1,20 +1,10 @@
 defmodule AprsmeWeb.UserRegistrationLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts
-
-  setup do
-    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do

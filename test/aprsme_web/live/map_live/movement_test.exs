@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.MapLive.MovementTest do
-  use AprsmeWeb.ConnCase, async: false
+  use AprsmeWeb.ConnCase, async: true
 
   import Mox
   import Phoenix.LiveViewTest

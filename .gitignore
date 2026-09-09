@@ -75,3 +75,6 @@ gleam@@compile.erl
 
 # Deepwork local state
 .slim/deepwork/
+
+# Scratch dir; scripts/measure_test_suite.sh writes test_measurements.log here
+tmp/

@@ -1,5 +1,5 @@
 defmodule Aprsme.GeometryTest do
-  use Aprsme.DataCase
+  use Aprsme.DataCase, async: true
 
   alias Geo.PostGIS.Geometry
 

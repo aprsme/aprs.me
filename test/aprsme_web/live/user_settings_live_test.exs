@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.UserSettingsLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
@@ -18,16 +18,6 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
     "user_password_confirmation",
     "current_password_for_password"
   ]
-
-  setup do
-    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "Settings page" do
     setup %{conn: conn} do

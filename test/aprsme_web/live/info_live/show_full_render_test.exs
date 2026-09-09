@@ -1,4 +1,6 @@
 defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
+  # async: false — seeds the process-global :query_cache ETS table under fixed keys the
+  # LiveView reads unconditionally.
   use AprsmeWeb.ConnCase
 
   import Aprsme.PacketsFixtures
@@ -175,7 +177,6 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
         })
 
       send(lv.pid, {:postgres_packet, %{sender: "MOVED"}})
-      Process.sleep(30)
       assert render(lv) =~ "MOVED"
     end
 
@@ -208,7 +209,6 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
         })
 
       send(lv.pid, {:postgres_packet, %{sender: "STILL"}})
-      Process.sleep(30)
       assert render(lv) =~ "STILL"
     end
 
@@ -227,7 +227,9 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       {:ok, lv, _html} = live(conn, ~p"/info/UNK", on_error: :warn)
 
       send(lv.pid, :some_arbitrary_message)
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
 
@@ -484,7 +486,6 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       }
 
       send(lv.pid, {:postgres_packet, broadcast_payload})
-      Process.sleep(50)
       assert render(lv) =~ "BC1"
     end
 

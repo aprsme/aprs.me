@@ -1,7 +1,7 @@
 defmodule Aprsme.RegexCacheTest do
   # async: false — the cache is a singleton GenServer owning a named ETS table
   # shared across the whole application. Parallel tests would see each other.
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Aprsme.RegexCache
 

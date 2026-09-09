@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
@@ -141,7 +141,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       }
 
       send(lv.pid, {:postgres_packet, new_packet})
-      Process.sleep(50)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
   end
@@ -228,14 +230,18 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
 
       # Both timestamps as strings — exercises `binary > binary` branch.
       send(lv.pid, {:weather_packet, %{received_at: "2099-01-01T00:00:00Z", temperature: 80.0}})
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
 
     test "nil new received_at returns false (no update)", %{conn: conn, callsign: callsign} do
       {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
       send(lv.pid, {:weather_packet, %{received_at: nil, temperature: 80.0}})
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
 
@@ -245,7 +251,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       # The current weather packet's received_at is a DateTime; sending a binary new
       # received_at takes the `binary new + non-binary current` branch.
       send(lv.pid, {:weather_packet, %{received_at: "2099-01-01T00:00:00", temperature: 80.0}})
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
   end
@@ -266,7 +274,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       }
 
       send(lv.pid, {:postgres_packet, unrelated})
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
 
@@ -284,7 +294,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       }
 
       send(lv.pid, {:postgres_packet, wrong_call})
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
 
@@ -292,7 +304,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       {:ok, lv, _html} = live(conn, ~p"/weather/UNKCALL", on_error: :warn)
 
       send(lv.pid, :some_unknown_message)
-      Process.sleep(20)
+      # render/1 is a GenServer.call, so it queues behind the message just
+      # sent and settles it before the assertion below.
+      _ = render(lv)
       assert Process.alive?(lv.pid)
     end
   end

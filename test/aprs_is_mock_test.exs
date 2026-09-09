@@ -1,4 +1,5 @@
 defmodule AprsIsMockTest do
+  # async: false — starts AprsIsMock under its module name, so two instances would collide on the registered name.
   use ExUnit.Case, async: false
 
   setup do

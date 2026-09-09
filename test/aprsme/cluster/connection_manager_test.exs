@@ -1,4 +1,6 @@
 defmodule Aprsme.Cluster.ConnectionManagerTest do
+  # async: false — mutates the global :cluster_enabled application env and starts
+  # Aprsme.Cluster.LeaderElection under its module name.
   use ExUnit.Case, async: false
 
   alias Aprsme.Cluster.ConnectionManager

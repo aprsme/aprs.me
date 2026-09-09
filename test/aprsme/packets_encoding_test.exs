@@ -1,5 +1,5 @@
 defmodule Aprsme.PacketsEncodingTest do
-  use Aprsme.DataCase
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.EncodingUtils
 

@@ -1,4 +1,6 @@
 defmodule Aprsme.ConnectionMonitorTest do
+  # async: false — starts Aprsme.ConnectionMonitor under its module name and mutates the
+  # global :cluster_enabled application env.
   use ExUnit.Case, async: false
 
   alias Aprsme.ConnectionMonitor
@@ -103,7 +105,8 @@ defmodule Aprsme.ConnectionMonitorTest do
 
       # Force a load check which will gather stats and analyze
       send(pid, :check_load)
-      Process.sleep(100)
+      # No sleep: ConnectionMonitor.get_stats/0 and :sys.get_state/1 are both
+      # GenServer calls, so they queue behind the :check_load message above.
 
       assert Process.alive?(pid)
       stats = ConnectionMonitor.get_stats()
@@ -137,7 +140,8 @@ defmodule Aprsme.ConnectionMonitorTest do
 
       # Trigger check_load to run the full analysis pipeline
       send(pid, :check_load)
-      Process.sleep(200)
+      # No sleep: ConnectionMonitor.get_stats/0 and :sys.get_state/1 are both
+      # GenServer calls, so they queue behind the :check_load message above.
 
       assert Process.alive?(pid)
       assert %{connections: 50} = ConnectionMonitor.get_stats()
@@ -157,7 +161,8 @@ defmodule Aprsme.ConnectionMonitorTest do
       # Before the fix, this would deadlock for 5s because gather_cluster_stats
       # did an RPC call to Node.self() which GenServer.call'd back into itself.
       send(pid, :check_load)
-      Process.sleep(100)
+      # No sleep: ConnectionMonitor.get_stats/0 and :sys.get_state/1 are both
+      # GenServer calls, so they queue behind the :check_load message above.
 
       state = :sys.get_state(pid)
       # Local node stats must always be present

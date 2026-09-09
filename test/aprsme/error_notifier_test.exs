@@ -1,4 +1,6 @@
 defmodule Aprsme.ErrorNotifierTest do
+  # async: false — mutates the global :env application env and swaps the Aprsme.Mailer
+  # adapter, which every concurrent test shares.
   use Aprsme.DataCase, async: false
 
   import Swoosh.TestAssertions

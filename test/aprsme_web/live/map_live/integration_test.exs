@@ -1,7 +1,8 @@
 defmodule AprsmeWeb.MapLive.IntegrationTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
+  import AprsmeWeb.TestHelpers, only: [wait_until: 1]
   import Phoenix.LiveViewTest
 
   describe "MapLive.Index with real packet data" do
@@ -38,7 +39,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render_hook(view, "map_ready", %{})
 
       # Allow async historical loading to run.
-      Process.sleep(100)
       html = render(view)
       assert html =~ "aprs-map"
     end
@@ -58,7 +58,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       {:ok, view, _html} = live(conn, "/?call=TRACKME", on_error: :warn)
       assert render_hook(view, "map_ready", %{})
-      Process.sleep(100)
       html = render(view)
       assert html =~ "aprs-map"
     end
@@ -108,7 +107,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:spatial_packet, packet})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -154,7 +152,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       ]
 
       send(view.pid, {:packet_batch, packets})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
   end
@@ -304,21 +301,18 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       send(view.pid, :cleanup_old_packets)
       send(view.pid, :reload_historical_packets)
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
     test ":clear_rf_path message clears the RF path", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       send(view.pid, :clear_rf_path)
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "{:drain_connections, n} message processes drain", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:drain_connections, 0})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
@@ -326,21 +320,18 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
       send(view.pid, :initialize_replay)
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "{:load_rf_path_station_packets, _} message hits get_latest_packets_for_callsigns", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
       send(view.pid, {:load_rf_path_station_packets, ["FOO", "BAR"]})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "{:show_error, message} message sets a flash", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, {:show_error, "boom"})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
@@ -348,7 +339,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
       send(view.pid, {:load_historical_batch, 0})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
@@ -364,7 +354,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, {:load_historical_batch, 0, 7})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
@@ -374,51 +363,44 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Use a wildly mismatched generation — the handler should ignore it.
       send(view.pid, {:load_historical_batch, 0, 99_999})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "{:historical_loading_timeout, _} for stale generation no-ops", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       send(view.pid, {:historical_loading_timeout, 99_999})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "{:process_pending_bounds} message", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       send(view.pid, {:process_pending_bounds})
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
     test "Logger.debug-laden bounds-update path runs format strings at :debug level", %{conn: conn} do
-      original_level = Logger.level()
-      Logger.configure(level: :debug)
+      # The test config runs Logger at :debug, so these debug format strings are
+      # evaluated without reconfiguring the global level — which is
+      # process-global and would corrupt concurrent capture_log assertions.
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
+      render_hook(view, "map_ready", %{})
 
-      try do
-        {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-        render_hook(view, "map_ready", %{})
+      # Send bounds events so that Logger.debug calls in process_bounds_update,
+      # handle_info_process_bounds_update, and process_bounds_from_params get
+      # their string interpolations evaluated.
+      send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
 
-        # Send bounds events so that Logger.debug calls in process_bounds_update,
-        # handle_info_process_bounds_update, and process_bounds_from_params get
-        # their string interpolations evaluated.
-        send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
+      render_hook(view, "bounds_changed", %{
+        "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
+      })
 
-        render_hook(view, "bounds_changed", %{
-          "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
-        })
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.5, "lng" => -96.5},
+        "zoom" => 11,
+        "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
+      })
 
-        render_hook(view, "update_map_state", %{
-          "center" => %{"lat" => 33.5, "lng" => -96.5},
-          "zoom" => 11,
-          "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
-        })
-
-        Process.sleep(50)
-      after
-        Logger.configure(level: original_level)
-      end
+      assert render(view) =~ "aprs-map"
     end
 
     test "postgres_packet via PubSub", %{conn: conn} do
@@ -440,7 +422,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -451,7 +432,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Send a fake DOWN message to simulate the batcher dying.
       send(view.pid, {:DOWN, make_ref(), :process, original_pid, :test_kill})
-      Process.sleep(30)
 
       # The handle_info DOWN handler should have spawned a new batcher.
       %{socket: %{assigns: %{batcher_pid: new_pid}}} = :sys.get_state(view.pid)
@@ -478,40 +458,33 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, {:process_pending_bounds})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
     test "stale bounds-update Logger.debug branch with :debug log level", %{conn: conn} do
-      original_level = Logger.level()
-      Logger.configure(level: :debug)
+      # The test config runs Logger at :debug, so the stale-branch format string
+      # is evaluated without reconfiguring the global level.
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
 
-      try do
-        {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
+      # The LV channel state nests the socket under :socket. Set pending_bounds
+      # via :sys.replace_state with that wrapper structure.
+      :sys.replace_state(view.pid, fn channel_state ->
+        %{assigns: assigns} = channel_state.socket
 
-        # The LV channel state nests the socket under :socket. Set pending_bounds
-        # via :sys.replace_state with that wrapper structure.
-        :sys.replace_state(view.pid, fn channel_state ->
-          %{assigns: assigns} = channel_state.socket
+        %{
+          channel_state
+          | socket: %{
+              channel_state.socket
+              | assigns: Map.put(assigns, :pending_bounds, %{north: 99.0, south: 0.0, east: 1.0, west: 0.0})
+            }
+        }
+      end)
 
-          %{
-            channel_state
-            | socket: %{
-                channel_state.socket
-                | assigns: Map.put(assigns, :pending_bounds, %{north: 99.0, south: 0.0, east: 1.0, west: 0.0})
-              }
-          }
-        end)
+      # Send a different bounds — should hit the "stale" Logger.debug branch
+      # (line 1003 in index.ex), evaluating the format string at :debug level.
+      send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
 
-        # Send a different bounds — should hit the "stale" Logger.debug branch
-        # (line 1003 in index.ex), evaluating the format string at :debug level.
-        send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
-        Process.sleep(30)
-
-        assert render(view) =~ "aprs-map"
-      after
-        Logger.configure(level: original_level)
-      end
+      assert render(view) =~ "aprs-map"
     end
 
     test "tracked-callsign postgres_packet path with batcher_pid forced nil", %{conn: conn} do
@@ -542,11 +515,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(50)
 
       # Send a packet with a different sender — exercises the no-match branch.
       send(view.pid, {:postgres_packet, %{packet | sender: "OTHER", base_callsign: "OTHER"}})
-      Process.sleep(50)
 
       assert render(view) =~ "aprs-map"
     end
@@ -577,7 +548,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:postgres_packet, packet})
-      Process.sleep(50)
 
       assert render(view) =~ "aprs-map"
     end
@@ -608,7 +578,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       send(view.pid, {:spatial_packet, packet})
       Process.sleep(50)
       send(view.pid, {:spatial_packet, packet})
-      Process.sleep(50)
 
       assert render(view) =~ "aprs-map"
     end
@@ -653,7 +622,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:packet_batch, [naive_packet]})
-      Process.sleep(50)
 
       # Now exercise the unrelated-types fallback (DateTime vs nil).
       :sys.replace_state(view.pid, fn channel_state ->
@@ -676,7 +644,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, {:packet_batch, [Map.put(naive_packet, :received_at, nil)]})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -794,7 +761,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:packet_batch, [out_of_bounds_packet]})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -825,8 +791,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
         "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
       })
 
-      Process.sleep(100)
-
       # First bounds_changed schedules a debounce timer via BoundsUpdater.schedule_bounds_update.
       render_hook(view, "bounds_changed", %{
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
@@ -855,12 +819,16 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # proof the debounce actually discarded it rather than processing both.
       assert second_assigns.map_bounds != %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
 
-      # After the debounce window elapses, only the latest (second) bounds
-      # should have been applied.
-      Process.sleep(450)
+      # The debounce window is real elapsed time, so poll for the timer to fire
+      # instead of sleeping a guessed interval: this returns as soon as the
+      # update lands and only spends its budget if the test is really failing.
+      final_assigns =
+        wait_until(fn ->
+          %{socket: %{assigns: assigns}} = :sys.get_state(view.pid)
+          if is_nil(assigns.bounds_update_timer), do: assigns
+        end)
 
-      %{socket: %{assigns: final_assigns}} = :sys.get_state(view.pid)
-      assert final_assigns.bounds_update_timer == nil
+      # Only the latest (second) bounds were applied.
       assert final_assigns.map_bounds == %{north: 35.0, south: 31.0, east: -94.0, west: -98.0}
       assert render(view) =~ "aprs-map"
     end
@@ -884,7 +852,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, :initialize_replay)
-      Process.sleep(20)
       assert render(view) =~ "aprs-map"
     end
 
@@ -929,7 +896,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # Send bounds that exclude the seeded packets — process_bounds_update
       # should call remove_markers_batch with all of them as marker_ids.
       send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -958,7 +924,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
       send(view.pid, {:load_rf_path_station_packets, ["RFST1", "RFST2"]})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1002,7 +967,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       ]
 
       send(view.pid, {:packet_batch, packets})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1055,7 +1019,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       ]
 
       send(view.pid, {:packet_batch, packets})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1082,7 +1045,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, {:historical_loading_timeout, 42})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1131,7 +1093,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, :cleanup_old_packets)
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1178,7 +1139,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       }
 
       send(view.pid, {:packet_batch, [no_pos_packet]})
-      Process.sleep(50)
 
       # Both nil-position; newer DateTime returned.
       :sys.replace_state(view.pid, fn channel_state ->
@@ -1201,7 +1161,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       end)
 
       send(view.pid, {:packet_batch, [no_pos_packet]})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
 
@@ -1248,7 +1207,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       ]
 
       send(view.pid, {:packet_batch, packets})
-      Process.sleep(50)
       assert render(view) =~ "aprs-map"
     end
   end

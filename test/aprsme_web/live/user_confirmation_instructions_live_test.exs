@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
@@ -9,17 +9,6 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
 
   # Mirrors the private per-address limit in Aprsme.Accounts.ConfirmationThrottle.
   @confirm_email_limit 3
-
-  setup do
-    # The resend buckets live in the shared Hammer ETS table, so clear it to
-    # give each test the full budget.
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "Resend confirmation instructions page" do
     test "renders the page", %{conn: conn} do

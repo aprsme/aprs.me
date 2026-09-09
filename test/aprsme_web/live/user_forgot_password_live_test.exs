@@ -1,20 +1,11 @@
 defmodule AprsmeWeb.UserForgotPasswordLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts
   alias Aprsme.Repo
-
-  setup do
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "Forgot password page" do
     test "renders email page", %{conn: conn} do

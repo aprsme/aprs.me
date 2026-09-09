@@ -7,7 +7,11 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   require Logger
 
-  @flush_interval_ms 150
+  # Configurable so tests can push the timer out of the way and drive
+  # :flush_packets explicitly: a burst that takes longer than the interval to
+  # enqueue would otherwise be split across two flushes at a nondeterministic
+  # point, which changes which rows the stream's :limit sheds.
+  @flush_interval_ms Application.compile_env(:aprsme, :packets_live_flush_interval_ms, 150)
   @max_stream_size 100
 
   @impl true

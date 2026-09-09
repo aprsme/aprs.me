@@ -5,13 +5,8 @@ import Config
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
-# Reduce pool size when coverage is enabled to prevent file descriptor exhaustion
-pool_size =
-  if System.get_env("MIX_TEST_COVERAGE") do
-    2
-  else
-    min(System.schedulers_online() * 2, 20)
-  end
+# NOTE: pool_size is set in config/runtime.exs so it tracks the machine actually
+# running the suite instead of whatever machine produced the cached _build.
 
 # In test we don't send emails.
 config :aprsme, Aprsme.Mailer, adapter: Swoosh.Adapters.Test
@@ -25,7 +20,6 @@ config :aprsme, Aprsme.Repo,
   hostname: System.get_env("PGHOST", "localhost"),
   database: "aprsme_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: pool_size,
   types: Aprsme.PostgresTypes,
   ownership_timeout: 60_000,
   timeout: 15_000,
@@ -46,6 +40,12 @@ config :aprsme, AprsmeWeb.Endpoint,
 # Tests that simulate untrusted peers override the trusted_proxies via init/1 opts.
 config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ["127.0.0.0/8", "::1/128"]
 
+# The map's bounds debounce is real elapsed time that no barrier can shortcut,
+# so tests waiting for it pay it directly. 50 ms keeps the "a second event
+# arrives before the window elapses" behaviour comfortably testable while
+# cutting ~350 ms off every test that waits for the timer to fire.
+config :aprsme, :bounds_update_debounce_ms, 50
+
 # Disable cleanup scheduler in test environment
 config :aprsme, :cleanup_scheduler, enabled: false
 
@@ -55,6 +55,12 @@ config :aprsme, :connection_manager_init_delay, 0
 # Skip the progressive backoff on credential-verifying events so the auth tests
 # stay fast. The delay computations are unit-tested directly instead.
 config :aprsme, :login_delay_step_ms, 0
+
+# PacketsLive buffers incoming packets and flushes them into the stream on a
+# timer. Push that timer far out so it never splits a test's burst at a
+# nondeterministic point; the tests send :flush_packets themselves and use
+# render/1 as the barrier.
+config :aprsme, :packets_live_flush_interval_ms, to_timeout(minute: 5)
 
 # Configure the packets module to use the mock in tests
 config :aprsme, :packets_module, Aprsme.PacketsMock
@@ -77,6 +83,12 @@ config :aprsme, device_cache_initial_load_delay_ms: 0
 # Short Req timeouts so HTTP calls fail fast without real network access.
 # retry: false prevents Req's default exponential backoff (1s+2s+4s=7s).
 config :aprsme, device_id_req_opts: [connect_options: [timeout: 50], receive_timeout: 50, retry: false]
+
+# Structural guarantee that no test reaches the real device-id feed. Any
+# unstubbed call dies instantly with :econnrefused on the discard port instead
+# of hitting aprs-deviceid.aprsfoundation.org (which reads as a slow test or a
+# network flake rather than a missing stub).
+config :aprsme, device_id_url: "http://127.0.0.1:9/tocalls.dense.json"
 config :aprsme, election_initial_delay_ms: 0
 
 # Speed up time-sensitive delays in test environment
@@ -94,7 +106,7 @@ config :hammer,
   backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
 
 # Disable logging during test for better performance
-config :logger, level: :error
+config :logger, level: :debug
 
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime

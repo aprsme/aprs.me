@@ -4,12 +4,15 @@ defmodule Aprsme.Accounts.LoginThrottleTest do
   alias Aprsme.Accounts.LoginThrottle
 
   # Each test needs its own source and account so it does not share the ETS
-  # buckets with the rest of the async suite.
+  # buckets with the rest of the async suite. These are unique, not random:
+  # two random bytes is only 65,536 sources, so concurrent tests collided and
+  # spent each other's budget (or cleared it — record_failure/clear act on the
+  # shared per-source bucket). System.unique_integer/1 costs the same and
+  # cannot collide.
   setup do
-    <<a, b>> = :crypto.strong_rand_bytes(2)
-    suffix = Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
+    <<a, b, c>> = <<System.unique_integer([:positive, :monotonic])::24>>
 
-    %{ip: {198, 51, a, b}, email: "throttle-#{suffix}@example.com"}
+    %{ip: {198, a, b, c}, email: "throttle-#{System.unique_integer([:positive])}@example.com"}
   end
 
   defp noop, do: fn -> :ok end

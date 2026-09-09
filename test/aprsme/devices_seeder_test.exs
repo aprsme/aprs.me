@@ -1,5 +1,5 @@
 defmodule Aprsme.DevicesSeederTest do
-  use Aprsme.DataCase, async: false
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.Devices
   alias Aprsme.DevicesSeeder

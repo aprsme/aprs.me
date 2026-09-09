@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.Plugs.RemoteIpTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   alias AprsmeWeb.Plugs.RemoteIp
 

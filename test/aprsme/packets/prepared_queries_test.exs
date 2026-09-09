@@ -1,5 +1,5 @@
 defmodule Aprsme.Packets.PreparedQueriesTest do
-  use Aprsme.DataCase, async: false
+  use Aprsme.DataCase, async: true
 
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
@@ -378,7 +378,11 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       center_lat = 37.7749
       center_lon = -122.4194
 
-      # Station A: ~0.5 miles north, weather 1h ago (should be included)
+      # Station A: ~0.5 miles north, weather 55 minutes ago. Comfortably inside
+      # the 1-hour window the tests below query with — sitting it exactly on the
+      # boundary made inclusion depend on how many milliseconds elapsed between
+      # this insert and the query, and `received_at` is a timestamp(0) column so
+      # the comparison is quantised to whole seconds.
       {:ok, station_a} =
         create_positioned_packet(%{
           sender: "WX-A",
@@ -394,7 +398,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
           symbol_table_id: "/",
           symbol_code: "_",
           comment: "Weather Station A",
-          received_at: DateTime.shift(DateTime.utc_now(), hour: -1)
+          received_at: DateTime.shift(DateTime.utc_now(), minute: -55)
         })
 
       # Station B: ~10 miles east, weather 2h ago (should be included)

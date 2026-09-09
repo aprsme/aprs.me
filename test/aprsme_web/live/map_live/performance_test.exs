@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.MapLive.PerformanceTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest

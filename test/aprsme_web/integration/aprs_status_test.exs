@@ -3,9 +3,9 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
   Integration tests to verify that web interfaces work properly
   without external APRS connections in the test environment.
   """
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
-  import Phoenix.ConnTest
+  import Phoenix.ConnTest, except: [build_conn: 0]
   import Phoenix.LiveViewTest
 
   alias AprsmeWeb.Endpoint
@@ -99,9 +99,11 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
 
   describe "LiveView event handling without APRS" do
     test "map events work without APRS connection", %{conn: conn} do
-      Mox.set_mox_global()
-
-      # Stub the function that will be called during bounds changes
+      # No Mox.set_mox_global/0 here: it switches Mox's mode for the entire VM,
+      # so every concurrently running test that stubs raises "Mox is in global
+      # mode and the global process is <other pid>". Private mode is enough —
+      # Phoenix.LiveViewTest propagates $callers to the spawned LiveView, so it
+      # resolves stubs owned by this test process.
       Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
 
       {:ok, view, _html} = live(conn, "/", on_error: :warn)

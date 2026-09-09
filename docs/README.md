@@ -28,6 +28,7 @@ APRS packet visualization and tracking platform built with Phoenix LiveView + Po
 ## Development
 
 - [Setup Guide](development/setup.md) — Local dev environment, required services, tooling
+- [Testing](development/testing.md) — Suite parallelism rules, synchronisation barriers, measurement
 
 ## Features & Plans
 

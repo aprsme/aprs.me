@@ -1,5 +1,9 @@
 defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
-  use AprsmeWeb.ConnCase
+  # async: false — drives the page by planting the fixed "aprs_status" key in the
+  # process-global :query_cache ETS table, so two concurrent tests would overwrite
+  # each other's crafted status. The LiveView reads that key unconditionally, so
+  # there is no per-test key to isolate on.
+  use AprsmeWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 

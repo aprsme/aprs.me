@@ -1,5 +1,5 @@
 defmodule AprsmeWeb.ErrorHTMLTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   # Bring render_to_string/3 for testing custom views
   import Phoenix.Template

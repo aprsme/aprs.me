@@ -1,18 +1,8 @@
 defmodule AprsmeWeb.ApiDocsLiveTest do
-  use AprsmeWeb.ConnCase
+  use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
-
-  setup do
-    # Reset the shared Hammer ETS table so rate-limit counts don't bleed between tests
-    case :ets.info(Aprsme.RateLimiter) do
-      :undefined -> :ok
-      _ -> :ets.delete_all_objects(Aprsme.RateLimiter)
-    end
-
-    :ok
-  end
 
   describe "ApiDocsLive" do
     test "renders the API documentation page", %{conn: conn} do
@@ -98,8 +88,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       # The submit button keeps a stable accessible name across loading states.
       assert rendered =~ "Test API"
 
-      # Wait for the async message handler to complete.
-      :ok = Process.sleep(50)
       assert render(lv) =~ "Invalid callsign format"
     end
 
@@ -114,8 +102,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "N0CALL-9"})
       |> render_submit()
 
-      # Let the async :call_api message run.
-      :ok = Process.sleep(100)
       rendered = render(lv)
       # Either "No packets found" (most common in a clean test DB) or a
       # packet result. Both exercise the happy path of make_http_request.
@@ -150,7 +136,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K5ABC-9"})
       |> render_submit()
 
-      :ok = Process.sleep(150)
       rendered = render(lv)
       assert rendered =~ "K5ABC"
       assert rendered =~ "data"
@@ -184,7 +169,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "W1AW"})
       |> render_submit()
 
-      :ok = Process.sleep(150)
       rendered = render(lv)
       # Base callsign without -ssid suffix must appear; format_callsign("W1AW", "0")
       # collapses to "W1AW".
@@ -217,7 +201,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K0EMPTY"})
       |> render_submit()
 
-      :ok = Process.sleep(150)
       rendered = render(lv)
       assert rendered =~ "K0EMPTY"
     end
@@ -248,7 +231,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K9MSG-1"})
       |> render_submit()
 
-      :ok = Process.sleep(150)
       rendered = render(lv)
       assert rendered =~ "K9MSG"
       assert rendered =~ "Hello"
@@ -278,7 +260,6 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       assert rendered =~ "please wait a moment"
 
       # No :call_api message was enqueued, so no lookup result can ever appear.
-      :ok = Process.sleep(50)
       refute render(lv) =~ "JSON Response"
     end
 

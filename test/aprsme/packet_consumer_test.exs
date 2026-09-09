@@ -1,5 +1,5 @@
 defmodule Aprsme.PacketConsumerTest do
-  use Aprsme.DataCase, async: false
+  use Aprsme.DataCase, async: true
 
   import Ecto.Query
   import ExUnit.CaptureLog
@@ -47,7 +47,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "ssid passed as integer gets normalized to string by normalize_ssid" do
@@ -69,7 +68,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
   end
 
@@ -131,7 +129,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "WXTEST-1")
       assert packet.temperature == 75.0
@@ -162,7 +159,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "WXTOP-1")
       assert packet.has_weather
@@ -190,7 +186,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       assert new_state.batch == []
 
@@ -216,7 +211,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       assert new_state.batch == []
     end
@@ -247,7 +241,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "converts integer timestamp to string and renames aprs_messaging? key" do
@@ -271,7 +264,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "patch_lat_lon_from_data_extended uses nested coordinates" do
@@ -292,7 +284,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "handles data_extended with nested :position map (atom keys)" do
@@ -314,7 +305,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "handles data_extended with nested 'position' map (string keys)" do
@@ -336,7 +326,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "object event with :name atom-keyed binary in data_extended uses it" do
@@ -358,7 +347,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "object event with nil data_extended" do
@@ -380,7 +368,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "event with non-map data_extended (binary)" do
@@ -401,7 +388,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "object event with 'name' string-keyed in data_extended uses it" do
@@ -423,7 +409,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "object event with neither :name nor 'name' falls back to info_field regex" do
@@ -445,7 +430,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
 
     test "object event with data_extended that doesn't match falls through to nil" do
@@ -467,7 +451,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
     end
   end
 
@@ -629,7 +612,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
-      Process.sleep(50)
 
       # Should receive the packet via PubSub with object_name as sender
       packet = receive_spatial_packet()
@@ -669,7 +651,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
-      Process.sleep(50)
 
       # Should receive the packet via PubSub with item_name as sender
       packet = receive_spatial_packet()
@@ -701,7 +682,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = receive_spatial_packet()
 
@@ -732,7 +712,6 @@ defmodule Aprsme.PacketConsumerTest do
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "db0sda")
       # packet verified by subsequent field access
@@ -756,7 +735,6 @@ defmodule Aprsme.PacketConsumerTest do
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "OBJTEST1")
       # packet verified by subsequent field access
@@ -780,7 +758,6 @@ defmodule Aprsme.PacketConsumerTest do
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packet = Repo.one(from p in Packet, where: p.sender == "OBJTEST2")
       # packet verified by subsequent field access
@@ -826,10 +803,8 @@ defmodule Aprsme.PacketConsumerTest do
       # Verify batch was processed (empty batch after processing)
       assert new_state.batch == []
 
-      # Give time for async operations
-      Process.sleep(20)
-
-      # Check that packets were inserted
+      # handle_events/3 inserts synchronously, so the rows are already committed
+      # to this test's sandbox transaction by the time it returns.
       assert Repo.aggregate(Packet, :count) > 0
     end
 
@@ -886,7 +861,6 @@ defmodule Aprsme.PacketConsumerTest do
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
       # Give more time for async processing and broadcasts
-      Process.sleep(50)
 
       # Valid packets (with valid sender) should be inserted
       # Note: VALID2 has invalid coordinates but valid sender, so it's still inserted
@@ -938,7 +912,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
-      Process.sleep(50)
 
       # Should receive the packet via PubSub
       packet = receive_spatial_packet()
@@ -946,16 +919,17 @@ defmodule Aprsme.PacketConsumerTest do
     end
 
     test "respects max_batch_size and carries excess packets over to the next cycle" do
-      # Temporarily enable info level so we can see the carryover log line
-      Logger.configure(level: :info)
-      # Create more packets than max_batch_size
+      # Distinct raw_packet per event so each derives its own composite primary
+      # key. Without it all 150 collapse to one row and the row-count assertion
+      # below would pass no matter how many inserts actually landed.
       events =
         for i <- 1..150 do
           %{
             sender: "K#{i}CARRY",
             lat: 35.0,
             lon: -75.0,
-            data_type: "position"
+            data_type: "position",
+            raw_packet: "K#{i}CARRY>APRS:carryover #{i}"
           }
         end
 
@@ -969,11 +943,12 @@ defmodule Aprsme.PacketConsumerTest do
         timer: nil
       }
 
-      # Capture logs to verify carryover notice
+      # The test config runs Logger at :debug, so log-asserting tests capture
+      # without reconfiguring the global level — that is process-global and
+      # corrupts the capture_log assertions of concurrently running tests.
       {new_state, log} =
         with_log(fn ->
           {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
-          Process.sleep(20)
           new_state
         end)
 
@@ -985,12 +960,10 @@ defmodule Aprsme.PacketConsumerTest do
       assert new_state.batch_length == 50
       assert length(new_state.batch) == 50
 
-      # Reset log level
-      Logger.configure(level: :error)
-
-      # Only max_batch_size packets should have been inserted this cycle
-      packet_count = Repo.aggregate(Packet, :count)
-      assert packet_count <= 100
+      # Exactly the first 100 reached the table this cycle: the deferred 50 are
+      # still in memory, and none of the 100 failed to insert. The sandbox
+      # transaction sees only this test's own rows, so the count is exact.
+      assert Repo.aggregate(Packet, :count) == 100
     end
 
     test "inserts a packet whose data_extended is a non-Access struct" do
@@ -1013,7 +986,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packets = Repo.all(Packet)
       assert length(packets) == 1
@@ -1041,7 +1013,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
-      Process.sleep(50)
 
       packets = Repo.all(Packet)
       assert length(packets) == 1
@@ -1095,8 +1066,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
-      Process.sleep(50)
-
       packets = Repo.all(Packet)
       senders = packets |> Enum.map(& &1.sender) |> Enum.sort()
       assert "RETRY1" in senders
@@ -1130,7 +1099,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
-      Process.sleep(50)
 
       packet = receive_spatial_packet()
       assert packet.sender == "FALLBACK1"
@@ -1168,7 +1136,10 @@ defmodule Aprsme.PacketConsumerTest do
       # second event may reach subscribers.
       {:noreply, [], _} = PacketConsumer.handle_events([event], nil, state)
 
-      refute_receive {:spatial_packet, _}, 100
+      # Barrier first, so this asserts a broadcast was never dispatched rather than
+      # that one merely had not arrived within 100 ms.
+      await_spatial_dispatch()
+      refute_received {:spatial_packet, _}
       assert Repo.aggregate(from(p in Packet, where: p.sender == "CONFLICT1"), :count) == 1
     end
 
@@ -1193,7 +1164,10 @@ defmodule Aprsme.PacketConsumerTest do
       {:noreply, [], _} = PacketConsumer.handle_events([event, event], nil, state)
 
       assert receive_spatial_packet().sender == "CONFLICT2"
-      refute_receive {:spatial_packet, _}, 100
+      # Barrier first, so this asserts a broadcast was never dispatched rather than
+      # that one merely had not arrived within 100 ms.
+      await_spatial_dispatch()
+      refute_received {:spatial_packet, _}
       assert Repo.aggregate(from(p in Packet, where: p.sender == "CONFLICT2"), :count) == 1
     end
 
@@ -1241,7 +1215,10 @@ defmodule Aprsme.PacketConsumerTest do
       # Only the genuinely new row is stored and broadcast: the replay conflicts
       # and the broken row never reaches the table.
       assert receive_spatial_packet().sender == "FBFRESH"
-      refute_receive {:spatial_packet, _}, 100
+      # Barrier first, so this asserts a broadcast was never dispatched rather than
+      # that one merely had not arrived within 100 ms.
+      await_spatial_dispatch()
+      refute_received {:spatial_packet, _}
 
       senders = Packet |> Repo.all() |> Enum.map(& &1.sender) |> Enum.sort()
       assert senders == ["FBFRESH", "FBSTORED"]
@@ -1280,8 +1257,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       {:noreply, [], _} = PacketConsumer.handle_events([packet, packet], nil, state)
 
-      Process.sleep(50)
-
       count = Repo.aggregate(from(p in Packet, where: p.sender == "DUP1"), :count)
       assert count == 1
     end
@@ -1315,8 +1290,6 @@ defmodule Aprsme.PacketConsumerTest do
 
       {:noreply, [], _} = PacketConsumer.handle_events([packet1, packet2], nil, state)
 
-      Process.sleep(50)
-
       count = Repo.aggregate(from(p in Packet, where: p.sender == "DUP2"), :count)
       assert count == 2
     end
@@ -1324,9 +1297,12 @@ defmodule Aprsme.PacketConsumerTest do
 
   describe "memory efficiency" do
     test "processes large batches without excessive memory growth" do
-      # Monitor memory before processing
+      # Measure this process's own heap, not :erlang.memory(:total): the latter
+      # is VM-wide, so under a parallel suite it reports every other test's
+      # allocations too. handle_events/3 runs inline here, so the test process
+      # is exactly where a batch that failed to stream would accumulate.
       :erlang.garbage_collect()
-      memory_before = :erlang.memory(:total)
+      {:memory, memory_before} = Process.info(self(), :memory)
 
       # Reduced from 5000 to 1000 packets and smaller payloads to keep
       # memory usage within test environment limits.
@@ -1360,15 +1336,17 @@ defmodule Aprsme.PacketConsumerTest do
           new_state
         end)
 
-      # Ensure we use the final_state to avoid warning
+      # `final_state` is the batch carried past max_batch_size; asserting on it
+      # keeps the reduce's result observable.
       assert Map.has_key?(final_state, :batch)
 
-      # Force GC and check memory
       :erlang.garbage_collect()
-      memory_after = :erlang.memory(:total)
+      {:memory, memory_after} = Process.info(self(), :memory)
       memory_growth = memory_after - memory_before
 
-      # Memory growth should be reasonable (less than 10MB for 1000 packets)
+      # 1000 packets stream through in chunks of 200, so the retained heap is a
+      # chunk plus the carried-over batch — orders of magnitude below the 10 MB
+      # a non-streaming implementation that held all 1000 would reach.
       assert memory_growth < 10_000_000
     end
   end
@@ -1381,14 +1359,30 @@ defmodule Aprsme.PacketConsumerTest do
     :ok
   end
 
+  # Aprsme.SpatialPubSub.broadcast_packet/1 is a GenServer.cast, so it returns
+  # before the singleton has fanned the packet out to subscriber mailboxes.
+  # :sys.get_state/1 is a call and therefore queues behind that cast: once it
+  # returns, every broadcast triggered so far has been dispatched. Without this
+  # barrier the assertions below are a bet on how loaded the shared server is —
+  # which is exactly what made them flake under a fully parallel suite.
+  defp await_spatial_dispatch do
+    _ = :sys.get_state(SpatialPubSub)
+    :ok
+  end
+
   # Receives a spatial packet, ignoring batch timeout messages that may be in
   # the mailbox because handle_events schedules timers against the test process.
-  defp receive_spatial_packet(timeout \\ 2000) do
+  defp receive_spatial_packet do
+    await_spatial_dispatch()
+    do_receive_spatial_packet()
+  end
+
+  defp do_receive_spatial_packet do
     receive do
       {:spatial_packet, packet} -> packet
-      {:timeout, _ref, :process_batch} -> receive_spatial_packet(timeout)
+      {:timeout, _ref, :process_batch} -> do_receive_spatial_packet()
     after
-      timeout -> flunk("Expected {:spatial_packet, _} but did not receive one within #{timeout}ms")
+      0 -> flunk("Expected {:spatial_packet, _} but the spatial index dispatched none")
     end
   end
 end

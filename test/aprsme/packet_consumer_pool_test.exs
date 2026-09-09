@@ -1,4 +1,5 @@
 defmodule Aprsme.PacketConsumerPoolTest do
+  # async: false — mutates the global :packet_pipeline application env.
   use ExUnit.Case, async: false
 
   alias Aprsme.PacketConsumerPool

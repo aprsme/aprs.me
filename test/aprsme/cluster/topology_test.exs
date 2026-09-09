@@ -1,4 +1,6 @@
 defmodule Aprsme.Cluster.TopologyTest do
+  # async: false — mutates the global :cluster_enabled and :libcluster :topologies
+  # application env.
   use ExUnit.Case, async: false
 
   alias Aprsme.Cluster.Topology

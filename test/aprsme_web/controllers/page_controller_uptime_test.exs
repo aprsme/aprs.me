@@ -6,6 +6,8 @@ defmodule AprsmeWeb.PageControllerUptimeTest do
   `Aprsme.Is` process that responds to `:get_status` with a chosen
   `uptime_seconds`, then hit the controller and check the formatted string.
   """
+  # async: false — mutates the global :cluster_enabled application env and starts
+  # Aprsme.Cluster.LeaderElection under its module name.
   use AprsmeWeb.ConnCase, async: false
 
   defmodule FakeIs do

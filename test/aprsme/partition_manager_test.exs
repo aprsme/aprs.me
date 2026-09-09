@@ -1,4 +1,6 @@
 defmodule Aprsme.PartitionManagerTest do
+  # async: false — creates and drops real packets partitions and mutates the global
+  # :packet_retention_days application env.
   use Aprsme.DataCase, async: false
 
   alias Aprsme.Packet

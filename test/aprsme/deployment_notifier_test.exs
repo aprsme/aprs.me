@@ -1,4 +1,5 @@
 defmodule Aprsme.DeploymentNotifierTest do
+  # async: false — mutates the global :deployed_at application env.
   use ExUnit.Case, async: false
 
   alias Aprsme.DeploymentNotifier

@@ -1,5 +1,5 @@
 defmodule Aprsme.EncodingUtilsTest do
-  use ExUnit.Case
+  use ExUnit.Case, async: true
 
   alias Aprsme.EncodingUtils
   alias Aprsme.Packet

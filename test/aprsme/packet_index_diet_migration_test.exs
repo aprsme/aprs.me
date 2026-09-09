@@ -15,6 +15,8 @@ defmodule Aprsme.PacketIndexDietMigrationTest do
   partitions (which PostgreSQL attaches its own child indexes to) showed up in
   between.
   """
+  # async: false — runs migration DDL against the shared schema and asserts on the
+  # resulting index set.
   use ExUnit.Case, async: false
 
   alias Aprsme.ScratchRepo

@@ -1,4 +1,6 @@
 defmodule Aprsme.Cluster.LeaderElectionTest do
+  # async: false — registers the election key via :global and mutates the :cluster_enabled
+  # application env — both VM-wide.
   use ExUnit.Case, async: false
 
   alias Aprsme.Cluster.LeaderElection
@@ -160,25 +162,21 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
 
     test "periodic leadership check continues running" do
-      Application.put_env(:aprsme, :election_check_interval_ms, 50)
-      on_exit(fn -> Application.delete_env(:aprsme, :election_check_interval_ms) end)
+      {:ok, pid} = LeaderElection.start_link([])
 
-      {:ok, _pid} = LeaderElection.start_link([])
+      # Drive the periodic tick directly instead of sleeping past its interval,
+      # then use leader?/0 — a GenServer call — as the barrier that queues behind
+      # the :check_leadership message.
+      send(pid, :check_leadership)
 
-      # Initial state - might not be leader yet
-      _initial_leader = LeaderElection.leader?()
+      # In non-clustered mode this node elects itself, and the periodic check
+      # must keep that leadership rather than dropping it. `in [true, false]`
+      # was a tautology, so it asserted nothing about the check at all.
+      assert LeaderElection.leader?() == true
 
-      # Wait for periodic check (50ms interval, plus buffer)
-      Process.sleep(150)
-
-      # Should still be able to query leadership
-      current_leader = LeaderElection.leader?()
-      assert current_leader in [true, false]
-
-      # In non-clustered mode, should become leader
-      if not Application.get_env(:aprsme, :cluster_enabled, false) do
-        assert current_leader == true
-      end
+      # A second tick is still scheduled and still handled.
+      send(pid, :check_leadership)
+      assert LeaderElection.leader?() == true
     end
   end
 
@@ -193,14 +191,10 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       {:ok, pid1} = LeaderElection.start_link([])
       LeaderElection.leader?()
 
-      # Try to register another process with the same key
-      # This should fail or trigger conflict resolution
-      spawn(fn ->
-        :global.register_name(@election_key, self())
-      end)
-
-      # Brief pause for the spawned process to attempt registration.
-      Process.sleep(10)
+      # Wait for the competing registration attempt to actually finish rather
+      # than guessing at 10 ms: monitor the process and wait for its DOWN.
+      {_competitor, ref} = spawn_monitor(fn -> :global.register_name(@election_key, self()) end)
+      assert_receive {:DOWN, ^ref, :process, _pid, _reason}
 
       # Original process should still be alive
       assert Process.alive?(pid1)
@@ -209,22 +203,23 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
   describe "stale registration cleanup" do
     test "cleans up registration when process dies" do
-      # Register a dead process
-      dead_pid = spawn(fn -> :ok end)
-      # Ensure it's dead
-      Process.sleep(10)
+      # Wait for the process to actually be dead instead of assuming 10 ms is
+      # enough, so the stale registration below really is stale.
+      {dead_pid, ref} = spawn_monitor(fn -> :ok end)
+      assert_receive {:DOWN, ^ref, :process, ^dead_pid, _reason}
+      refute Process.alive?(dead_pid)
 
       # Force register it globally (simulating stale registration)
       :global.re_register_name(@election_key, dead_pid)
 
       # Start LeaderElection which should clean it up
       Application.put_env(:aprsme, :cluster_enabled, false)
-      {:ok, _pid} = LeaderElection.start_link([])
+      {:ok, pid} = LeaderElection.start_link([])
 
-      # Wait for cleanup and election to occur
-      Process.sleep(150)
-
-      # Should have taken over leadership
+      # Election is scheduled, not immediate. Drive it and let leader?/0 — a
+      # GenServer call — act as the barrier, rather than sleeping past the
+      # periodic interval.
+      send(pid, :attempt_election)
       assert LeaderElection.leader?() == true
     end
   end

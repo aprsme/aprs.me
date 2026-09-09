@@ -569,10 +569,12 @@ defmodule Aprsme.AccountsTest do
   end
 
   # Distinct source per assertion: LoginThrottle's IP-scoped buckets are shared
-  # ETS state across the async suite.
+  # ETS state across the async suite. Unique rather than random — two random
+  # bytes is only 65,536 sources, so concurrent tests collide and spend (or
+  # clear) each other's budget.
   defp unique_ip do
-    <<a, b>> = :crypto.strong_rand_bytes(2)
-    {198, 51, a, b}
+    <<a, b, c>> = <<System.unique_integer([:positive, :monotonic])::24>>
+    {198, a, b, c}
   end
 
   # Ten failed verifications spread across all three password-verifying

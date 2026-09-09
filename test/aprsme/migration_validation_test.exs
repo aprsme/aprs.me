@@ -1,4 +1,6 @@
 defmodule Aprsme.MigrationValidationTest do
+  # async: false — creates and drops real packets partitions and asserts on table-wide
+  # counts, so it needs the schema to itself.
   use Aprsme.DataCase, async: false
 
   @moduletag :migration
@@ -206,11 +208,11 @@ defmodule Aprsme.MigrationValidationTest do
 
   # ── 2. Counter reconciliation ───────────────────────────────────────────
 
-  describe "packet counter reconciliation" do
-    test "reconciliation sets counter to exact row count after INSERT" do
+  describe "packet counter" do
+    test "counts inserted rows exactly, through the append-only delta log" do
       now = DateTime.truncate(DateTime.utc_now(), :second)
+      before = packet_count()
 
-      # Insert packets via raw SQL (gen_random_uuid() for binary UUID)
       for i <- 1..5 do
         Repo.query!(
           """
@@ -218,95 +220,37 @@ defmodule Aprsme.MigrationValidationTest do
             data_type, lat, lon, received_at)
           VALUES (gen_random_uuid(), 'RECON' || $1, 'RECON', $1::text, 'APRS',
             'RECON' || $1 || '>APRS:test', 'position', 39.0, -98.0, $2)
-          ON CONFLICT DO NOTHING
           """,
           ["#{i}", DateTime.shift(now, minute: -i)]
         )
       end
 
-      {:ok, %{rows: [[total]]}} = Repo.query("SELECT COUNT(*) FROM packets")
-      assert total >= 5
-
-      # Set counter to wrong value (simulate drift)
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = 999, updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      # Run reconciliation (from migration 20260726000002)
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = (SELECT COUNT(*) FROM packets),
-          updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      {:ok, %{rows: [[counter_val]]}} =
-        Repo.query("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
-
-      {:ok, %{rows: [[actual_count]]}} =
-        Repo.query("SELECT COUNT(*) FROM packets")
-
-      assert counter_val == actual_count
+      assert packet_count() == before + 5
+      assert packet_count() == actual_row_count()
     end
 
-    test "reconciliation resets to zero on empty packets table" do
-      # Set counter to wrong value
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = 123, updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      # Run reconciliation
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = (SELECT COUNT(*) FROM packets),
-          updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      {:ok, %{rows: [[counter_val]]}} =
-        Repo.query("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
-
-      {:ok, %{rows: [[real_count]]}} =
-        Repo.query("SELECT COUNT(*) FROM packets")
-
-      assert counter_val == real_count
-    end
-
-    test "get_packet_count() function returns the reconciled counter value" do
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = (SELECT COUNT(*) FROM packets),
-          updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      {:ok, %{rows: [[func_count]]}} =
-        Repo.query("SELECT get_packet_count()")
-
-      {:ok, %{rows: [[real_count]]}} =
-        Repo.query("SELECT COUNT(*) FROM packets")
-
-      assert func_count == real_count
-    end
-
-    test "triggers keep counter in sync on insert and delete" do
-      Repo.query!("""
-      UPDATE packet_counters
-      SET count = (SELECT COUNT(*) FROM packets),
-          updated_at = NOW()
-      WHERE counter_type = 'total_packets'
-      """)
-
-      {:ok, %{rows: [[before]]}} =
-        Repo.query("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
-
+    test "a multi-row statement contributes a single delta carrying its full row count" do
       now = DateTime.truncate(DateTime.utc_now(), :second)
+      before = packet_count()
+      deltas_before = delta_row_count()
 
-      # Insert via raw SQL — triggers should fire
+      Repo.query!(
+        """
+        INSERT INTO packets (id, sender, base_callsign, ssid, data_type, received_at, has_position)
+        SELECT gen_random_uuid(), 'BULK' || i, 'BULK', '0', 'position', $1, false
+        FROM generate_series(1, 25) AS i
+        """,
+        [now]
+      )
+
+      assert packet_count() == before + 25
+      assert delta_row_count() == deltas_before + 1
+    end
+
+    test "decrements on delete" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+      before = packet_count()
+
       {:ok, %{rows: [[inserted_id]]}} =
         Repo.query(
           """
@@ -319,19 +263,56 @@ defmodule Aprsme.MigrationValidationTest do
           [now]
         )
 
-      {:ok, %{rows: [[after_insert]]}} =
-        Repo.query("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
+      assert packet_count() == before + 1
 
-      assert after_insert == before + 1
-
-      # The counter trigger should fire on delete to decrement the count.
       Repo.query!("DELETE FROM packets WHERE id = $1", [inserted_id])
 
-      {:ok, %{rows: [[after_delete]]}} =
-        Repo.query("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
-
-      assert after_delete == before
+      assert packet_count() == before
     end
+
+    test "rollup folds the delta log into the base row without changing the total" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      Repo.query!(
+        """
+        INSERT INTO packets (id, sender, base_callsign, ssid, data_type, received_at, has_position)
+        SELECT gen_random_uuid(), 'ROLL' || i, 'ROLL', '0', 'position', $1, false
+        FROM generate_series(1, 9) AS i
+        """,
+        [now]
+      )
+
+      total = packet_count()
+      assert delta_row_count() > 0
+
+      Repo.query!("SELECT rollup_packet_counters()")
+
+      assert delta_row_count() == 0
+      assert packet_count() == total
+      assert base_count() == total
+    end
+
+    test "never reports a negative count when the base row drifts below the true total" do
+      Repo.query!("""
+      UPDATE packet_counters SET count = 0, updated_at = NOW()
+      WHERE counter_type = 'total_packets'
+      """)
+
+      Repo.query!("DELETE FROM packets")
+
+      assert packet_count() == 0
+    end
+  end
+
+  defp packet_count, do: scalar("SELECT get_packet_count()")
+  defp actual_row_count, do: scalar("SELECT COUNT(*) FROM packets")
+  defp delta_row_count, do: scalar("SELECT COUNT(*) FROM packet_counter_deltas")
+
+  defp base_count, do: scalar("SELECT count FROM packet_counters WHERE counter_type = 'total_packets'")
+
+  defp scalar(sql) do
+    {:ok, %{rows: [[value]]}} = Repo.query(sql)
+    value
   end
 
   # ── 3. Partition boundary cutoff ────────────────────────────────────────

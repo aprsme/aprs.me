@@ -1,12 +1,11 @@
 defmodule Aprsme.MockHelpersTest do
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   import Aprsme.MockHelpers
 
-  setup do
-    Mox.set_mox_private()
-    :ok
-  end
+  # No Mox.set_mox_private/0 setup: private is Mox's default, and calling it
+  # switches the VM-wide mode, which would yank the mode out from under any
+  # concurrently running test.
 
   describe "stub_packets_mock/0" do
     test "stubs get_recent_packets/1 to return []" do

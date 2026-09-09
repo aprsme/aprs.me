@@ -1,4 +1,6 @@
 defmodule Aprsme.PacketProducerBackpressureTest do
+  # async: false — mutates the global :packet_pipeline application env and registers
+  # producer processes by name.
   use ExUnit.Case, async: false
 
   alias Aprsme.PacketProducer
