@@ -21,6 +21,16 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+    # Erlang distribution between aprs pods
+    - to:
+        - podSelector:
+            matchLabels:
+              app: aprs
+      ports:
+        - port: 4369
+          protocol: TCP
+        - port: 9000
+          protocol: TCP
     # APRS-IS upstream servers (TCP 10152 to any IP)
     - to:
         - ipBlock:

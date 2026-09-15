@@ -12,3 +12,12 @@
 +hmbs 46422
 +stbt s
 +zdbbl 32768
+
+## Pin the Erlang distribution listener to a fixed port. EPMD advertises
+## whichever port the dist socket actually binds; without this pin it is an
+## ephemeral port, and the pod NetworkPolicies (which only admit 4369 and
+## 9000) drop the follow-up connection — leaving cluster formation dead even
+## with the egress rule in place. Release-only: `mix phx.server` in dev is
+## unaffected.
+-kernel inet_dist_listen_min 9000
+-kernel inet_dist_listen_max 9000
