@@ -23,7 +23,7 @@ defmodule AprsmeWeb.MapLive.Navigation do
     has_explicit_url_params = UrlParams.has_explicit_url_params?(params)
     geo = session["ip_geolocation"]
 
-    Logger.info(
+    Logger.debug(
       "determine_map_location: session ip_geolocation=#{inspect(geo)}, has_explicit_url_params=#{has_explicit_url_params}"
     )
 
@@ -32,20 +32,20 @@ defmodule AprsmeWeb.MapLive.Navigation do
 
   # Explicit URL params always win over geolocation.
   defp resolve_location(_geo, true, url_center, url_zoom) do
-    Logger.info("Using URL params over geolocation: center=#{inspect(url_center)}, zoom=#{url_zoom}")
+    Logger.debug("Using URL params over geolocation: center=#{inspect(url_center)}, zoom=#{url_zoom}")
     {url_center, url_zoom, false}
   end
 
   # Valid geolocation + no explicit URL params → use the geolocation.
   defp resolve_location(%{"lat" => lat, "lng" => lng}, false, _url_center, _url_zoom)
        when is_number(lat) and is_number(lng) do
-    Logger.info("Using IP geolocation: lat=#{lat}, lng=#{lng}, zoom=11")
+    Logger.debug("Using IP geolocation: lat=#{lat}, lng=#{lng}, zoom=11")
     {%{lat: lat, lng: lng}, 11, true}
   end
 
   # No usable geolocation → fall back to URL/defaults.
   defp resolve_location(_geo, has_explicit_url_params, url_center, url_zoom) do
-    Logger.info("No IP geolocation in session, using defaults")
+    Logger.debug("No IP geolocation in session, using defaults")
     {url_center, url_zoom, !has_explicit_url_params}
   end
 
