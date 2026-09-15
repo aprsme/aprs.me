@@ -13,6 +13,8 @@ defmodule Aprsme.ShutdownHandler do
   # 15 seconds to mark unhealthy - gives load balancer more time to detect
   @health_check_grace_ms 15_000
 
+  @shutting_down_key {__MODULE__, :shutting_down}
+
   def start_link(opts) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
@@ -24,6 +26,8 @@ defmodule Aprsme.ShutdownHandler do
     # Register for SIGTERM handling
     # Note: In Elixir/OTP, we handle this through the application shutdown
     # The VM will send terminate callbacks when receiving SIGTERM
+
+    :persistent_term.put(@shutting_down_key, false)
 
     state = %{
       shutting_down: false,
@@ -64,9 +68,11 @@ defmodule Aprsme.ShutdownHandler do
   Check if the application is shutting down
   """
   def shutting_down? do
-    GenServer.call(__MODULE__, :shutting_down?)
-  rescue
-    _ -> false
+    # Read from :persistent_term rather than calling this GenServer: health
+    # checks consult the flag on every probe, and a synchronous call here
+    # would serialise concurrent probes on this process. The term is written
+    # once at boot and once more when shutdown begins.
+    :persistent_term.get(@shutting_down_key, false)
   end
 
   # Server callbacks
@@ -78,10 +84,6 @@ defmodule Aprsme.ShutdownHandler do
   def handle_call(:shutdown, _from, state) do
     Logger.info("Initiating graceful shutdown...")
     {:reply, :ok, initiate_shutdown(state)}
-  end
-
-  def handle_call(:shutting_down?, _from, state) do
-    {:reply, state.shutting_down, state}
   end
 
   # Handle terminate callback from OTP when SIGTERM is received.
@@ -148,6 +150,7 @@ defmodule Aprsme.ShutdownHandler do
 
   defp initiate_shutdown(state) do
     # Mark as shutting down
+    :persistent_term.put(@shutting_down_key, true)
     new_state = %{state | shutting_down: true}
 
     # First, mark the application as unhealthy for load balancer

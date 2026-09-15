@@ -4,7 +4,14 @@ defmodule Aprsme.SignalHandlerTest do
   alias Aprsme.SignalHandler
 
   setup do
-    on_exit(fn -> SignalHandler.install() end)
+    on_exit(fn ->
+      SignalHandler.install()
+
+      # install/0 wires the real ShutdownHandler.shutdown() target, and the
+      # flag outlives every process — clear it so a stray SIGTERM between
+      # tests can't leave shutting_down?() true for the rest of the VM.
+      :persistent_term.put({Aprsme.ShutdownHandler, :shutting_down}, false)
+    end)
   end
 
   test "install/0 configures the production shutdown and halt targets" do

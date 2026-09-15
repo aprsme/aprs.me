@@ -66,8 +66,9 @@ Optional multi-node deployment via `libcluster`:
 
 ## Health Checks
 
-- `/health` — Kubernetes liveness (basic) and readiness (DB + PubSub, shutdown-aware)
-- `/ready` — App readiness check
+- `/live`, `/startup` — Kubernetes liveness, answered by the endpoint-level
+  `HealthCheck` plug before the router (allocation-free; never rate-limited)
+- `/ready` — cheap readiness (drain/shutdown-aware, no DB), no rate limiting
+- `/health`, `/health/db` — full readiness (DB + shutdown-aware JSON), behind
+  the router with a per-IP limiter (30/min)
 - `/status.json` — JSON status endpoint
-
-Handled by `HealthCheck` plug before router.

@@ -106,7 +106,9 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       {:ok, _lv, html} = live(conn, ~p"/status", on_error: :warn)
       assert html =~ "Connected"
       assert html =~ "cached.aprs.test"
-      assert html =~ "N0CALL"
+      # The cached status still carries login_id, but the public page must
+      # never render it (#31 removed it from the public status response).
+      refute html =~ "N0CALL"
       # Total packets formatted with thousands separator.
       assert html =~ "1,234"
 

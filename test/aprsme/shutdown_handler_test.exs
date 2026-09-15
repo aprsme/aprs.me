@@ -4,23 +4,6 @@ defmodule Aprsme.ShutdownHandlerTest do
 
   alias Aprsme.ShutdownHandler
 
-  describe "handle_call(:shutting_down?, _, state)" do
-    test "reflects the shutting_down flag in state" do
-      # Pure callback invocation — no side effects.
-      assert {:reply, false, %{shutting_down: false}} =
-               ShutdownHandler.handle_call(:shutting_down?, self(), %{
-                 shutting_down: false,
-                 drain_timeout: 0
-               })
-
-      assert {:reply, true, %{shutting_down: true}} =
-               ShutdownHandler.handle_call(:shutting_down?, self(), %{
-                 shutting_down: true,
-                 drain_timeout: 0
-               })
-    end
-  end
-
   describe "handle_call(:shutdown, _, state)" do
     test "returns :already_shutting_down when already in progress" do
       state = %{shutting_down: true, drain_timeout: 0}
@@ -39,11 +22,11 @@ defmodule Aprsme.ShutdownHandlerTest do
     end
   end
 
-  describe "shutting_down?/0 without the GenServer running" do
-    test "returns false via the rescue clause" do
-      # The supervised ShutdownHandler may or may not be running. If the
-      # GenServer.call raises, the `rescue _ -> false` kicks in and we get
-      # a boolean back either way.
+  describe "shutting_down?/0" do
+    test "returns the cached flag" do
+      # shutting_down?/0 reads the :persistent_term flag directly — no
+      # GenServer call — so it returns a boolean whether or not the
+      # process is running.
       assert ShutdownHandler.shutting_down?() == false
     end
   end
@@ -76,16 +59,20 @@ defmodule Aprsme.ShutdownHandlerTest do
   end
 
   describe "handle_call(:shutdown, _, state) starting shutdown" do
-    test "marks state as shutting_down" do
+    test "marks state as shutting_down and caches the flag" do
       # initiate_shutdown also schedules :begin_connection_drain after 15s via
       # Process.send_after — too long to wait for in tests. We just verify the
-      # state transition; handle_info(:begin_connection_drain) is tested below.
+      # state transition and the cached flag; handle_info(:begin_connection_drain)
+      # is tested below.
       state = %{shutting_down: false, drain_timeout: 50}
 
       assert {:reply, :ok, new_state} =
                ShutdownHandler.handle_call(:shutdown, self(), state)
 
       assert new_state.shutting_down == true
+      assert ShutdownHandler.shutting_down?() == true
+    after
+      :persistent_term.put({ShutdownHandler, :shutting_down}, false)
     end
   end
 
@@ -117,7 +104,8 @@ defmodule Aprsme.ShutdownHandlerTest do
 
   describe "shutdown/0 as an external API" do
     test "returns the call result if the GenServer is up, else raises" do
-      # shutting_down?/0 is safe to call — it rescues when the GenServer isn't running.
+      # shutting_down?/0 reads :persistent_term directly, so it is safe to
+      # call regardless of whether the GenServer is running.
       assert ShutdownHandler.shutting_down?() == false
     end
   end

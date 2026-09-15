@@ -67,6 +67,13 @@ defmodule AprsmeWeb.Router do
     plug AprsmeWeb.Plugs.NoStore
   end
 
+  # Health checks hit the DB pool; without a limit a few hundred concurrent
+  # anonymous requests drain it. Generous enough that K8s probe cadence
+  # (every 5-10s) never trips it.
+  pipeline :health_limiter do
+    plug RateLimiter, scale: 60_000, limit: 30, prefix: "health_rate_limit"
+  end
+
   scope "/", AprsmeWeb do
     pipe_through [:browser, :require_authenticated_user, :require_admin_user]
     live_dashboard "/dashboard", metrics: AprsmeWeb.Telemetry
@@ -102,10 +109,19 @@ defmodule AprsmeWeb.Router do
     end
   end
 
-  # Health/readiness routes — no rate limiting to avoid false K8s probe failures
+  # Cheap readiness — no rate limiting to avoid false K8s probe failures.
   scope "/", AprsmeWeb do
     pipe_through :accepts_json
     get "/ready", PageController, :ready
+  end
+
+  # Full readiness (database). More expensive than /ready, so it sits behind
+  # the router with its own per-IP limiter; the endpoint-level probe answers
+  # only cheap liveness for /live and /startup.
+  scope "/", AprsmeWeb do
+    pipe_through [:accepts_json, :health_limiter]
+    get "/health", PageController, :health
+    get "/health/db", PageController, :health
   end
 
   # Public status endpoint — cluster-wide status call. Namespaced limiter

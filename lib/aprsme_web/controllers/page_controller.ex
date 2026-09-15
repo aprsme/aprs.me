@@ -57,7 +57,10 @@ defmodule AprsmeWeb.PageController do
   end
 
   defp db_healthy? do
-    _ = Aprsme.Repo.query!("SELECT 1")
+    # Bound the probe: /health is polled hardest exactly when the DB is slow,
+    # and an unbounded query would hold a pool connection for the full
+    # DB_TIMEOUT (30s) per poll and starve packet writes.
+    _ = Aprsme.Repo.query!("SELECT 1", [], timeout: 1_000)
     true
   rescue
     _ -> false

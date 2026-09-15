@@ -4,11 +4,15 @@ defmodule AprsmeWeb.PageControllerTest do
   use AprsmeWeb.ConnCase, async: false
 
   setup do
-    # Reset ShutdownHandler state — signal_handler_test (async) can trigger the
-    # real shutdown via SIGTERM simulation, leaving shutting_down: true behind.
+    # The shutdown flag is cached in :persistent_term — health checks read it
+    # directly, and it outlives the GenServer state and the Application env.
+    # Other suites toggle it while exercising shutdown; reset both so this
+    # module sees a clean baseline regardless of test order.
     if pid = Process.whereis(Aprsme.ShutdownHandler) do
       :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
     end
+
+    :persistent_term.put({Aprsme.ShutdownHandler, :shutting_down}, false)
 
     original = Application.get_env(:aprsme, :health_status)
     Application.put_env(:aprsme, :health_status, :healthy)
@@ -17,8 +21,9 @@ defmodule AprsmeWeb.PageControllerTest do
   end
 
   describe "health/2 controller action" do
-    # Call the action directly; the /health endpoint is otherwise served by
-    # the HealthCheck plug as text/plain.
+    # Call the action directly so these tests are independent of the per-IP
+    # health limiter on the routed /health endpoint (exercised via GET in
+    # health_check_test).
     test "returns 200 with ok status when app is healthy and DB is up" do
       Application.put_env(:aprsme, :health_status, :healthy)
       base = Phoenix.Controller.put_format(Phoenix.ConnTest.build_conn(), "json")
@@ -161,33 +166,21 @@ defmodule AprsmeWeb.PageControllerTest do
     end
   end
 
-  describe "health/2 with shutdown handler in shutting-down state" do
-    test "returns 503 shutting_down when ShutdownHandler reports shutting down" do
+  describe "health/2 with shutdown flag cached" do
+    test "returns 503 shutting_down when the shutdown flag is set" do
       Application.put_env(:aprsme, :health_status, :healthy)
 
-      pid = Process.whereis(Aprsme.ShutdownHandler)
-      original_state = if pid, do: :sys.get_state(pid)
+      :persistent_term.put({Aprsme.ShutdownHandler, :shutting_down}, true)
 
       try do
-        if pid do
-          :sys.replace_state(pid, fn state -> %{state | shutting_down: true} end)
-        end
-
         base = Phoenix.Controller.put_format(Phoenix.ConnTest.build_conn(), "json")
         result = AprsmeWeb.PageController.health(base, %{})
 
-        if pid do
-          assert result.status == 503
-          body = Jason.decode!(result.resp_body)
-          assert body["status"] == "shutting_down"
-        else
-          # No ShutdownHandler running — falls through to db check; should be 200.
-          assert result.status == 200
-        end
+        assert result.status == 503
+        body = Jason.decode!(result.resp_body)
+        assert body["status"] == "shutting_down"
       after
-        if pid && original_state do
-          :sys.replace_state(pid, fn _ -> original_state end)
-        end
+        :persistent_term.put({Aprsme.ShutdownHandler, :shutting_down}, false)
       end
     end
   end
