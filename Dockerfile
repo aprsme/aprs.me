@@ -45,10 +45,6 @@ RUN mix release
 # Runtime stage
 FROM ${RUNNER_IMAGE}
 
-# Build timestamp baked in by CI (--build-arg BUILD_TIMESTAMP=...).
-# Only consumed in this final stage, so it never busts the earlier
-# compile cache.
-ARG BUILD_TIMESTAMP=unknown
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -y && \
@@ -67,8 +63,17 @@ RUN chown -R elixir:root /app
 
 COPY --from=builder --chown=elixir:root /app/_build/prod/rel/aprsme ./
 
-RUN echo "${BUILD_TIMESTAMP}" > /app/BUILD_TIMESTAMP \
-  && chown elixir:root /app/BUILD_TIMESTAMP
+# Declare the ARG as late as possible: a changed ARG value invalidates the
+# cache for every subsequent RUN in this stage, so keeping it below the apt
+# layer preserves the cache even though CI passes a fresh timestamp per build.
+ARG BUILD_TIMESTAMP
+
+RUN if [ -n "${BUILD_TIMESTAMP}" ]; then \
+      printf '%s\n' "${BUILD_TIMESTAMP}" > /app/BUILD_TIMESTAMP; \
+    else \
+      date -u +"%Y-%m-%dT%H:%M:%SZ" > /app/BUILD_TIMESTAMP; \
+    fi \
+    && chown elixir:root /app/BUILD_TIMESTAMP
 
 USER elixir
 CMD ["/app/bin/server"]

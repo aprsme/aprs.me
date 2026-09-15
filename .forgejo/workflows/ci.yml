@@ -290,9 +290,11 @@ jobs:
         id: tag
         run: |
           TIMESTAMP=$(date +%s)
+          DEPLOYED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
           SHORT_SHA=$(git rev-parse --short=7 HEAD | cut -c1-7)
           TAG="main-${TIMESTAMP}-${SHORT_SHA}"
           echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "deployed_at=${DEPLOYED_AT}" >> $GITHUB_OUTPUT
 
       - name: Install Docker CLI
         run: |
@@ -302,6 +304,7 @@ jobs:
         run: |
           echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.mcintire.me -u graham --password-stdin
           docker build \
+            --build-arg "BUILD_TIMESTAMP=${{ steps.tag.outputs.deployed_at }}" \
             -t "git.mcintire.me/graham/aprs.me:${{ steps.tag.outputs.tag }}" \
             -t "git.mcintire.me/graham/aprs.me:latest" \
             .

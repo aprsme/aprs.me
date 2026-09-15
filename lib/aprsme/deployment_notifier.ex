@@ -2,8 +2,8 @@ defmodule Aprsme.DeploymentNotifier do
   @moduledoc """
   Notifies connected clients about deployment changes.
 
-  When the release sets `DEPLOYED_AT`, this server broadcasts the deployment
-  timestamp on the `"deployment_events"` topic shortly after boot.
+  The release entrypoint exports the image build time as `DEPLOYED_AT`. This
+  server broadcasts that timestamp on the `"deployment_events"` topic shortly after boot.
   """
 
   use GenServer

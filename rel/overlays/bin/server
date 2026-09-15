@@ -1,8 +1,17 @@
 #!/bin/sh
 set -eu
 
-# Write the current UTC time to /app/deployed_at.txt at container start
-date -u +"%Y-%m-%dT%H:%M:%SZ" > /app/deployed_at.txt
-
 cd -P -- "$(dirname -- "$0")"
+
+# Preserve an explicit runtime override; otherwise use the immutable image
+# build timestamp written by the Dockerfile. A bare release without the file
+# falls back to the Elixir-side boot-time default rather than crashing under
+# `set -e` before the VM starts.
+if [ -z "${DEPLOYED_AT:-}" ]; then
+  if [ -r ../BUILD_TIMESTAMP ]; then
+    DEPLOYED_AT=$(cat ../BUILD_TIMESTAMP)
+    export DEPLOYED_AT
+  fi
+fi
+
 PHX_SERVER=true exec ./aprsme start
