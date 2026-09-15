@@ -61,13 +61,8 @@ defmodule Aprsme.Application do
 
     children = children ++ ets_children()
 
-    # Add shutdown handlers at the end, after everything else is started
-    children =
-      children ++
-        [
-          Aprsme.SignalHandler,
-          Aprsme.ShutdownHandler
-        ]
+    # Add the shutdown coordinator after everything else is started.
+    children = children ++ [Aprsme.ShutdownHandler]
 
     children = maybe_add_cluster_components(children)
     children = maybe_add_is_supervisor(children, Application.get_env(:aprsme, :env))
@@ -76,6 +71,9 @@ defmodule Aprsme.Application do
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Aprsme.Supervisor]
     {:ok, sup} = Supervisor.start_link(children, opts)
+
+    # Erlang delivers OS signals through this event manager, not to a GenServer.
+    :ok = Aprsme.SignalHandler.install()
 
     # Attach error notification telemetry handler
     _ = Aprsme.ErrorNotifier.attach()

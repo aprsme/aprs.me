@@ -1,45 +1,82 @@
 defmodule Aprsme.SignalHandlerTest do
-  # SIGTERM handling mutates the application-wide ShutdownHandler state and
-  # :aprsme, :health_status, so these tests must not overlap health checks.
   use ExUnit.Case, async: false
 
   alias Aprsme.SignalHandler
 
-  describe "handle_info/2" do
-    test "ignores unrecognized messages without changing state" do
-      state = %{some: :state}
-      assert SignalHandler.handle_info(:random, state) == {:noreply, state}
-      assert SignalHandler.handle_info({:other, "msg"}, state) == {:noreply, state}
-    end
+  setup do
+    on_exit(fn -> SignalHandler.install() end)
+  end
 
-    test "sigterm branch spawn_links a shutdown task without crashing the caller" do
-      # Trap exits so the spawn_link from handle_info doesn't bring the test down.
-      Process.flag(:trap_exit, true)
+  test "install/0 configures the production shutdown and halt targets" do
+    assert :ok = SignalHandler.install()
 
-      assert {:noreply, :state_x} =
-               SignalHandler.handle_info({:signal, :sigterm}, :state_x)
+    assert {SignalHandler, false,
+            %{
+              shutdown: {Aprsme.ShutdownHandler, :shutdown, []},
+              halt: {System, :halt, [1]}
+            }} =
+             Enum.find(:sys.get_state(:erl_signal_server), fn {handler, _supervised?, _state} ->
+               handler == SignalHandler
+             end)
+  end
 
-      # Drain any :EXIT messages from the spawned task.
-      receive do
-        {:EXIT, _pid, _reason} -> :ok
-      after
-        200 -> :ok
-      end
+  test "SIGTERM from Erlang's signal server invokes graceful shutdown" do
+    assert :ok = SignalHandler.install(shutdown: {__MODULE__, :notify_shutdown, [self()]})
+    assert SignalHandler in :gen_event.which_handlers(:erl_signal_server)
+    refute :erl_signal_handler in :gen_event.which_handlers(:erl_signal_server)
 
-      # The spawned task calls the real ShutdownHandler.shutdown() if the process
-      # is running. Reset its state so other tests aren't affected.
-      if pid = Process.whereis(Aprsme.ShutdownHandler) do
-        :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
-        Application.put_env(:aprsme, :health_status, :healthy)
-      end
+    assert :ok = :gen_event.notify(:erl_signal_server, :sigterm)
+    assert_receive :shutdown_requested
+  end
+
+  test "SIGTERM dispatches shutdown without blocking Erlang's signal server" do
+    assert :ok = SignalHandler.install(shutdown: {__MODULE__, :block_shutdown, [self()]})
+
+    assert :ok = :gen_event.notify(:erl_signal_server, :sigterm)
+    assert_receive {:shutdown_started, worker}
+
+    signal_server = Process.whereis(:erl_signal_server)
+    ran_in_signal_server? = worker == signal_server
+
+    send(worker, :continue)
+
+    refute ran_in_signal_server?
+    assert SignalHandler in :gen_event.which_handlers(:erl_signal_server)
+    assert_receive {:shutdown_finished, ^worker}
+  end
+
+  test "a failing shutdown callback invokes the hard-halt fallback without removing the handler" do
+    assert :ok =
+             SignalHandler.install(
+               shutdown: {__MODULE__, :fail_shutdown, []},
+               halt: {__MODULE__, :notify_halt, [self()]}
+             )
+
+    assert :ok = :gen_event.notify(:erl_signal_server, :sigterm)
+    assert_receive {:halt_requested, worker}
+    assert worker != Process.whereis(:erl_signal_server)
+    assert SignalHandler in :gen_event.which_handlers(:erl_signal_server)
+  end
+
+  test "other signal events are ignored" do
+    assert :ok = SignalHandler.install(shutdown: {__MODULE__, :notify_shutdown, [self()]})
+
+    assert :ok = :gen_event.notify(:erl_signal_server, :sigusr2)
+    refute_receive :shutdown_requested, 20
+  end
+
+  def notify_shutdown(pid), do: send(pid, :shutdown_requested)
+
+  def block_shutdown(pid) do
+    worker = self()
+    send(pid, {:shutdown_started, worker})
+
+    receive do
+      :continue -> send(pid, {:shutdown_finished, worker})
     end
   end
 
-  describe "init/1" do
-    test "installs a SIGTERM handler and returns an empty state" do
-      # :os.set_signal is process-global but calling it a second time with
-      # :handle is idempotent at the VM level. Safe to exercise.
-      assert {:ok, %{}} = SignalHandler.init([])
-    end
-  end
+  def fail_shutdown, do: raise("shutdown failed")
+
+  def notify_halt(pid), do: send(pid, {:halt_requested, self()})
 end
