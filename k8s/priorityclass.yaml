@@ -1,0 +1,32 @@
+# APRS gets scheduling preference without eviction power.
+#
+# 1000 sits above the 0-tier on hz (gridmap, ntxarms, argocd, the ci-lowest
+# runner) and below the system-cluster-critical tier (traefik, coredns,
+# towerops), so it wins placement contests and node-pressure eviction ranking
+# against the 0-tier while staying below the infrastructure tier.
+#
+# `preemptionPolicy: Never` is the point of this class, not a nicety: the old
+# `system-cluster-critical` class let APRS evict neighbors to place a rollout
+# surge pod. The cost is that a surge pod (`maxSurge: 1`, `maxUnavailable: 0`)
+# now waits for capacity instead of evicting a 0-tier pod to make room — with
+# `replicas: 1` the old pod keeps serving throughout, and a genuinely full node
+# stalls the rollout at progressDeadlineSeconds rather than evicting gridmap,
+# ntxarms, or argocd. A stalled, visible rollout is the recoverable failure;
+# a silently evicted neighbor is not.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: aprs-important
+  annotations:
+    # Cluster-scoped and absent from ArgoCD's built-in resource ordering, so
+    # Argo would otherwise apply this *after* the Deployment that references
+    # it. The Priority admission plugin would reject the Deployment with
+    # `no PriorityClass with name "aprs-important"` and the first sync would
+    # fail until a later reconcile retried. Sync one wave earlier so the
+    # class exists before the Deployment lands (same workaround as infra's
+    # hz/cluster/forgejo-runner/priorityclass.yaml).
+    argocd.argoproj.io/sync-wave: "-1"
+value: 1000
+globalDefault: false
+preemptionPolicy: Never
+description: "Prioritize APRS scheduling without preempting other workloads."

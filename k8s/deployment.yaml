@@ -24,7 +24,7 @@ spec:
         prometheus.io/port: "4001"
         prometheus.io/path: "/metrics"
     spec:
-      priorityClassName: system-cluster-critical
+      priorityClassName: aprs-important
       terminationGracePeriodSeconds: 90
       imagePullSecrets:
         - name: forgejo-registry

@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: aprs
 resources:
   - namespace.yaml
+  - priorityclass.yaml
   - deployment.yaml
   - service.yaml
   - service-headless.yaml
