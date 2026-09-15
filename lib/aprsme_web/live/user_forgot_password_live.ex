@@ -3,6 +3,7 @@ defmodule AprsmeWeb.UserForgotPasswordLive do
   use AprsmeWeb, :live_view
 
   alias Aprsme.Accounts
+  alias AprsmeWeb.Plugs.RateLimiter
 
   def render(assigns) do
     ~H"""
@@ -76,35 +77,30 @@ defmodule AprsmeWeb.UserForgotPasswordLive do
   end
 
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :page_title, gettext("Forgot your password?"))}
+    {:ok,
+     socket
+     |> assign(:page_title, gettext("Forgot your password?"))
+     |> assign(:client_ip, RateLimiter.extract_socket_ip(socket))}
   end
 
-  def handle_event("send_email", %{"user" => %{"email" => email}}, socket) do
-    if user = Accounts.get_user_by_email(email) do
-      case Accounts.deliver_user_reset_password_instructions(
-             user,
-             &url(~p"/users/reset_password/#{&1}")
-           ) do
-        {:ok, _} ->
-          info =
-            "If your email is in our system, you will receive instructions to reset your password shortly."
+  # One response for every address: the same flash and the same redirect
+  # whether the address is unknown or registered. `Accounts.request_password_reset/3`
+  # consults the reset budget before it looks anything up and reports nothing
+  # back, so there is no branch here to observe.
+  def handle_event("send_email", %{"user" => %{"email" => email}}, socket) when is_binary(email) do
+    :ok =
+      Accounts.request_password_reset(
+        email,
+        socket.assigns.client_ip,
+        &url(~p"/users/reset_password/#{&1}")
+      )
 
-          {:noreply,
-           socket
-           |> put_flash(:info, info)
-           |> redirect(to: ~p"/")}
+    info =
+      "If your email is in our system, you will receive instructions to reset your password shortly."
 
-        {:error, _reason} ->
-          {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
-      end
-    else
-      info =
-        "If your email is in our system, you will receive instructions to reset your password shortly."
-
-      {:noreply,
-       socket
-       |> put_flash(:info, info)
-       |> redirect(to: ~p"/")}
-    end
+    {:noreply,
+     socket
+     |> put_flash(:info, info)
+     |> redirect(to: ~p"/")}
   end
 end

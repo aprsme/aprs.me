@@ -15,6 +15,9 @@ defmodule Aprsme.AccountsTest do
   # Mirrors the private per-window limits in Aprsme.Accounts.ConfirmationThrottle.
   @confirm_email_limit 3
   @confirm_ip_limit 10
+  # Mirrors the private per-window limits in Aprsme.Accounts.PasswordResetThrottle.
+  @pwreset_email_limit 3
+  @pwreset_ip_limit 5
 
   describe "get_user_by_email/1" do
     test "returns the user when email matches" do
@@ -532,6 +535,79 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
+  describe "request_password_reset/3" do
+    test "reports :ok and replaces the outstanding reset token" do
+      user = user_fixture()
+
+      assert :ok = Accounts.request_password_reset(user.email, unique_ip(), &reset_url/1)
+      assert :ok = Accounts.request_password_reset(user.email, unique_ip(), &reset_url/1)
+
+      # One live token, and it is a fresh one: repeats cannot accumulate
+      # usable reset tokens.
+      assert [%{context: "reset_password"}] = Repo.all(reset_tokens(user))
+    end
+
+    test "reports :ok without minting a token for an unknown address" do
+      assert :ok =
+               Accounts.request_password_reset(
+                 "nobody-#{System.unique_integer([:positive])}@example.com",
+                 unique_ip(),
+                 &reset_url/1
+               )
+
+      assert Repo.all(UserToken) == []
+    end
+
+    test "the per-address bucket refuses repeats and stops minting tokens" do
+      user = user_fixture()
+      ip = unique_ip()
+
+      for _ <- 1..@pwreset_email_limit do
+        assert :ok = Accounts.request_password_reset(user.email, ip, &reset_url/1)
+      end
+
+      settled = Repo.one!(reset_tokens(user))
+
+      # Refused requests are reported exactly like accepted ones, and no new
+      # token is minted.
+      for _ <- 1..3 do
+        assert :ok = Accounts.request_password_reset(user.email, ip, &reset_url/1)
+      end
+
+      assert Repo.one!(reset_tokens(user)).id == settled.id
+    end
+
+    test "the address bucket follows the address across sources" do
+      user = user_fixture()
+
+      # Distinct source per request: only the shared per-address budget can
+      # refuse the last one.
+      for _ <- 1..@pwreset_email_limit do
+        assert :ok = Accounts.request_password_reset(user.email, unique_ip(), &reset_url/1)
+      end
+
+      settled = Repo.one!(reset_tokens(user))
+
+      assert :ok = Accounts.request_password_reset(user.email, unique_ip(), &reset_url/1)
+      assert Repo.one!(reset_tokens(user)).id == settled.id
+    end
+
+    test "the per-source budget refuses a client spraying many addresses" do
+      ip = unique_ip()
+      users = for _ <- 1..@pwreset_ip_limit, do: user_fixture()
+
+      for user <- users do
+        assert :ok = Accounts.request_password_reset(user.email, ip, &reset_url/1)
+      end
+
+      # The source's budget is spent; a fresh address gets the same :ok but no
+      # token.
+      fresh = user_fixture()
+      assert :ok = Accounts.request_password_reset(fresh.email, ip, &reset_url/1)
+      assert Repo.all(reset_tokens(fresh)) == []
+    end
+  end
+
   describe "reset_user_password/2 + deliver_user_reset_password_instructions/2" do
     test "reset flow end-to-end" do
       user = user_fixture()
@@ -607,4 +683,10 @@ defmodule Aprsme.AccountsTest do
   end
 
   defp confirmation_url(token), do: "https://aprs.me/users/confirm/#{token}"
+
+  defp reset_tokens(user) do
+    from(t in UserToken, where: t.user_id == ^user.id and t.context == "reset_password")
+  end
+
+  defp reset_url(token), do: "https://aprs.me/users/reset_password/#{token}"
 end

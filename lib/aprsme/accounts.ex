@@ -2,19 +2,20 @@ defmodule Aprsme.Accounts do
   @moduledoc """
   The Accounts context.
   """
-
   import Ecto.Query, warn: false
 
   alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.LoginThrottle
+  alias Aprsme.Accounts.PasswordResetThrottle
   alias Aprsme.Accounts.SettingsThrottle
   alias Aprsme.Accounts.User
+  ## Database getters
   alias Aprsme.Accounts.UserNotifier
   alias Aprsme.Accounts.UserToken
   alias Aprsme.Repo
   alias Ecto.Multi
 
-  ## Database getters
+  require Logger
 
   @doc """
   Gets a user by email.
@@ -91,6 +92,8 @@ defmodule Aprsme.Accounts do
     end
   end
 
+  ## User registration
+
   defp confirmation_status(%User{confirmed_at: nil}), do: {:error, :unconfirmed}
   defp confirmation_status(%User{} = user), do: {:ok, user}
 
@@ -100,8 +103,6 @@ defmodule Aprsme.Accounts do
     |> User.role_changeset(%{role: role})
     |> Repo.update()
   end
-
-  ## User registration
 
   @doc """
   Registers a user.
@@ -130,6 +131,7 @@ defmodule Aprsme.Accounts do
   def registration_conflict?(%Ecto.Changeset{} = changeset) do
     Enum.any?(changeset.errors, fn
       {_field, {_msg, opts}} -> Keyword.get(opts, :constraint) == :unique
+      ## Settings
       _ -> false
     end)
   end
@@ -147,8 +149,6 @@ defmodule Aprsme.Accounts do
   def change_user_registration(%User{} = user, attrs \\ %{}) do
     User.registration_changeset(user, attrs, hash_password: false, validate_email: false, validate_callsign: false)
   end
-
-  ## Settings
 
   @doc """
   Whether `client_ip` may attempt another current-password verification for
@@ -346,6 +346,7 @@ defmodule Aprsme.Accounts do
       |> Multi.update(:user, changeset)
       |> Multi.delete_all(:tokens, UserToken.user_and_contexts_query(user, :all))
       |> Repo.transaction()
+      ## Session
       |> transaction_unwrap()
     end)
   end
@@ -375,6 +376,8 @@ defmodule Aprsme.Accounts do
       SettingsThrottle.reset(client_ip, user.id)
     end
 
+    ## Confirmation
+
     result
   end
 
@@ -382,8 +385,6 @@ defmodule Aprsme.Accounts do
     SettingsThrottle.reset(client_ip, user.id)
     result
   end
-
-  ## Session
 
   @doc """
   Generates a session token.
@@ -409,8 +410,6 @@ defmodule Aprsme.Accounts do
     Repo.delete_all(UserToken.token_and_context_query(token, "session"))
     :ok
   end
-
-  ## Confirmation
 
   @doc ~S"""
   Resends confirmation instructions for a client-supplied email address.
@@ -473,6 +472,8 @@ defmodule Aprsme.Accounts do
     UserNotifier.deliver_confirmation_instructions(user, url)
   end
 
+  ## Reset password
+
   def deliver_user_confirmation_instructions(%User{confirmed_at: confirmed_at} = _user, _confirmation_url_fun)
       when not is_nil(confirmed_at) do
     {:error, :already_confirmed}
@@ -516,8 +517,6 @@ defmodule Aprsme.Accounts do
     |> Multi.delete_all(:tokens, UserToken.user_and_contexts_query(user, ["confirm"]))
   end
 
-  ## Reset password
-
   @doc ~S"""
   Delivers the reset password email to the given user.
 
@@ -530,9 +529,74 @@ defmodule Aprsme.Accounts do
   """
   def deliver_user_reset_password_instructions(%User{} = user, reset_password_url_fun)
       when is_function(reset_password_url_fun, 1) do
+    url = mint_reset_password_url(user, reset_password_url_fun)
+    UserNotifier.deliver_reset_password_instructions(user, url)
+  end
+
+  @doc ~S"""
+  Requests password reset instructions for a client-supplied email address.
+
+  Always returns `:ok`. The address is looked up only after the reset budget
+  has been consulted, and nothing about the outcome is reported back, so an
+  unknown address and a registered one are indistinguishable to the caller.
+  Callers MUST render the single `:ok` with one fixed message and one fixed
+  navigation.
+
+  Two buckets bound the work (see `Aprsme.Accounts.PasswordResetThrottle`): one
+  per source and one per address. Both are consulted before any database query
+  or mail, so a client cannot use this to flood an address with mail, to
+  accumulate reset tokens, or to probe which addresses are registered.
+
+  Mail is handed to an unlinked task so delivery latency never shows up in the
+  response for a registered address.
+  """
+  def request_password_reset(email, client_ip, reset_password_url_fun)
+      when is_binary(email) and is_function(reset_password_url_fun, 1) do
+    case PasswordResetThrottle.check(client_ip, email) do
+      :throttled ->
+        :ok
+
+      :ok ->
+        maybe_send_reset_instructions(email, reset_password_url_fun)
+    end
+  end
+
+  defp maybe_send_reset_instructions(email, reset_password_url_fun) do
+    case get_user_by_email(email) do
+      %User{} = user ->
+        url = mint_reset_password_url(user, reset_password_url_fun)
+        _ = Task.start(fn -> deliver_reset_instructions(user, url) end)
+        :ok
+
+      _unknown ->
+        :ok
+    end
+  end
+
+  # Delivery runs unlinked so mail latency never lands in the response, which
+  # also means a failed delivery has no caller to report to. Log it here —
+  # keyed on the user id, not the raw address, matching the throttle's
+  # no-PII-in-logs stance — or a mail-provider outage leaves every reset
+  # request looking successful with no trace for ops.
+  defp deliver_reset_instructions(user, url) do
+    case UserNotifier.deliver_reset_password_instructions(user, url) do
+      {:ok, _} -> :ok
+      {:error, reason} -> Logger.error("reset mail delivery failed user_id=#{user.id} reason=#{inspect(reason)}")
+    end
+  end
+
+  # Replaces any outstanding reset token instead of adding to it, so repeated
+  # requests cannot accumulate usable tokens.
+  defp mint_reset_password_url(user, reset_password_url_fun) do
     {encoded_token, user_token} = UserToken.build_email_token(user, "reset_password")
-    Repo.insert!(user_token)
-    UserNotifier.deliver_reset_password_instructions(user, reset_password_url_fun.(encoded_token))
+
+    {:ok, _changes} =
+      Multi.new()
+      |> Multi.delete_all(:previous_tokens, UserToken.user_and_contexts_query(user, ["reset_password"]))
+      |> Multi.insert(:token, user_token)
+      |> Repo.transaction()
+
+    reset_password_url_fun.(encoded_token)
   end
 
   @doc """
