@@ -51,17 +51,25 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicyTest do
       assert nonce1 != nonce2
     end
 
-    test "allows external script sources", %{conn: conn} do
+    test "allows the self-hosted analytics script", %{conn: conn} do
       conn = ContentSecurityPolicy.call(conn, [])
 
       csp = conn |> get_resp_header("content-security-policy") |> List.first()
 
-      # Plausible analytics (self-hosted)
       assert csp =~ "script-src" and csp =~ "https://a.w5isp.com"
-      # Sentry error tracking
-      assert csp =~ "script-src" and csp =~ "https://js.sentry-cdn.com"
-      # Leaflet/map CDN
-      assert csp =~ "script-src" and csp =~ "https://unpkg.com"
+    end
+
+    test "does not allow-list unused third-party hosts", %{conn: conn} do
+      conn = ContentSecurityPolicy.call(conn, [])
+
+      csp = conn |> get_resp_header("content-security-policy") |> List.first()
+
+      refute csp =~ "unpkg.com"
+      refute csp =~ "cdn.jsdelivr.net"
+      refute csp =~ "cdnjs.cloudflare.com"
+      refute csp =~ "https://js.sentry-cdn.com"
+      refute csp =~ "https://*.ingest.sentry.io"
+      refute csp =~ "https://*.sentry.io"
     end
 
     test "allows map tile connect sources", %{conn: conn} do
@@ -73,15 +81,6 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicyTest do
       assert csp =~ "connect-src" and csp =~ "https://*.tile.openstreetmap.org"
       assert csp =~ "connect-src" and csp =~ "https://*.basemaps.cartocdn.com"
       assert csp =~ "connect-src" and csp =~ "wss:"
-    end
-
-    test "allows sentry connect sources", %{conn: conn} do
-      conn = ContentSecurityPolicy.call(conn, [])
-
-      csp = conn |> get_resp_header("content-security-policy") |> List.first()
-
-      assert csp =~ "connect-src" and csp =~ "https://*.ingest.sentry.io"
-      assert csp =~ "connect-src" and csp =~ "https://*.sentry.io"
     end
 
     test "allows image sources from any HTTPS origin for map tiles", %{conn: conn} do

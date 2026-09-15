@@ -9,28 +9,28 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
   External sources are limited to what the application actually uses:
   - Map tiles (OpenStreetMap, CARTO)
   - Plausible analytics (self-hosted)
-  - Leaflet/plugin CDNs (unpkg, jsDelivr, cdnjs)
-  - Sentry error tracking
+
+  Leaflet and its plugins are fetched at build time into the local vendor
+  bundle (`scripts/build-vendor-bundle.js`), so no open CDN serves scripts at
+  runtime: unpkg/jsDelivr/cdnjs host arbitrary npm packages, so allow-listing
+  any of them would let a single HTML-injection bug become script execution —
+  and packet comments/object names are attacker-controlled by anyone with a
+  radio.
+
+  `style-src` keeps `'unsafe-inline'` on purpose: symbol-table sprites, chart
+  sizing and marker positioning are per-item inline `style` attributes with
+  runtime-computed values, which cannot be hashed or nonce'd. Splitting the
+  directive into nonce'd `style-src` + `style-src-attr 'unsafe-inline'` would
+  additionally require conn access from LiveView components and is left as a
+  follow-up.
   """
 
   import Plug.Conn
 
-  @external_script_sources [
-    "https://a.w5isp.com",
-    "https://js.sentry-cdn.com",
-    "https://unpkg.com",
-    "https://cdn.jsdelivr.net",
-    "https://cdnjs.cloudflare.com"
-  ]
-
-  @external_style_sources [
-    "https://unpkg.com"
-  ]
+  @external_script_sources ["https://a.w5isp.com"]
 
   @external_connect_sources [
     "wss:",
-    "https://*.ingest.sentry.io",
-    "https://*.sentry.io",
     "https://nominatim.openstreetmap.org",
     "https://tile.openstreetmap.org",
     "https://*.tile.openstreetmap.org",
@@ -67,7 +67,7 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
       [
         "default-src 'self'",
         "script-src 'self' 'nonce-#{nonce}' #{Enum.join(@external_script_sources, " ")}",
-        "style-src 'self' 'unsafe-inline' #{Enum.join(@external_style_sources, " ")}",
+        "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: https: http: blob:",
         "font-src 'self' data:",
         "connect-src 'self' #{Enum.join(@external_connect_sources, " ")}",
