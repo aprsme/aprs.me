@@ -349,7 +349,8 @@
   <div class="bg-gray-50 dark:bg-gray-900 flex items-center justify-center min-h-screen">
     <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10 max-w-lg">
       <div class="px-6 py-8 text-center">
-        <h1 class="text-2xl font-bold mb-2">Weather for {@callsign}</h1>
+        <h1 :if={@callsign != ""} class="text-2xl font-bold mb-2">Weather for {@callsign}</h1>
+        <h1 :if={@callsign == ""} class="text-2xl font-bold mb-2">Weather</h1>
         <div class="text-gray-500 dark:text-gray-400">No recent weather data available for this callsign.</div>
       </div>
     </div>

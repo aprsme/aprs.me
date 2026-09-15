@@ -21,6 +21,14 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   def mount(%{"callsign" => callsign}, _session, socket) do
     normalized_callsign = Callsign.normalize(callsign)
 
+    if Callsign.valid?(normalized_callsign) do
+      mount_valid(normalized_callsign, socket)
+    else
+      mount_invalid(socket)
+    end
+  end
+
+  defp mount_valid(normalized_callsign, socket) do
     # Subscribe to weather-specific topic for targeted updates
     if connected?(socket) do
       weather_topic = "weather:#{normalized_callsign}"
@@ -66,6 +74,28 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
       |> assign(:unit_labels, unit_labels)
       |> assign(:weather_history_hours, @history_hours)
       |> assign(:weather_table_rows, build_table_rows(weather_history, locale))
+
+    {:ok, socket}
+  end
+
+  defp mount_invalid(socket) do
+    # Reject malformed path segments before any subscription or database read
+    # (the history query alone scans up to 500 rows). The page renders the
+    # same "no data" state as an unknown-but-valid callsign so the response
+    # does not reveal whether the input was invalid versus simply absent.
+    locale = Map.get(socket.assigns, :locale, "en")
+
+    socket =
+      socket
+      |> assign(:callsign, "")
+      |> assign(:weather_packet, nil)
+      |> assign(:page_title, "Weather")
+      |> assign(:weather_history, [])
+      |> assign(:weather_history_json, "[]")
+      |> assign(:chart_labels, %{})
+      |> assign(:unit_labels, WeatherUnits.unit_labels(locale))
+      |> assign(:weather_history_hours, @history_hours)
+      |> assign(:weather_table_rows, [])
 
     {:ok, socket}
   end
