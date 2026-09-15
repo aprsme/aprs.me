@@ -910,6 +910,47 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
+  describe "handle_in catch-all: malformed frames" do
+    test "an unknown event replies with an error instead of crashing", %{socket: socket} do
+      ref = push(socket, "not_a_real_event", %{"whatever" => 1})
+
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "Unsupported event"
+
+      # The channel survived: a subsequent known event is still served.
+      ref2 = push(socket, "unsubscribe", %{})
+      assert_reply ref2, :ok, %{message: "Not subscribed"}
+    end
+
+    test "subscribe_bounds with a missing key replies with an error", %{socket: socket} do
+      ref = push(socket, "subscribe_bounds", %{"north" => 33.2, "south" => 33.0})
+
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "Unsupported event"
+    end
+
+    test "subscribe_bounds with an empty payload replies with an error", %{socket: socket} do
+      ref = push(socket, "subscribe_bounds", %{})
+
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "Unsupported event"
+    end
+
+    test "search_callsign with a non-binary query replies with an error", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => 42})
+
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "Unsupported event"
+    end
+
+    test "subscribe_callsign with a non-binary callsign replies with an error", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => ["W5ISP"]})
+
+      assert_reply ref, :error, %{message: message}
+      assert message =~ "Unsupported event"
+    end
+  end
+
   describe "type-conversion helper edge cases" do
     setup %{socket: socket} do
       ref =

@@ -163,7 +163,7 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   @impl true
-  def handle_in("search_callsign", %{"query" => query} = payload, socket) do
+  def handle_in("search_callsign", %{"query" => query} = payload, socket) when is_binary(query) do
     Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "search_callsign") do
@@ -189,7 +189,7 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   @impl true
-  def handle_in("subscribe_callsign", %{"callsign" => callsign} = payload, socket) do
+  def handle_in("subscribe_callsign", %{"callsign" => callsign} = payload, socket) when is_binary(callsign) do
     Logger.info("Mobile websocket received subscribe_callsign: #{inspect(payload)}")
 
     with :ok <- check_rate_limit(socket, "subscribe_callsign") do
@@ -235,6 +235,36 @@ defmodule AprsmeWeb.MobileChannel do
       {:reply, {:ok, %{message: "Not tracking any callsign"}}, socket}
     end
   end
+
+  # Terminal clause: an unknown event, a missing key, or a mistyped value
+  # arrives here instead of raising FunctionClauseError/ArgumentError and
+  # crashing the channel (and minting an ErrorTracker row per frame). The
+  # payload itself is never logged or mirrored into telemetry — only its
+  # rough shape — so a hostile frame cannot inject log content.
+  def handle_in(event, payload, socket) do
+    # Telemetry stays (cheap, aggregated); the log drops to debug because this
+    # clause sits behind no rate limit — one socket can push unknown events at
+    # line rate, and a warning per frame hands log volume to the client. The
+    # event name goes through inspect/1 so a hostile frame cannot embed
+    # newlines or escape sequences to forge log content.
+    Logger.debug("Mobile channel unmatched event: #{inspect(event)}")
+
+    :telemetry.execute(
+      [:aprsme, :payload, :rejected],
+      %{count: 1},
+      %{reason: "unmatched_event", payload_type: inspect_type(payload)}
+    )
+
+    {:reply, {:error, %{message: "Unsupported event or malformed payload"}}, socket}
+  end
+
+  defp inspect_type(value) when is_map(value), do: "map"
+  defp inspect_type(value) when is_list(value), do: "list"
+  defp inspect_type(value) when is_binary(value), do: "binary"
+  defp inspect_type(value) when is_number(value), do: "number"
+  defp inspect_type(value) when is_boolean(value), do: "boolean"
+  defp inspect_type(value) when is_nil(value), do: "nil"
+  defp inspect_type(_value), do: "other"
 
   @impl true
   def handle_info({:spatial_packet, packet}, socket) do
