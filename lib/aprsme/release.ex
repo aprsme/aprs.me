@@ -3,7 +3,8 @@ defmodule Aprsme.Release do
   Used for executing DB release tasks when run in production without Mix
   installed.
   """
-  alias Ecto.Adapters.SQL
+
+  alias Ecto.Migrator
 
   require Logger
 
@@ -18,30 +19,43 @@ defmodule Aprsme.Release do
       create_database()
     end
 
-    # Run migrations with distributed lock
-    cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
-
-    # Configure longer timeouts for migration operations
-    # 2 hours default
     migration_timeout = String.to_integer(System.get_env("MIGRATION_TIMEOUT", "7200000"))
+    configure_migration_repo(migration_timeout)
 
-    if cluster_enabled do
-      Logger.info("Running migrations with distributed lock...")
-      # Ensure repo is started for advisory lock with extended timeout
-      repo_config =
-        Aprsme.Repo.config()
-        |> Keyword.put(:timeout, migration_timeout)
-        |> Keyword.put(:pool_timeout, 60_000)
+    Logger.info("Running migrations with distributed lock...")
 
-      {:ok, _} = Aprsme.Repo.start_link(repo_config)
+    case Migrator.with_repo(
+           Aprsme.Repo,
+           &start_migration_repo(&1, migration_timeout),
+           pool_size: 1
+         ) do
+      {:ok, :ok, _lock_started} ->
+        :ok
 
-      Aprsme.MigrationLock.with_lock(Aprsme.Repo, fn ->
-        run_migrations_with_timeout(migration_timeout)
-      end)
-    else
-      Logger.info("Running migrations without lock (single node)...")
-      run_migrations_with_timeout(migration_timeout)
+      {:ok, {:error, reason}, _lock_started} ->
+        raise "Could not start migration repository: #{inspect(reason)}"
+
+      {:error, reason} ->
+        raise "Could not start migration lock repository: #{inspect(reason)}"
     end
+  end
+
+  defp start_migration_repo(lock_repo, timeout) do
+    case Migrator.with_repo(
+           Aprsme.MigrationRepo,
+           &run_locked_migrations(lock_repo, &1, timeout),
+           pool_size: 2
+         ) do
+      {:ok, _migrated_versions, _started} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp run_locked_migrations(lock_repo, migration_repo, timeout) do
+    Aprsme.MigrationLock.with_lock(lock_repo, timeout, fn ->
+      Logger.info("Running migrations with timeout: #{timeout}ms")
+      Migrator.run(migration_repo, :up, all: true)
+    end)
   end
 
   defp create_database do
@@ -60,7 +74,7 @@ defmodule Aprsme.Release do
 
   def rollback(repo, version) do
     _ = load_app()
-    {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
+    {:ok, _, _} = Migrator.with_repo(repo, &Migrator.run(&1, :down, to: version))
   end
 
   defp load_app do
@@ -114,24 +128,44 @@ defmodule Aprsme.Release do
     end
   end
 
-  defp run_migrations_with_timeout(timeout) do
-    Logger.info("Running migrations with timeout: #{timeout}ms")
+  defp configure_migration_repo(timeout) do
+    repo_config = put_migration_port(Aprsme.Repo.config())
 
-    # Run with extended timeout configuration
-    _repo_config =
-      Aprsme.Repo.config()
+    parameters =
+      repo_config
+      |> Keyword.get(:parameters, [])
+      |> Keyword.put(:statement_timeout, "#{timeout}ms")
+
+    migration_config =
+      repo_config
+      |> Keyword.put(:priv, "priv/repo")
       |> Keyword.put(:timeout, timeout)
-      |> Keyword.put(:pool_timeout, 60_000)
+      |> Keyword.put(:parameters, parameters)
 
-    {:ok, _, _} =
-      Ecto.Migrator.with_repo(
-        Aprsme.Repo,
-        fn repo ->
-          timeout_seconds = div(timeout, 1000)
-          _ = SQL.query!(repo, "SET statement_timeout = '#{timeout_seconds}s'", [])
-          Ecto.Migrator.run(repo, :up, all: true)
-        end,
-        timeout: timeout
-      )
+    Application.put_env(@app, Aprsme.MigrationRepo, migration_config)
+  end
+
+  defp put_migration_port(repo_config) do
+    case System.fetch_env("MIGRATION_DB_PORT") do
+      {:ok, port} ->
+        port = String.to_integer(port)
+
+        case Keyword.fetch(repo_config, :url) do
+          {:ok, url} ->
+            url = url |> URI.parse() |> Map.put(:port, port) |> URI.to_string()
+            Keyword.put(repo_config, :url, url)
+
+          :error ->
+            Keyword.put(repo_config, :port, port)
+        end
+
+      :error ->
+        Logger.warning(
+          "MIGRATION_DB_PORT not set; migrating through the configured endpoint, " <>
+            "where a pooler may drop the statement_timeout startup parameter"
+        )
+
+        repo_config
+    end
   end
 end

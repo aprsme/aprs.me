@@ -51,6 +51,10 @@ spec:
           env:
             - name: MIX_ENV
               value: "prod"
+            # Migrations bypass PgBouncer so Postgrex startup parameters such
+            # as statement_timeout reach the PostgreSQL backend.
+            - name: MIGRATION_DB_PORT
+              value: "5432"
             - name: SKIP_DB_CREATE
               value: "true"
             - name: PHX_HOST
