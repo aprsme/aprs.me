@@ -20,6 +20,13 @@ defmodule AprsmeWeb.Api.V1.CallsignControllerTest do
       assert body["message"] =~ "No packets found"
     end
 
+    test "accepts requests from IPv6 clients", %{conn: conn} do
+      conn = %{conn | remote_ip: {0x2001, 0xDB8, 0, 0, 0, 0, 0, 1}}
+      conn = get(conn, ~p"/api/v1/callsign/Z9ZZZ-99")
+
+      assert conn.status == 200
+    end
+
     test "returns the most recent packet when one exists", %{conn: conn} do
       packet_fixture(%{sender: "W1ABC-9"})
 

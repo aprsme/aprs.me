@@ -94,12 +94,8 @@ defmodule Aprsme.PlausibleAnalytics do
     |> List.first()
   end
 
-  # Extract remote_ip as a string, handling the tuple format from Plug.Conn
   defp remote_ip_string(conn) do
-    case conn.remote_ip do
-      {a, b, c, d} -> "#{a}.#{b}.#{c}.#{d}"
-      other -> to_string(other)
-    end
+    conn.remote_ip |> :inet.ntoa() |> to_string()
   end
 
   defp config do
