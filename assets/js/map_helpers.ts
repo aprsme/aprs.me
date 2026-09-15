@@ -92,15 +92,22 @@ export function saveMapState(map: L.Map, pushEvent: PushEventFunction) {
     const truncatedLat = Math.round(center.lat * 100000) / 100000;
     const truncatedLng = Math.round(center.lng * 100000) / 100000;
     
-    // Send combined map state update to server for URL and bounds updating
+    // Send combined map state update to server for URL and bounds updating.
+    // worldCopyJump wraps the map center but not the bounds edges, so raw
+    // west/east can leave [-180, 180] (west: 170/east: 190 at the
+    // antimeridian, or west < -180 when zoomed way out). Wrap the edges
+    // into canonical longitude — the server normalizes too, but sending
+    // canonical values keeps the URL and the subscription in sync.
+    const rawBounds = map.getBounds();
+    const { west, east } = normalizeBoundsEdges(rawBounds.getWest(), rawBounds.getEast());
     const payload = {
       center: { lat: truncatedLat, lng: truncatedLng },
       zoom: zoom,
       bounds: {
-        north: map.getBounds().getNorth(),
-        south: map.getBounds().getSouth(),
-        east: map.getBounds().getEast(),
-        west: map.getBounds().getWest(),
+        north: rawBounds.getNorth(),
+        south: rawBounds.getSouth(),
+        east: east,
+        west: west,
       }
     };
     
@@ -111,6 +118,25 @@ export function saveMapState(map: L.Map, pushEvent: PushEventFunction) {
   }
 }
 
+
+/**
+ * Canonicalize raw Leaflet bounds edges. A viewport at least 360° wide is
+ * the whole world; anything narrower has each edge wrapped into
+ * [-180, 180), which turns a date-line viewport into the `west > east`
+ * antimeridian form the server documents.
+ *
+ * wrapLongitude(lng) = ((lng + 180) mod 360, folded non-negative) - 180 —
+ * the double modulo keeps JS's remainder sign out of the result.
+ */
+function normalizeBoundsEdges(west: number, east: number): { west: number; east: number } {
+  if (east - west >= 360) {
+    return { west: -180, east: 180 };
+  }
+  return {
+    west: (((west + 180) % 360) + 360) % 360 - 180,
+    east: (((east + 180) % 360) + 360) % 360 - 180,
+  };
+}
 /**
  * Safely push event to LiveView
  */

@@ -114,19 +114,36 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
       assert :error = BoundsUpdater.validate_bounds(%{north: "Infinity", south: 20.0, east: -170.0, west: 170.0})
     end
 
-    test "rejects out-of-range latitude and longitude" do
+    test "rejects out-of-range latitude" do
       assert :error = BoundsUpdater.validate_bounds(%{north: 100.0, south: 20.0, east: -170.0, west: 170.0})
       assert :error = BoundsUpdater.validate_bounds(%{north: 20.0, south: -100.0, east: -170.0, west: 170.0})
-      assert :error = BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: 190.0, west: 170.0})
-      assert :error = BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: -170.0, west: -190.0})
     end
 
-    test "rejects south > north" do
+    test "rejects an inverted viewport (south > north)" do
       assert :error = BoundsUpdater.validate_bounds(%{north: 20.0, south: 30.0, east: -170.0, west: 170.0})
     end
 
-    test "rejects an oversized viewport" do
-      assert :error = BoundsUpdater.validate_bounds(%{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9})
+    test "wraps unwrapped antimeridian longitudes instead of rejecting" do
+      # The real client (worldCopyJump) sends raw Leaflet edges: a viewport
+      # over the date line arrives as west: 170, east: 190, and zoomed way
+      # out as west < -180. Rejection froze the viewport on stale bounds.
+      assert {:ok, %{north: 30.0, south: 20.0, east: -170.0, west: 170.0}} =
+               BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: 190.0, west: 170.0})
+
+      assert {:ok, %{north: 30.0, south: 20.0, east: -170.0, west: 170.0}} =
+               BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: -170.0, west: -190.0})
+
+      # Both edges beyond +180 stay a plain 20° viewport after wrapping.
+      assert {:ok, %{north: 30.0, south: 20.0, east: -150.0, west: -170.0}} =
+               BoundsUpdater.validate_bounds(%{north: 30.0, south: 20.0, east: 210.0, west: 190.0})
+    end
+
+    test "collapses a viewport 360° wide or more to the whole world" do
+      assert {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}} =
+               BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 200.0, west: -200.0})
+
+      assert {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}} =
+               BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 1.0e9, west: -1.0e9})
     end
   end
 
@@ -160,23 +177,34 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
       assert result == socket
     end
 
-    test "rejects an oversized viewport without touching prior bounds" do
+    test "collapses a viewport 360° wide or more to the whole world" do
+      # worldCopyJump clients zoomed way out send spans ≥ 360°; they subscribe
+      # to the whole world (the area cap) rather than being rejected.
       socket = build_socket(%{map_bounds: @bounds})
 
       {:noreply, result} =
         BoundsUpdater.handle_bounds_update(%{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9}, socket)
 
-      assert result == socket
+      assert result.assigns.pending_bounds == %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
+      # The debounce must not apply the new bounds yet.
       assert result.assigns.map_bounds == @bounds
+      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
     end
 
-    test "does not overwrite pending bounds while historical loading is in flight" do
+    test "newest bounds win while historical loading is in flight" do
       socket = build_socket(%{map_bounds: @bounds, historical_loading: true, pending_bounds: @bounds})
+      new_bounds = %{north: 35.0, south: 33.0, east: -94.0, west: -98.0}
 
-      {:noreply, result} =
-        BoundsUpdater.handle_bounds_update(%{north: 34.0, south: 32.0, east: 1.0e9, west: -97.0}, socket)
+      {:noreply, result} = BoundsUpdater.handle_bounds_update(new_bounds, socket)
 
-      assert result.assigns.pending_bounds == @bounds
+      # The in-flight load keeps running against the old viewport; the
+      # {:process_pending_bounds} reload picks up the newest bounds when it
+      # finishes.
+      assert result.assigns.pending_bounds == new_bounds
+      assert result.assigns.map_bounds == @bounds
+      # No debounce is scheduled mid-load — the fallback path would also
+      # cancel the in-flight historical batches this branch protects.
+      assert result.assigns.bounds_update_timer == nil
     end
 
     test "accepts a valid viewport and schedules a debounced update" do

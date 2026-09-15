@@ -146,9 +146,14 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
   Accepts both string-keyed (browser JSON) and atom-keyed maps. Every
   coordinate is treated as untrusted: it must be finite and numeric (or a
-  numeric string), latitude in `[-90, 90]` with `south <= north`, longitude in
-  `[-180, 180]` (an antimeridian viewport with `west > east` is legal), and the
-  viewport area must not exceed `max_viewport_area/0`.
+  numeric string), latitude in `[-90, 90]` with `south <= north`. Longitudes
+  wrap modulo 360 into `[-180, 180]` instead of being rejected — the real
+  client (`worldCopyJump: true`) wraps the map center but not the bounds
+  edges, so a viewport at the antimeridian arrives as e.g.
+  `west: 170, east: 190`, and rejecting it froze the client on stale bounds.
+  A viewport at least 360° wide is the whole world. An antimeridian
+  viewport with `west > east` is legal, and the area must not exceed
+  `max_viewport_area/0`.
   """
   @spec validate_bounds(map()) :: {:ok, %{north: float(), south: float(), east: float(), west: float()}} | :error
   def validate_bounds(bounds) when is_map(bounds) do
@@ -156,6 +161,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
          {:ok, south} <- coordinate(bounds, :south, "south"),
          {:ok, east} <- coordinate(bounds, :east, "east"),
          {:ok, west} <- coordinate(bounds, :west, "west") do
+      {east, west} = normalize_longitudes(east, west)
       normalized = %{north: north, south: south, east: east, west: west}
 
       if canonical?(normalized) and viewport_area(normalized) <= @max_viewport_area_degrees do
@@ -169,6 +175,24 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   end
 
   def validate_bounds(_), do: :error
+
+  # A viewport at least 360° wide sees the whole world; anything narrower has
+  # its edges wrapped into canonical longitude, which turns an unwrapped
+  # antimeridian viewport into the documented `west > east` form.
+  defp normalize_longitudes(east, west) do
+    if east - west >= 360.0 do
+      {180.0, -180.0}
+    else
+      {normalize_longitude(east), normalize_longitude(west)}
+    end
+  end
+
+  # Wrap into [-180, 180): modulo 360, folding fmod's sign into [0, 360).
+  defp normalize_longitude(value) do
+    wrapped = :math.fmod(value + 180.0, 360.0)
+    wrapped = if wrapped < 0.0, do: wrapped + 360.0, else: wrapped
+    wrapped - 180.0
+  end
 
   @doc "Maximum viewport area (square degrees) a single client may subscribe to."
   @spec max_viewport_area() :: float()
