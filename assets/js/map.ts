@@ -552,92 +552,84 @@ let MapAPRSMap = {
     self.map!.on("moveend", moveEndHandler);
     self.mapEventHandlers!.set("moveend", moveEndHandler);
 
-    // Handle zoom changes with optimization for large zoom differences
+    // Handle zoom changes with optimization for large zoom differences.
+    // Runs synchronously: Leaflet fires `moveend` immediately after `zoomend`,
+    // and both handlers used to share `boundsTimer`, so the move handler
+    // cleared the timer armed here microseconds later and this body never ran
+    // — trails stayed attached only when the page loaded already zoomed in,
+    // `lastZoom` never updated and the OMS rebuild never fired. Only
+    // `saveMapState` stays debounced, in `moveend`.
     const zoomEndHandler = () => {
-      // Skip if this is a programmatic move from the server
-      if (self.programmaticMoveId) {
-        return;
+      // No programmatic-move early return here: this body only maintains
+      // local state (OMS rebuild, trail layer, viewport prune, lastZoom,
+      // label restack) that must track *every* zoom change. Server-driven
+      // zooms (zoom_to_location, callsign tracking) previously skipped it,
+      // leaving lastZoom stale and trails hidden after a Locate from a
+      // clustered zoom. Server *reporting* stays suppressed for programmatic
+      // moves in the moveend handler and the programmaticMoveId timeout.
+      const currentZoom = self.map!.getZoom();
+      const zoomDifference = self.lastZoom ? Math.abs(currentZoom - self.lastZoom) : 0;
+
+      // Only rebuild OMS when crossing the clustering threshold
+      const wasUnclustered = self.lastZoom !== undefined && self.lastZoom >= DISABLE_CLUSTERING_AT_ZOOM;
+      const isUnclustered = currentZoom >= DISABLE_CLUSTERING_AT_ZOOM;
+      if (self.oms && (wasUnclustered !== isUnclustered || self.lastZoom === undefined)) {
+        // Preserve spiderfied state before clearing OMS
+        const spiderfiedMarkers: Marker[] = [];
+        self.markers.forEach((marker) => {
+          const aprsMarker = marker as APRSMarker;
+          if (aprsMarker._omsData) {
+            spiderfiedMarkers.push(marker);
+          }
+        });
+        self.oms.clearMarkers();
+        self.markers.forEach((marker, id) => {
+          const markerState = self.markerStates.get(String(id));
+          const shouldAddToOms =
+            markerState?.is_most_recent_for_callsign === true ||
+            (markerState?.is_most_recent_for_callsign == null &&
+              !(marker as APRSMarker)._isHistorical);
+          if (
+            marker &&
+            !(marker as APRSMarker)._isClusterMarker &&
+            markerState &&
+            shouldAddToOms
+          ) {
+            self.oms.addMarker(marker);
+          }
+        });
+        // Re-spiderfy markers that were spiderfied before the rebuild
+        if (spiderfiedMarkers.length > 0 && self.oms) {
+          try { self.oms.spiderfy(); } catch (e) { /* OMS may not support programmatic spiderfy */ }
+        }
       }
 
-      if (self.boundsTimer) clearTimeout(self.boundsTimer);
-      self.boundsTimer = setTimeout(() => {
-        const currentZoom = self.map!.getZoom();
-        const zoomDifference = self.lastZoom
-          ? Math.abs(currentZoom - self.lastZoom)
-          : 0;
-
-        // Only rebuild OMS when crossing the clustering threshold
-        const wasUnclustered = self.lastZoom !== undefined && self.lastZoom >= DISABLE_CLUSTERING_AT_ZOOM;
-        const isUnclustered = currentZoom >= DISABLE_CLUSTERING_AT_ZOOM;
-        if (self.oms && (wasUnclustered !== isUnclustered || self.lastZoom === undefined)) {
-          // Preserve spiderfied state before clearing OMS
-          const spiderfiedMarkers: Marker[] = [];
-          self.markers.forEach((marker) => {
-            const aprsMarker = marker as APRSMarker;
-            if (aprsMarker._omsData) {
-              spiderfiedMarkers.push(marker);
-            }
-          });
-          self.oms.clearMarkers();
-          self.markers.forEach((marker, id) => {
-            const markerState = self.markerStates.get(String(id));
-            const shouldAddToOms =
-              markerState?.is_most_recent_for_callsign === true ||
-              (markerState?.is_most_recent_for_callsign == null &&
-                !(marker as APRSMarker)._isHistorical);
-            if (
-              marker &&
-              !(marker as APRSMarker)._isClusterMarker &&
-              markerState &&
-              shouldAddToOms
-            ) {
-              self.oms.addMarker(marker);
-            }
-          });
-          // Re-spiderfy markers that were spiderfied before the rebuild
-          if (spiderfiedMarkers.length > 0 && self.oms) {
-            try { self.oms.spiderfy(); } catch (e) { /* OMS may not support programmatic spiderfy */ }
+      // Hide trails when markers are clustered, show when unclustered
+      if (self.trailLayer && self.map) {
+        if (currentZoom >= DISABLE_CLUSTERING_AT_ZOOM) {
+          if (!self.map.hasLayer(self.trailLayer)) {
+            self.trailLayer.addTo(self.map);
+            self.trailLayer.bringToFront();
+          }
+        } else {
+          if (self.map.hasLayer(self.trailLayer)) {
+            self.map.removeLayer(self.trailLayer);
           }
         }
+      }
 
-        // Hide trails when markers are clustered, show when unclustered
-        if (self.trailLayer && self.map) {
-          if (currentZoom >= DISABLE_CLUSTERING_AT_ZOOM) {
-            if (!self.map.hasLayer(self.trailLayer)) {
-              self.trailLayer.addTo(self.map);
-              self.trailLayer.bringToFront();
-            }
-          } else {
-            if (self.map.hasLayer(self.trailLayer)) {
-              self.map.removeLayer(self.trailLayer);
-            }
-          }
-        }
+      // If zoom changed significantly (more than 2 levels), trim normal
+      // markers outside the viewport locally. The server has no
+      // "refresh_markers" handler — pushing that event crashed the LiveView
+      // once this body started actually running.
+      if (zoomDifference > 2 && self.map) {
+        self.removeMarkersOutsideBounds(self.map.getBounds());
+      }
 
-        // If zoom changed significantly (more than 2 levels), request reload of normal markers
-        // but preserve historical ones and current position
-        if (zoomDifference > 2) {
-          try {
-            self.pushEvent("refresh_markers", {});
-          } catch (e) {
-            console.debug("Failed to push refresh_markers event:", e);
-          }
-        }
-
-        self.lastZoom = currentZoom;
-        // Stations that shared a screen position at the old zoom may not at
-        // the new one, and vice versa.
-        self.scheduleLabelRestack();
-        // Save map state and update URL
-        if (
-          self.map &&
-          !self.isDestroyed &&
-          self.pushEvent &&
-          typeof self.pushEvent === "function"
-        ) {
-          saveMapState(self.map, self.pushEvent.bind(self));
-        }
-      }, 300);
+      self.lastZoom = currentZoom;
+      // Stations that shared a screen position at the old zoom may not at
+      // the new one, and vice versa.
+      self.scheduleLabelRestack();
     };
     self.map!.on("zoomend", zoomEndHandler);
     self.mapEventHandlers!.set("zoomend", zoomEndHandler);
@@ -988,7 +980,7 @@ let MapAPRSMap = {
                 self.programmaticMoveTimeout = setTimeout(() => {
                   if (self.programmaticMoveId === moveId) {
                     self.programmaticMoveId = undefined;
-                    // moveend/zoomend were suppressed for this move, so the
+                    // moveend was suppressed for this move, so the
                     // server never learned the destination bounds. Report the
                     // final state once or the server keeps filtering packets
                     // against the pre-move viewport (e.g. no trail after
@@ -1404,15 +1396,6 @@ let MapAPRSMap = {
         }
       },
     );
-
-    // Handle refresh markers event
-    self.handleEvent("refresh_markers", () => {
-      // Remove markers that are outside current bounds
-      if (self.map) {
-        const bounds = self.map.getBounds();
-        self.removeMarkersOutsideBounds(bounds);
-      }
-    });
 
     // Handle clearing historical packets
     self.handleEvent("clear_historical_packets", () => {
