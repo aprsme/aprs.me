@@ -147,6 +147,18 @@ defmodule Aprsme.AccountsTest do
       assert {:error, %Ecto.Changeset{}} = Accounts.register_user(%{})
     end
 
+    test "invalid registrations do not consume the source budget" do
+      ip = unique_ip()
+
+      # Validation failures must draw nothing: five mistyped submits and then
+      # the correct one still register.
+      for _ <- 1..5 do
+        assert {:error, %Ecto.Changeset{}} = Accounts.register_user(%{email: "nope"}, ip)
+      end
+
+      assert {:ok, %User{}} = Accounts.register_user(valid_user_attributes(), ip)
+    end
+
     test "returns an error for duplicate email" do
       user = user_fixture()
       assert {:error, changeset} = Accounts.register_user(valid_user_attributes(%{email: user.email}))

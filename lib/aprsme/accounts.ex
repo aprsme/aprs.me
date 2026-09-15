@@ -7,6 +7,7 @@ defmodule Aprsme.Accounts do
   alias Aprsme.Accounts.ConfirmationThrottle
   alias Aprsme.Accounts.LoginThrottle
   alias Aprsme.Accounts.PasswordResetThrottle
+  alias Aprsme.Accounts.RegistrationThrottle
   alias Aprsme.Accounts.SettingsThrottle
   alias Aprsme.Accounts.User
   ## Database getters
@@ -107,6 +108,13 @@ defmodule Aprsme.Accounts do
   @doc """
   Registers a user.
 
+  `client_ip` is the resolved source address of the request. When provided,
+  a changeset that passes local validation draws on that source's
+  registration budget (see `Aprsme.Accounts.RegistrationThrottle`) —
+  validation mistakes are free; an exhausted budget returns
+  `{:error, :throttled}` before any database work or mail. Omit it for
+  internal callers (seeding, tests) that should not be rate limited.
+
   ## Examples
 
       iex> register_user(%{email: "test@example.com", password: "validpassword123"})
@@ -116,10 +124,18 @@ defmodule Aprsme.Accounts do
       {:error, %Ecto.Changeset{}}
 
   """
-  def register_user(attrs) do
-    %User{}
-    |> User.registration_changeset(attrs, validate_email: false, validate_callsign: false)
-    |> Repo.insert()
+  def register_user(attrs, client_ip \\ nil) do
+    changeset = User.registration_changeset(%User{}, attrs, validate_email: false, validate_callsign: false)
+
+    # Budget is drawn only once the changeset is locally valid: a mistyped
+    # form that fails validation must not spend the source's registration
+    # allowance, or five typos lock the user out for the hour with the same
+    # success-shaped notice the throttle itself renders.
+    if changeset.valid? and client_ip != nil and RegistrationThrottle.check(client_ip) == :throttled do
+      {:error, :throttled}
+    else
+      Repo.insert(changeset)
+    end
   end
 
   @doc """

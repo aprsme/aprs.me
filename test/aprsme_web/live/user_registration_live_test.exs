@@ -6,6 +6,17 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
 
   alias Aprsme.Accounts
 
+  # The budget test drives the limit through the config knob rather than a
+  # hardcoded count, so it also covers the raise-without-a-release escape
+  # hatch for shared-egress sources (CGNAT, office NAT).
+  @register_ip_limit 2
+
+  setup do
+    Application.put_env(:aprsme, :registration_ip_limit, @register_ip_limit)
+    on_exit(fn -> Application.delete_env(:aprsme, :registration_ip_limit) end)
+    :ok
+  end
+
   describe "Registration page" do
     test "renders registration page", %{conn: conn} do
       {:ok, _lv, html} = live(conn, ~p"/users/register", on_error: :warn)
@@ -109,6 +120,39 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
         |> follow_redirect(conn, ~p"/users/log_in")
 
       refute get_session(conn, :user_token)
+    end
+
+    test "refuses further registrations once the source budget is spent", %{conn: conn} do
+      # Each test gets a unique loopback IP, so this budget belongs to this
+      # test alone.
+      emails = for _ <- 1..@register_ip_limit, do: unique_user_email()
+
+      for email <- emails do
+        {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
+
+        {:ok, conn} =
+          lv
+          |> form("#registration_form", user: valid_user_attributes(email: email))
+          |> render_submit()
+          |> follow_redirect(conn, ~p"/users/log_in")
+
+        assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "If this email or callsign is already registered"
+      end
+
+      refused_email = unique_user_email()
+      {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
+
+      {:ok, conn} =
+        lv
+        |> form("#registration_form", user: valid_user_attributes(email: refused_email))
+        |> render_submit()
+        |> follow_redirect(conn, ~p"/users/log_in")
+
+      # The refusal is indistinguishable from an accepted registration, and
+      # no account (or confirmation mail) was created for it.
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "If this email or callsign is already registered"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == nil
+      assert Accounts.get_user_by_email(refused_email) == nil
     end
   end
 

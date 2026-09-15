@@ -6,6 +6,7 @@ defmodule AprsmeWeb.UserRegistrationLive do
 
   alias Aprsme.Accounts
   alias Aprsme.Accounts.User
+  alias AprsmeWeb.Plugs.RateLimiter
 
   def render(assigns) do
     ~H"""
@@ -161,13 +162,25 @@ defmodule AprsmeWeb.UserRegistrationLive do
   def mount(_params, _session, socket) do
     changeset = Accounts.change_user_registration(%User{})
 
-    {:ok, assign(socket, page_title: gettext("Register"), changeset: changeset), temporary_assigns: [changeset: nil]}
+    socket =
+      socket
+      |> assign(:page_title, gettext("Register"))
+      |> assign(:client_ip, RateLimiter.extract_socket_ip(socket))
+      |> assign(:changeset, changeset)
+
+    {:ok, socket, temporary_assigns: [changeset: nil]}
   end
 
   def handle_event("save", %{"user" => user_params}, socket) do
-    case Accounts.register_user(user_params) do
+    case Accounts.register_user(user_params, socket.assigns.client_ip) do
       {:ok, user} ->
         _ = Accounts.deliver_user_confirmation_instructions(user, &url(~p"/users/confirm/#{&1}"))
+        {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
+
+      {:error, :throttled} ->
+        # A spent budget renders exactly like an accepted registration, so a
+        # looping client cannot tell it stopped creating accounts and keeps
+        # getting the same generic notice.
         {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
