@@ -111,7 +111,14 @@ defmodule AprsmeWeb.InfoLive.Show do
       |> assign(:has_weather_packets, has_weather_packets)
       |> assign(:other_ssids, other_ssids)
 
-    send(self(), :load_aggregations)
+    # Only a connected LiveView process handles :load_aggregations. On the
+    # dead render `self()` is the HTTP connection process, which has no
+    # handler — the message would sit in its mailbox across keep-alive
+    # requests. (The dead render omits both aggregation sections — they are
+    # assigned empty above and only filled by the connected mount.)
+    if connected?(socket) do
+      send(self(), :load_aggregations)
+    end
 
     {:ok, socket}
   end
