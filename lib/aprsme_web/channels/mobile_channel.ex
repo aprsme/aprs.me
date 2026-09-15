@@ -369,28 +369,16 @@ defmodule AprsmeWeb.MobileChannel do
     end
   end
 
+  # One registration per socket (see ensure_callsign_subscription/1): while a
+  # callsign is tracked the viewport is always released, so bounds can never
+  # be non-nil here and there is no bounds fallback to consult.
   defp should_queue_packet?(socket, packet) do
     if tracked_callsign = socket.assigns[:tracked_callsign] do
       packet_callsign = get_field(packet, :sender) || get_field(packet, :base_callsign) || ""
-      callsign_matches?(packet_callsign, tracked_callsign) or packet_in_bounds?(socket.assigns[:bounds], packet)
+      callsign_matches?(packet_callsign, tracked_callsign)
     else
       true
     end
-  end
-
-  defp packet_in_bounds?(nil, _packet), do: false
-
-  defp packet_in_bounds?(bounds, packet) do
-    {lat, lon, _} = CoordinateUtils.get_coordinates(packet)
-    lat = to_float(lat)
-    lon = to_float(lon)
-
-    is_number(lat) and is_number(lon) and lat >= bounds.south and lat <= bounds.north and
-      if bounds.west > bounds.east do
-        lon >= bounds.west or lon <= bounds.east
-      else
-        lon >= bounds.west and lon <= bounds.east
-      end
   end
 
   defp emit_payload_rejected(reason, meta) do

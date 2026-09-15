@@ -339,7 +339,12 @@ Subscribe to live updates for a specific callsign or pattern. When subscribed, y
 }
 ```
 
-**Note:** When tracking a callsign, you'll receive packets matching that callsign even if they're outside your geographic bounds. To receive only callsign packets within bounds, use both `subscribe_bounds` and `subscribe_callsign` together.
+**Note:** A socket holds one subscription at a time. Subscribing to a
+callsign releases any geographic viewport (you will receive matching packets
+regardless of location), and subscribing to a viewport releases any tracked
+callsign. `unsubscribe_callsign` stops the callsign stream; it does not
+restore a previous viewport — call `subscribe_bounds` again if you want the
+map stream back.
 
 ### Unsubscribing from Callsign Updates
 
