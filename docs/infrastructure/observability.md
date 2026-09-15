@@ -4,7 +4,9 @@
 
 ### PromEx (`Aprsme.PromEx`)
 
-Prometheus-compatible metrics exposed at `/metrics` (PromEx plugin).
+Prometheus-compatible metrics are exposed at `/metrics` on port `4001`. Development
+binds the listener to `127.0.0.1`; production binds it to the pod interface, where the
+public Phoenix Service and Ingress do not expose it.
 Custom plugin: `Aprsme.PromEx.Plugins.Aprsme`
 
 <!-- TODO: Document key metrics (packet rates, DB query times, broadcast latency) -->

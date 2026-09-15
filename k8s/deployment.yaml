@@ -21,7 +21,7 @@ spec:
         app: aprs
       annotations:
         prometheus.io/scrape: "true"
-        prometheus.io/port: "4000"
+        prometheus.io/port: "4001"
         prometheus.io/path: "/metrics"
     spec:
       priorityClassName: system-cluster-critical
@@ -129,6 +129,8 @@ spec:
           ports:
             - containerPort: 4000
               name: http
+            - containerPort: 4001
+              name: metrics
             - containerPort: 4369
               name: epmd
             - containerPort: 9000
@@ -153,6 +155,8 @@ spec:
                   fieldPath: status.podIP
             - name: PORT
               value: "4000"
+            - name: METRICS_PORT
+              value: "4001"
             - name: PHX_HOST
               value: "aprs.me"
             - name: MIX_ENV

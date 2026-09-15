@@ -7,8 +7,8 @@ defmodule Aprsme.PromEx do
   plugin exposes the app-specific telemetry events emitted by the GenStage
   packet pipeline, SpatialPubSub, and the periodic Postgres collectors.
 
-  Metrics are scraped at `GET /metrics` on the Phoenix endpoint via
-  `PromEx.Plug` (mounted in the router).
+  Metrics are scraped at `GET /metrics` on a dedicated pod-only Bandit listener.
+  The public Phoenix endpoint does not route metrics.
   """
 
   use PromEx, otp_app: :aprsme

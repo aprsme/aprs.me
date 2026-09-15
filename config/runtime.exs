@@ -181,6 +181,12 @@ if config_env() == :prod do
       ]
     end
 
+  metrics_port =
+    case Integer.parse(System.get_env("METRICS_PORT", "4001")) do
+      {port, ""} -> port
+      _invalid -> nil
+    end
+
   # ## Configuring the mailer
   #
   config :aprsme, Aprsme.Mailer,
@@ -251,6 +257,13 @@ if config_env() == :prod do
     postgres_metrics_enabled: db_telemetry_bool.("DB_TELEMETRY_POSTGRES_ENABLED", db_telemetry_enabled),
     pgbouncer_metrics_enabled: db_telemetry_bool.("DB_TELEMETRY_PGBOUNCER_ENABLED", db_telemetry_enabled),
     poll_interval_ms: db_telemetry_interval.("DB_TELEMETRY_INTERVAL_MS", 300_000)
+
+  # Serve metrics on a pod-only listener. The public Service and Ingress expose
+  # only the Phoenix port, while NetworkPolicy admits this port from Prometheus.
+  config :aprsme, :metrics_server,
+    enabled: true,
+    ip: {0, 0, 0, 0},
+    port: metrics_port
 
   # Optional: Set the default "from" email address
   config :aprsme,

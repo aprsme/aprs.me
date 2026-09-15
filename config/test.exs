@@ -55,6 +55,7 @@ config :aprsme, :connection_manager_init_delay, 0
 # Skip the progressive backoff on credential-verifying events so the auth tests
 # stay fast. The delay computations are unit-tested directly instead.
 config :aprsme, :login_delay_step_ms, 0
+config :aprsme, :metrics_server, enabled: false
 
 # PacketsLive buffers incoming packets and flushes them into the stream on a
 # timer. Push that timer far out so it never splits a test's burst at a

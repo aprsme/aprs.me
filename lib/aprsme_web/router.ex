@@ -98,13 +98,6 @@ defmodule AprsmeWeb.Router do
     get "/status.json", PageController, :status_json
   end
 
-  # Prometheus metrics endpoint — internal-only, scraped by the cluster's
-  # prometheus via the kube-apiserver pod proxy. Not exposed via Ingress.
-  scope "/metrics" do
-    pipe_through [:public_api]
-    forward "/", PromEx.Plug, prom_ex_module: Aprsme.PromEx
-  end
-
   # Agent/crawler discovery endpoints
   scope "/", AprsmeWeb do
     get "/sitemap.xml", PageController, :sitemap

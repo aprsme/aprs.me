@@ -50,6 +50,13 @@ config :aprsme, :database_metrics,
   pgbouncer_metrics_enabled: false,
   poll_interval_ms: 60_000
 
+# Dedicated Prometheus scrape listener. Development binds to loopback; production
+# widens the address in runtime.exs. Tests disable it to avoid parallel port conflicts.
+config :aprsme, :metrics_server,
+  enabled: true,
+  ip: {127, 0, 0, 1},
+  port: 4001
+
 # Plausible Analytics server-side tracking
 config :aprsme, :plausible_analytics,
   endpoint: "https://a.w5isp.com/api/event",

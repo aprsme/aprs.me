@@ -15,39 +15,43 @@ defmodule Aprsme.Application do
     # Run migrations on startup
     migrate()
 
-    children = [
-      # Start the Telemetry supervisor
-      AprsmeWeb.Telemetry,
-      # Start the Prometheus metrics exporter
-      Aprsme.PromEx,
-      # Start the Ecto repository
-      Aprsme.Repo,
-      # Start the PubSub system
-      pubsub_config(),
-      Aprsme.DeploymentNotifier,
-      # Start Redis-based rate limiter and caches (only if Redis is available)
-      # Start circuit breaker
-      Aprsme.CircuitBreaker,
-      # Start task supervisor for unlinked circuit breaker calls
-      {Task.Supervisor, name: Aprsme.CircuitBreaker.TaskSupervisor},
-      # Start regex cache for performance
-      Aprsme.RegexCache,
-      # Start device cache manager
-      Aprsme.DeviceCache,
-      # Start broadcast task supervisor for async operations
-      Aprsme.BroadcastTaskSupervisor,
-      # Start spatial PubSub for viewport-based filtering
-      Aprsme.SpatialPubSub,
-      # Manage daily partitions for the packets table
-      Aprsme.PartitionManager,
-      # Start the Endpoint (http/https)
-      AprsmeWeb.Endpoint,
-      # Start cleanup scheduler for periodic packet cleanup
-      Aprsme.CleanupScheduler,
-      Aprsme.PostgresNotifier,
-      # Start the packet processing pipeline
-      Aprsme.PacketPipelineSupervisor
-    ]
+    children =
+      [
+        # Start the Telemetry supervisor
+        AprsmeWeb.Telemetry,
+        # Start the Prometheus metrics exporter
+        Aprsme.PromEx
+      ] ++
+        metrics_server_children() ++
+        [
+          # Start the Ecto repository
+          Aprsme.Repo,
+          # Start the PubSub system
+          pubsub_config(),
+          Aprsme.DeploymentNotifier,
+          # Start Redis-based rate limiter and caches (only if Redis is available)
+          # Start circuit breaker
+          Aprsme.CircuitBreaker,
+          # Start task supervisor for unlinked circuit breaker calls
+          {Task.Supervisor, name: Aprsme.CircuitBreaker.TaskSupervisor},
+          # Start regex cache for performance
+          Aprsme.RegexCache,
+          # Start device cache manager
+          Aprsme.DeviceCache,
+          # Start broadcast task supervisor for async operations
+          Aprsme.BroadcastTaskSupervisor,
+          # Start spatial PubSub for viewport-based filtering
+          Aprsme.SpatialPubSub,
+          # Manage daily partitions for the packets table
+          Aprsme.PartitionManager,
+          # Start the Endpoint (http/https)
+          AprsmeWeb.Endpoint,
+          # Start cleanup scheduler for periodic packet cleanup
+          Aprsme.CleanupScheduler,
+          Aprsme.PostgresNotifier,
+          # Start the packet processing pipeline
+          Aprsme.PacketPipelineSupervisor
+        ]
 
     # Skip partition manager and packet pipeline in test to avoid Sandbox ownership errors
     children =
@@ -160,6 +164,33 @@ defmodule Aprsme.Application do
     Logger.info("Running database migrations...")
     Aprsme.Release.migrate()
     Logger.info("Database migrations completed")
+  end
+
+  defp metrics_server_children do
+    case Application.fetch_env!(:aprsme, :metrics_server) do
+      opts when is_list(opts) ->
+        case Keyword.get(opts, :enabled, true) do
+          true ->
+            [{Aprsme.MetricsListener, opts}]
+
+          false ->
+            []
+
+          invalid ->
+            Logger.warning(
+              "Ignoring metrics server configuration because :enabled must be a boolean, got: #{inspect(invalid)}"
+            )
+
+            []
+        end
+
+      invalid ->
+        Logger.warning(
+          "Ignoring metrics server configuration because it must be a keyword list, got: #{inspect(invalid)}"
+        )
+
+        []
+    end
   end
 
   defp pubsub_config do
