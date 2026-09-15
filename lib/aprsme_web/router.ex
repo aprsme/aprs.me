@@ -43,6 +43,11 @@ defmodule AprsmeWeb.Router do
   pipeline :api do
     plug :accepts, ["json"]
     plug RateLimiter, scale: 60_000, limit: 100
+    # ApiCSRF reads the session-stored CSRF state, and Plug.Session only
+    # registers the fetch function at the endpoint — without this the token
+    # comparison path raises and every mutating request 403s regardless of
+    # token validity.
+    plug :fetch_session
     plug AprsmeWeb.Plugs.ApiCSRF
   end
 

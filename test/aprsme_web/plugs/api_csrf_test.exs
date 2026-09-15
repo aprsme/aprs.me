@@ -3,7 +3,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
 
   alias AprsmeWeb.Plugs.ApiCSRF
 
-  test "allows JSON requests with XMLHttpRequest header", %{conn: conn} do
+  test "rejects mutating requests with only the XMLHttpRequest header", %{conn: conn} do
     conn =
       conn
       |> Map.put(:method, "POST")
@@ -12,7 +12,8 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
       |> put_req_header("x-requested-with", "XMLHttpRequest")
       |> ApiCSRF.call([])
 
-    refute conn.halted
+    assert conn.halted
+    assert conn.status == 403
   end
 
   test "rejects JSON requests with arbitrary bearer token", %{conn: conn} do
@@ -51,7 +52,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
     assert conn.status == 403
   end
 
-  test "allows JSON with utf-8 content type and XHR header", %{conn: conn} do
+  test "rejects JSON with utf-8 content type and only the XHR header", %{conn: conn} do
     conn =
       conn
       |> Map.put(:method, "POST")
@@ -60,7 +61,8 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
       |> put_req_header("x-requested-with", "XMLHttpRequest")
       |> ApiCSRF.call([])
 
-    refute conn.halted
+    assert conn.halted
+    assert conn.status == 403
   end
 
   test "rejects JSON request with empty csrf-token header", %{conn: conn} do
@@ -106,27 +108,22 @@ defmodule AprsmeWeb.Plugs.ApiCSRFTest do
   end
 
   test "allows JSON request with valid CSRF token", %{conn: conn} do
-    # Plug.CSRFProtection.valid_state_and_csrf_token?/2 expects matching state
-    # and token. The state is the session-stored token; the token is what's
-    # sent in the X-CSRF-Token header. Generate a matching pair.
-    csrf_state = Plug.CSRFProtection.get_csrf_token()
-    # The state is what gets stored in the session, the user-facing token
-    # rotates per request but is derived from the session state.
-    # In practice, get_csrf_token/0 returns the user-facing token; the session
-    # state is internal. The simplest way to exercise the success branch is
-    # to use a state/token pair we know is consistent.
+    # valid_state_and_csrf_token?/2 pairs the 24-byte session state with the
+    # 56-byte masked client token — get_csrf_token/0 returns the latter, so
+    # storing it in the session can never match. dump_state/0 is the real
+    # session half of the pair.
+    token = Plug.CSRFProtection.get_csrf_token()
+    state = Plug.CSRFProtection.dump_state()
 
     conn =
       conn
       |> Map.put(:method, "POST")
-      |> init_test_session(%{"_csrf_token" => csrf_state})
+      |> init_test_session(%{"_csrf_token" => state})
       |> put_req_header("content-type", "application/json")
-      |> put_req_header("x-csrf-token", csrf_state)
+      |> put_req_header("x-csrf-token", token)
       |> ApiCSRF.call([])
 
-    # We don't assert pass/fail because Plug.CSRFProtection's internal logic
-    # may treat these differently — but the call exercises the code path.
-    assert conn.halted in [true, false]
+    refute conn.halted
   end
 
   test "rescue branch handles errors during token validation", %{conn: conn} do

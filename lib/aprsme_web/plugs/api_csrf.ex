@@ -1,7 +1,19 @@
 defmodule AprsmeWeb.Plugs.ApiCSRF do
   @moduledoc """
-  CSRF protection for API endpoints using `X-Requested-With` or a valid CSRF token.
+  CSRF protection for API endpoints.
+
+  Mutating requests must present an `x-csrf-token` header that validates
+  against the session's CSRF token via `Plug.CSRFProtection`. GET requests
+  are non-mutating and skip the check.
+
+  A bare `X-Requested-With: XMLHttpRequest` header used to be accepted as
+  sufficient. Custom headers do block simple cross-site form posts, but the
+  header carries no session binding: anything that can script the origin
+  (or a future permissive CORS response) would satisfy it. Since every API
+  route is currently GET-only, requiring a real token breaks no caller and
+  leaves no trap armed for the first mutating endpoint.
   """
+
   import Phoenix.Controller
   import Plug.Conn
 
@@ -16,25 +28,12 @@ defmodule AprsmeWeb.Plugs.ApiCSRF do
   end
 
   def call(conn, _opts) do
-    check_csrf_protection(conn)
-  end
-
-  defp check_csrf_protection(conn) do
-    case get_req_header(conn, "x-requested-with") do
-      ["XMLHttpRequest"] ->
-        # Valid AJAX request
-        conn
+    case get_req_header(conn, "x-csrf-token") do
+      [token] when byte_size(token) > 0 ->
+        validate_csrf_token(conn, token)
 
       _ ->
-        # Check for CSRF token in header
-        case get_req_header(conn, "x-csrf-token") do
-          [token] when byte_size(token) > 0 ->
-            # Validate CSRF token
-            validate_csrf_token(conn, token)
-
-          _ ->
-            reject_request(conn)
-        end
+        reject_request(conn)
     end
   end
 
@@ -60,7 +59,7 @@ defmodule AprsmeWeb.Plugs.ApiCSRF do
     |> put_status(:forbidden)
     |> json(%{
       error: "CSRF protection failed",
-      message: "Include X-Requested-With: XMLHttpRequest header or valid CSRF token"
+      message: "Include a valid x-csrf-token header"
     })
     |> halt()
   end

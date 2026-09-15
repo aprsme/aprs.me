@@ -45,11 +45,11 @@ API endpoints are rate-limited to 100 requests per minute per client via `RateLi
 
 ## CSRF Protection
 
-API requests must include either:
-- `X-Requested-With: XMLHttpRequest` header, or
-- Valid CSRF token
-
-Enforced by `ApiCSRF` plug.
+Mutating (non-GET) API requests must include a valid `x-csrf-token` header
+matching the session's CSRF state via `Plug.CSRFProtection`. A bare
+`X-Requested-With: XMLHttpRequest` header is no longer accepted — it carries
+no session binding. GET requests skip the check. Enforced by the `ApiCSRF`
+plug; a failure returns 403 with `{"error": "CSRF protection failed"}`.
 
 ## Interactive Docs
 
