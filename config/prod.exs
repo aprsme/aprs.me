@@ -21,7 +21,14 @@ config :aprsme, AprsmeWeb.Endpoint,
     http_only: true,
     same_site: "Lax"
   ],
-  force_ssl: [rewrite_on: [:x_forwarded_proto], hsts: true]
+  force_ssl: [
+    rewrite_on: [:x_forwarded_proto],
+    hsts: true,
+    exclude: [
+      hosts: ["localhost", "127.0.0.1"],
+      paths: ["/ready", "/live", "/startup", "/health", "/health/db", "/metrics"]
+    ]
+  ]
 
 # RemoteIp trusted proxies are configured in config/runtime.exs: the Cloudflare
 # edge ranges plus TRUSTED_PROXY_CIDRS (the narrowly scoped ingress-nginx pod
