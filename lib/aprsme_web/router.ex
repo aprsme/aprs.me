@@ -31,6 +31,12 @@ defmodule AprsmeWeb.Router do
     plug AprsmeWeb.Plugs.AgentDiscoveryLinks
   end
 
+  # Status.json gets its own limiter bucket so status pollers and v1 API
+  # clients from the same address do not drain each other's allowance.
+  pipeline :status_limiter do
+    plug RateLimiter, scale: 60_000, limit: 100, prefix: "status_rate_limit"
+  end
+
   pipeline :public_api do
     plug :accepts, ["json"]
     plug RateLimiter, scale: 60_000, limit: 100
@@ -100,6 +106,14 @@ defmodule AprsmeWeb.Router do
   scope "/", AprsmeWeb do
     pipe_through :accepts_json
     get "/ready", PageController, :ready
+  end
+
+  # Public status endpoint — cluster-wide status call. Namespaced limiter
+  # bucket: the shared :public_api prefix would let status polling eat the
+  # v1 API allowance for the same IP (one {key, window} counter per prefix),
+  # and vice versa. The payload itself is cached for a few seconds.
+  scope "/", AprsmeWeb do
+    pipe_through [:accepts_json, :status_limiter]
     get "/status.json", PageController, :status_json
   end
 

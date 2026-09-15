@@ -77,12 +77,33 @@ defmodule AprsmeWeb.PageControllerTest do
 
   describe "GET /status.json (status_json/2)" do
     test "returns application + aprs_is sections", %{conn: conn} do
+      :ets.delete(:query_cache, "status_json_payload")
+
       conn = get(conn, "/status.json")
       assert conn.status == 200
       body = json_response(conn, 200)
       assert Map.has_key?(body, "aprs_is")
       assert Map.has_key?(body, "application")
       assert String.length(body["application"]["version"]) > 0
+    end
+
+    test "does not leak the APRS-IS login id or server-side filter", %{conn: conn} do
+      :ets.delete(:query_cache, "status_json_payload")
+
+      conn = get(conn, "/status.json")
+      body = json_response(conn, 200)
+
+      aprs_is = body["aprs_is"]
+      refute Map.has_key?(aprs_is, "login_id")
+      refute Map.has_key?(aprs_is, "filter")
+    end
+
+    test "the API limiter rejects floods past 100 requests per minute", %{conn: conn} do
+      statuses = for _ <- 1..101, do: get(conn, "/status.json").status
+
+      {allowed, [refused]} = Enum.split(statuses, 100)
+      assert Enum.all?(allowed, &(&1 == 200))
+      assert refused == 429
     end
   end
 
@@ -129,6 +150,8 @@ defmodule AprsmeWeb.PageControllerTest do
     # through the controller (which calls LeaderElection.get_cluster_aprs_status
     # and then formats the uptime_seconds value returned).
     test "formats zero uptime as 'Not connected'" do
+      :ets.delete(:query_cache, "status_json_payload")
+
       conn = Phoenix.ConnTest.build_conn()
       # Call the action directly; the real status is "Not connected" when the
       # app isn't actually running an APRS connection in the test environment.

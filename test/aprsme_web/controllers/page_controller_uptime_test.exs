@@ -59,6 +59,10 @@ defmodule AprsmeWeb.PageControllerUptimeTest do
   end
 
   defp call_with_uptime(uptime_seconds) do
+    # status_json caches its payload for a few seconds; evict it so this
+    # call observes the fake uptime rather than a prior test's.
+    :ets.delete(:query_cache, "status_json_payload")
+
     {:ok, fake} = FakeIs.start_link(uptime_seconds)
 
     try do

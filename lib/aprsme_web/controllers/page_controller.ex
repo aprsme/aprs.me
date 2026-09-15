@@ -139,6 +139,25 @@ defmodule AprsmeWeb.PageController do
   end
 
   def status_json(conn, _params) do
+    json(conn, cached_status_payload())
+  end
+
+  # `/status.json` is public and hits the cluster-wide LeaderElection call,
+  # so the payload is cached briefly (the page polls at most every few
+  # seconds) and never includes the APRS-IS login id or server-side filter.
+  defp cached_status_payload do
+    case Aprsme.Cache.get(:query_cache, "status_json_payload") do
+      {:ok, cached} when cached != nil ->
+        cached
+
+      _ ->
+        payload = build_status_payload()
+        _ = Aprsme.Cache.put(:query_cache, "status_json_payload", payload, ttl: 5_000)
+        payload
+    end
+  end
+
+  defp build_status_payload do
     # Get cluster-wide APRS-IS connection status
     aprs_status = LeaderElection.get_cluster_aprs_status()
 
@@ -148,22 +167,20 @@ defmodule AprsmeWeb.PageController do
     # Calculate uptime in a human-readable format
     uptime_display = format_uptime(aprs_status.uptime_seconds)
 
-    json(conn, %{
+    %{
       aprs_is: %{
         connected: aprs_status.connected,
         server: aprs_status.server,
         port: aprs_status.port,
         connected_at: aprs_status.connected_at,
         uptime_seconds: aprs_status.uptime_seconds,
-        uptime_display: uptime_display,
-        login_id: aprs_status.login_id,
-        filter: aprs_status.filter
+        uptime_display: uptime_display
       },
       application: %{
         version: version,
         timestamp: DateTime.utc_now()
       }
-    })
+    }
   end
 
   defp format_uptime(seconds) when seconds <= 0, do: "Not connected"

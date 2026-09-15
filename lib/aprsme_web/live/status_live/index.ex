@@ -177,11 +177,6 @@ defmodule AprsmeWeb.StatusLive.Index do
                 </div>
 
                 <div class="flex items-center">
-                  <span class="text-sm font-medium text-gray-500 dark:text-gray-400 mr-2">{gettext("Login ID:")}</span>
-                  <span class="text-sm font-mono text-gray-900 dark:text-white">{@aprs_status.login_id}</span>
-                </div>
-
-                <div class="flex items-center">
                   <span class="text-sm font-medium text-gray-500 dark:text-gray-400 mr-2">
                     {gettext("Connected Since:")}
                   </span>
@@ -204,13 +199,6 @@ defmodule AprsmeWeb.StatusLive.Index do
                     )
                   ]}>
                     {format_uptime(@aprs_status.uptime_seconds)}
-                  </span>
-                </div>
-
-                <div class="flex items-center col-span-2">
-                  <span class="text-sm font-medium text-gray-500 dark:text-gray-400 mr-2">{gettext("Filter:")}</span>
-                  <span class="inline-flex items-center rounded-md bg-gray-100 px-2 py-1 text-xs font-medium font-mono text-gray-600 dark:bg-gray-400/10 dark:text-gray-400">
-                    {@aprs_status.filter}
                   </span>
                 </div>
               </div>
@@ -441,8 +429,6 @@ defmodule AprsmeWeb.StatusLive.Index do
       port: 0,
       connected_at: nil,
       uptime_seconds: 0,
-      login_id: "unknown",
-      filter: "unknown",
       packet_stats: %{
         total_packets: 0,
         packets_per_second: 0,
