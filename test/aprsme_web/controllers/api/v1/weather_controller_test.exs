@@ -94,6 +94,41 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
       assert message =~ "lon"
     end
 
+    test "returns 400 when lat is an array", %{conn: conn} do
+      conn =
+        get(conn, ~p"/api/v1/weather/nearby", %{
+          "lat" => ["37.7583"],
+          "lon" => "-121.9958"
+        })
+
+      assert %{"error" => %{"message" => message}} = json_response(conn, 400)
+      assert message =~ "lat"
+    end
+
+    test "returns 400 when lat is a map", %{conn: conn} do
+      conn =
+        get(conn, ~p"/api/v1/weather/nearby", %{
+          "lat" => %{"a" => "1"},
+          "lon" => "-121.9958"
+        })
+
+      assert %{"error" => %{"message" => message}} = json_response(conn, 400)
+      assert message =~ "lat"
+    end
+
+    test "returns 400 when limit is an array", %{conn: conn} do
+      conn =
+        get(conn, ~p"/api/v1/weather/nearby", %{
+          "lat" => "37.7583",
+          "lon" => "-121.9958",
+          "radius" => "10",
+          "limit" => ["50"]
+        })
+
+      assert %{"error" => %{"message" => message}} = json_response(conn, 400)
+      assert message =~ "limit"
+    end
+
     test "returns 400 when radius is missing", %{conn: conn} do
       conn =
         get(conn, ~p"/api/v1/weather/nearby", %{

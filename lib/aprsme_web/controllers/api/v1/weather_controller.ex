@@ -107,6 +107,11 @@ defmodule AprsmeWeb.Api.V1.WeatherController do
 
       value when is_number(value) ->
         {:ok, value / 1}
+
+      # Structured values (?lat[]=1 → list, ?lat[a]=1 → map) would otherwise
+      # raise CaseClauseError and 500.
+      _structured ->
+        {:error, :bad_request, "Invalid numeric value for parameter: #{key}"}
     end
   end
 
@@ -128,6 +133,11 @@ defmodule AprsmeWeb.Api.V1.WeatherController do
 
       value when is_float(value) ->
         {:ok, trunc(value)}
+
+      # Structured values (?limit[]=1 → list, ?limit[a]=1 → map) would
+      # otherwise raise CaseClauseError and 500.
+      _structured ->
+        {:error, :bad_request, "Invalid integer value for parameter: #{key}"}
     end
   end
 
