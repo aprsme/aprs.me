@@ -3,6 +3,7 @@ defmodule AprsmeWeb.MapLive.Events do
   Handles all LiveView client events (handle_event/3) for the map view.
   Extracted from Index to reduce module size.
   """
+  use AprsmeWeb, :verified_routes
 
   import AprsmeWeb.Live.Shared.PacketUtils, only: [get_callsign_key: 1]
   import Phoenix.Component, only: [assign: 2, assign: 3]
@@ -161,25 +162,37 @@ defmodule AprsmeWeb.MapLive.Events do
             |> assign(tracked_callsign: "", other_ssids: [])
             |> update_url_with_current_state()
           else
-            other_ssids = Packets.get_other_ssids(normalized_callsign)
-            latest_packet = Packets.get_latest_packet_for_callsign(normalized_callsign)
-
-            socket =
-              assign(socket,
-                tracked_callsign: normalized_callsign,
-                other_ssids: other_ssids,
-                tracked_callsign_latest_packet: latest_packet
-              )
-
-            socket = zoom_to_latest_packet(socket, latest_packet)
-
-            push_patch(socket, to: "/#{normalized_callsign}")
+            track_validated_callsign(normalized_callsign, socket)
           end
 
         {:noreply, socket}
 
       {:deny, _retry_after} ->
         {:noreply, socket}
+    end
+  end
+
+  # A callsign containing `/` (the common `W5ABC/M` portable suffix), `?`,
+  # `#` or `%` cannot match the router: patching to it raises live_link_info!/3
+  # and kills the view on a normal form submit — and assigning the bad callsign
+  # first would poison every later URL update. Same contract as the search box.
+  defp track_validated_callsign(callsign, socket) do
+    if ParamUtils.valid_callsign?(callsign) do
+      other_ssids = Packets.get_other_ssids(callsign)
+      latest_packet = Packets.get_latest_packet_for_callsign(callsign)
+
+      socket =
+        socket
+        |> assign(
+          tracked_callsign: callsign,
+          other_ssids: other_ssids,
+          tracked_callsign_latest_packet: latest_packet
+        )
+        |> zoom_to_latest_packet(latest_packet)
+
+      push_patch(socket, to: ~p"/#{callsign}")
+    else
+      Phoenix.LiveView.put_flash(socket, :error, "Invalid callsign format")
     end
   end
 

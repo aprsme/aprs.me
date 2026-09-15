@@ -205,6 +205,42 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render_hook(view, "clear_tracking", %{})
     end
 
+    test "track_callsign with a portable suffix does not crash the LiveView", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/")
+
+      # W5ABC/M contains a slash: unvalidated it produced an unmatchable
+      # path segment, live_link_info!/3 raised, and the view died on a
+      # normal form submit.
+      assert render_hook(view, "track_callsign", %{"callsign" => "W5ABC/M"})
+      assert render_hook(view, "track_callsign", %{"callsign" => "W5ABC?Q"})
+      assert render_hook(view, "track_callsign", %{"callsign" => "W5ABC#Q"})
+
+      # The view is still alive and a valid callsign still navigates.
+      assert render_hook(view, "track_callsign", %{"callsign" => "K5ABC"})
+      assert render(view) =~ "K5ABC"
+    end
+
+    test "mounting with an unroutable callsign in the URL does not poison tracking", %{conn: conn} do
+      # Plug decodes the query string, so no encoding tricks are needed to get
+      # a "/" into params["call"]. Pre-fix, the next URL update patched to
+      # "/W5ABC/M?lat=…", no route matched two segments, live_link_info!/3
+      # raised, and the view died.
+      {:ok, view, _html} = live(conn, "/?call=W5ABC/M")
+
+      # The bad value was dropped instead of assigned.
+      refute render(view) =~ "W5ABC/M"
+
+      # URL updates (trail duration, clear tracking) no longer crash.
+      assert render_hook(view, "update_trail_duration", %{"trail_duration" => "2"})
+      assert render_hook(view, "clear_tracking", %{})
+    end
+
+    test "mounting with a valid callsign in the URL still tracks it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?call=K5ABC")
+      assert render(view) =~ "K5ABC"
+      assert render_hook(view, "update_trail_duration", %{"trail_duration" => "2"})
+    end
+
     test "handles update_trail_duration event", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
       assert render_hook(view, "update_trail_duration", %{"trail_duration" => "2"})

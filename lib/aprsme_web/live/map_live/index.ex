@@ -13,6 +13,7 @@ defmodule AprsmeWeb.MapLive.Index do
   alias Aprsme.Packets
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
+  alias AprsmeWeb.Live.Shared.ParamUtils
   alias AprsmeWeb.MapLive.BoundsUpdater
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.DisplayManager
@@ -59,7 +60,8 @@ defmodule AprsmeWeb.MapLive.Index do
     tracked_callsign =
       case Map.get(params, "callsign") || Map.get(params, "call") do
         callsign when is_binary(callsign) and callsign != "" ->
-          callsign |> String.trim() |> String.upcase()
+          normalized = callsign |> String.trim() |> String.upcase()
+          if ParamUtils.routable_callsign?(normalized), do: normalized, else: ""
 
         _ ->
           ""
@@ -91,6 +93,12 @@ defmodule AprsmeWeb.MapLive.Index do
        one_day_ago: one_day_ago
      })}
   end
+
+  # A callsign from the URL can contain characters the router cannot match
+  # (e.g. the `W5ABC/M` portable suffix, or `%2F`-encoded variants Plug
+  # decodes first): assigning it poisons every later push_patch, so
+  # unroutable values are dropped before reaching an assign. Format
+  # validation stays in the track-callsign form and the search box.
 
   # Handle both bounds_changed and update_bounds events
   @impl true
@@ -173,8 +181,6 @@ defmodule AprsmeWeb.MapLive.Index do
         %{"message" => message, "stack" => stack, "component_id" => component_id},
         socket
       ), do: Events.handle_error_boundary_triggered(message, stack, component_id, socket)
-
-  # --- Private helpers kept in Index (used by handle_info / mount / handle_params) ---
 
   @impl true
   def handle_params(params, _url, socket) do
@@ -372,8 +378,6 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, socket}
   end
 
-  # Private handler functions for each message type
-
   defp prepare_markers_for_push(markers, popup_open?) do
     Enum.map(markers, fn data ->
       data = Map.delete(data, "convert_from")
@@ -518,8 +522,6 @@ defmodule AprsmeWeb.MapLive.Index do
       convert_to_historical: convert_to_historical
     })
   end
-
-  # Handle replaying the next historical packet
 
   @impl true
   def render(assigns) do
@@ -1043,10 +1045,6 @@ defmodule AprsmeWeb.MapLive.Index do
       {:noreply, socket}
     end
   end
-
-  # Helper functions
-
-  # Helper functions for marker operations
 
   defp preferred_tracked_packet(nil, packet), do: packet
 

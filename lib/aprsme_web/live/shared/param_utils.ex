@@ -116,6 +116,23 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
   def valid_callsign?(_), do: false
 
   @doc """
+  Check whether a callsign can be embedded as a single path segment.
+
+  A tracked callsign is rebuilt into a URL path by `push_patch`, and the
+  router cannot match a segment containing `/`, `?`, `#` or `%` (Plug
+  decodes `%2F` etc. before the LiveView sees them), so assigning such a
+  callsign crashes `live_link_info!/3` on the next URL update. Unlike
+  `valid_callsign?/1` this checks routability, not callsign format.
+  """
+  @spec routable_callsign?(binary()) :: boolean()
+  def routable_callsign?(callsign) when is_binary(callsign) do
+    callsign != "" and not String.contains?(callsign, ["/", "?", "#", "%"]) and
+      not String.match?(callsign, ~r/[\x00-\x1f]/)
+  end
+
+  def routable_callsign?(_), do: false
+
+  @doc """
   Sanitize path string for RF path visualization.
   """
   @spec sanitize_path_string(binary() | any()) :: binary()
