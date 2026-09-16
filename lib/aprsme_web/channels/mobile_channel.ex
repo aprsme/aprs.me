@@ -65,6 +65,11 @@ defmodule AprsmeWeb.MobileChannel do
   @expensive_op_limit 30
   @expensive_op_scale 60_000
 
+  # Unsubscribes are cheap but touch the SpatialPubSub GenServer; a generous
+  # dedicated bucket keeps a spamming client from monopolising it while never
+  # inconveniencing a real one.
+  @unsubscribe_limit 120
+
   # update_bounds is the map-pan path. Legitimate clients pan at a few frames
   # per second, so it gets its own, more generous bucket than the one-shot
   # subscribe/search ops: 120 per 60s (2 pans/sec sustained) is comfortable for
@@ -106,9 +111,12 @@ defmodule AprsmeWeb.MobileChannel do
         %{"north" => north, "south" => south, "east" => east, "west" => west} = payload,
         socket
       ) do
-    Logger.info("Mobile websocket received subscribe_bounds: #{inspect(payload)}")
-
+    # Inside the limiter: a denied frame costs no log line, and the payload
+    # itself is never logged — only the event name — so a hostile frame
+    # cannot inject log content or flood logs.
     with :ok <- check_rate_limit(socket, "subscribe_bounds") do
+      Logger.debug("Mobile websocket received subscribe_bounds")
+
       track_event(socket, "ws_subscribe_bounds")
 
       bounds = %{
@@ -128,7 +136,7 @@ defmodule AprsmeWeb.MobileChannel do
   @impl true
   def handle_in("update_bounds", %{"north" => north, "south" => south, "east" => east, "west" => west}, socket) do
     with :ok <- check_rate_limit(socket, "update_bounds", @update_bounds_limit) do
-      Logger.info("Mobile websocket received update_bounds")
+      Logger.debug("Mobile websocket received update_bounds")
 
       bounds = %{
         north: ensure_float(north),
@@ -142,21 +150,24 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   @impl true
-  def handle_in("unsubscribe", payload, socket) do
-    Logger.info("Mobile websocket received unsubscribe: #{inspect(payload)}")
-
+  def handle_in("unsubscribe", _payload, socket) do
+    # The budget is charged only when there is something to release: an idle
+    # client retrying unsubscribe must not burn the shared per-source
+    # allowance it needs for the real one later.
     if socket.assigns[:subscribed] && socket.assigns[:bounds] do
-      Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
-      Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "spatial:subscriber:#{socket.assigns.client_id}")
+      with :ok <- check_rate_limit(socket, "unsubscribe", @unsubscribe_limit) do
+        Aprsme.SpatialPubSub.unregister_client(socket.assigns.client_id)
+        Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "spatial:subscriber:#{socket.assigns.client_id}")
 
-      socket =
-        socket
-        |> assign(:subscribed, false)
-        |> assign(:bounds, nil)
+        socket =
+          socket
+          |> assign(:subscribed, false)
+          |> assign(:bounds, nil)
 
-      Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from packet stream")
+        Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from packet stream")
 
-      {:reply, {:ok, %{message: "Unsubscribed from packet stream"}}, socket}
+        {:reply, {:ok, %{message: "Unsubscribed from packet stream"}}, socket}
+      end
     else
       {:reply, {:ok, %{message: "Not subscribed"}}, socket}
     end
@@ -164,9 +175,9 @@ defmodule AprsmeWeb.MobileChannel do
 
   @impl true
   def handle_in("search_callsign", %{"query" => query} = payload, socket) when is_binary(query) do
-    Logger.info("Mobile websocket received search_callsign: #{inspect(payload)}")
-
     with :ok <- check_rate_limit(socket, "search_callsign") do
+      Logger.debug("Mobile websocket received search_callsign")
+
       limit =
         payload
         |> Map.get("limit", 50)
@@ -190,9 +201,9 @@ defmodule AprsmeWeb.MobileChannel do
 
   @impl true
   def handle_in("subscribe_callsign", %{"callsign" => callsign} = payload, socket) when is_binary(callsign) do
-    Logger.info("Mobile websocket received subscribe_callsign: #{inspect(payload)}")
-
     with :ok <- check_rate_limit(socket, "subscribe_callsign") do
+      Logger.debug("Mobile websocket received subscribe_callsign")
+
       # Normalize callsign - trim whitespace and convert to uppercase
       callsign = callsign |> String.trim() |> String.upcase()
 
@@ -217,20 +228,21 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   @impl true
-  def handle_in("unsubscribe_callsign", payload, socket) do
-    Logger.info("Mobile websocket received unsubscribe_callsign: #{inspect(payload)}")
-
+  def handle_in("unsubscribe_callsign", _payload, socket) do
+    # Same charge-only-on-release rule as unsubscribe above.
     if socket.assigns[:tracked_callsign] do
-      callsign = socket.assigns.tracked_callsign
+      with :ok <- check_rate_limit(socket, "unsubscribe_callsign", @unsubscribe_limit) do
+        callsign = socket.assigns.tracked_callsign
 
-      socket =
-        socket
-        |> remove_callsign_subscription()
-        |> assign(:tracked_callsign, nil)
+        socket =
+          socket
+          |> remove_callsign_subscription()
+          |> assign(:tracked_callsign, nil)
 
-      Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from callsign: #{callsign}")
+        Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from callsign: #{callsign}")
 
-      {:reply, {:ok, %{message: "Unsubscribed from callsign updates"}}, socket}
+        {:reply, {:ok, %{message: "Unsubscribed from callsign updates"}}, socket}
+      end
     else
       {:reply, {:ok, %{message: "Not tracking any callsign"}}, socket}
     end
@@ -391,10 +403,12 @@ defmodule AprsmeWeb.MobileChannel do
     )
   end
 
-  # Per-socket limiter for the expensive client-initiated handlers
-  # (subscribe_bounds, subscribe_callsign, search_callsign, update_bounds).
-  # Returns :ok on allow or a {:reply, ..., socket} tuple that propagates
-  # straight out of the with block to the channel reply path on deny.
+  # Rate limiter for the client-initiated handlers (subscribe_bounds,
+  # subscribe_callsign, search_callsign, update_bounds, unsubscribe*). The
+  # bucket is keyed on the peer IP, so clients sharing one NAT/CGNAT egress
+  # share a budget — keep the limits generous. Returns :ok on allow or a
+  # {:reply, ..., socket} tuple that propagates straight out of the with block
+  # to the channel reply path on deny.
   defp check_rate_limit(socket, op) do
     check_rate_limit(socket, op, @expensive_op_limit)
   end
@@ -408,7 +422,16 @@ defmodule AprsmeWeb.MobileChannel do
         :ok
 
       {:deny, retry_after} ->
-        Logger.warning("Mobile channel rate-limited op=#{op} client=#{inspect(self())}")
+        # A denial costs no log line: a client looping pushes can produce them
+        # at line rate, and prod runs at :info. The telemetry counter carries
+        # the signal instead.
+        Logger.debug("Mobile channel rate-limited op=#{op} client=#{inspect(self())}")
+
+        :telemetry.execute(
+          [:aprsme, :mobile_channel, :rate_limited],
+          %{count: 1},
+          %{op: op}
+        )
 
         {:reply, {:error, %{message: "Rate limit exceeded; retry later", retry_after_ms: retry_after}}, socket}
     end

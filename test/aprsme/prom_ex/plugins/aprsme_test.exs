@@ -100,6 +100,15 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert [:aprsme, :api, :request, :total] in names
     end
 
+    test "exposes a mobile channel group with buffer overflow and rate-limit denial counters", %{groups: groups} do
+      group = find_group(groups, :aprsme_mobile_event_metrics)
+      assert %Event{group_name: _, metrics: _} = group
+      names = metric_names(group)
+
+      assert [:aprsme, :mobile, :buffer_overflow, :total] in names
+      assert [:aprsme, :mobile_channel, :rate_limited, :total] in names
+    end
+
     test "every metric carries a non-empty description" do
       groups = Plugin.event_metrics([])
 

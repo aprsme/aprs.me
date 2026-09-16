@@ -951,6 +951,98 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
+  # The unsubscribe budget (120 releases per 60s, keyed on the peer IP) is
+  # charged only when a frame has something to release; idle frames are free.
+  describe "unsubscribe rate limiting" do
+    test "idle unsubscribe frames are free and leave the budget for a real one", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      ref = push(socket, "unsubscribe", %{})
+      assert_reply ref, :ok, %{message: "Unsubscribed from packet stream"}
+
+      # Far more idle retries than @unsubscribe_limit: none may be refused.
+      for _ <- 1..150 do
+        ref = push(socket, "unsubscribe", %{})
+        assert_reply ref, :ok, %{message: "Not subscribed"}
+      end
+
+      # The spam above must not have spent the allowance a real release needs.
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      ref = push(socket, "unsubscribe", %{})
+      assert_reply ref, :ok, %{message: "Unsubscribed from packet stream"}
+    end
+
+    test "idle unsubscribe_callsign frames are free and leave the budget for a real one", %{socket: socket} do
+      for _ <- 1..150 do
+        ref = push(socket, "unsubscribe_callsign", %{})
+        assert_reply ref, :ok, %{message: "Not tracking any callsign"}
+      end
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP"})
+      assert_reply ref, :ok, _
+
+      ref = push(socket, "unsubscribe_callsign", %{})
+      assert_reply ref, :ok, %{message: "Unsubscribed from callsign updates"}
+    end
+
+    test "a real unsubscribe is refused once the per-IP bucket is exhausted", %{socket: socket, peer_ip: peer_ip} do
+      exhaust_rate_limit("unsubscribe", peer_ip)
+
+      # Idle frames stay free even with a full bucket.
+      ref = push(socket, "unsubscribe", %{})
+      assert_reply ref, :ok, %{message: "Not subscribed"}
+
+      # The real release pays — and is refused.
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      refused = push(socket, "unsubscribe", %{})
+      assert_reply refused, :error, %{message: message}
+      assert message =~ "Rate limit exceeded"
+    end
+
+    test "a real unsubscribe_callsign is refused once the per-IP bucket is exhausted", %{
+      socket: socket,
+      peer_ip: peer_ip
+    } do
+      exhaust_rate_limit("unsubscribe_callsign", peer_ip)
+
+      ref = push(socket, "unsubscribe_callsign", %{})
+      assert_reply ref, :ok, %{message: "Not tracking any callsign"}
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP"})
+      assert_reply ref, :ok, _
+
+      refused = push(socket, "unsubscribe_callsign", %{})
+      assert_reply refused, :error, %{message: message}
+      assert message =~ "Rate limit exceeded"
+    end
+  end
+
   describe "type-conversion helper edge cases" do
     setup %{socket: socket} do
       ref =
@@ -1112,6 +1204,21 @@ defmodule AprsmeWeb.MobileChannelTest do
     after
       50 -> :ok
     end
+  end
+
+  # The channel's limiter key is "mobile_channel:<op>:<peer_ip>" with the
+  # unsubscribe buckets at 120 releases per 60s (MobileChannel). Charging the
+  # bucket directly lets a test reach the denial edge in one frame instead of
+  # 121 subscription round-trips, which pure pushes cannot reach anyway:
+  # re-arming a subscription costs a subscribe_bounds token (30/60s per IP).
+  defp exhaust_rate_limit(op, peer_ip) do
+    key = "mobile_channel:#{op}:#{peer_ip}"
+
+    for _ <- 1..120 do
+      {:allow, _} = Aprsme.RateLimiter.hit(key, 60_000, 120)
+    end
+
+    :ok
   end
 
   # Aprsme.SpatialPubSub is a VM-wide bus, so a channel subscribed to bounds
