@@ -190,7 +190,7 @@ defmodule AprsmeWeb.MapLive.Events do
         )
         |> zoom_to_latest_packet(latest_packet)
 
-      push_patch(socket, to: ~p"/#{callsign}")
+      update_url_with_current_state(socket)
     else
       Phoenix.LiveView.put_flash(socket, :error, "Invalid callsign format")
     end
@@ -290,12 +290,6 @@ defmodule AprsmeWeb.MapLive.Events do
   @spec handle_popup_closed(Socket.t()) :: {:noreply, Socket.t()}
   def handle_popup_closed(socket) do
     {:noreply, assign(socket, station_popup_open: false)}
-  end
-
-  @spec handle_get_assigns(Socket.t()) :: {:noreply, Socket.t()}
-  def handle_get_assigns(socket) do
-    send(self(), {:test_assigns, socket.assigns})
-    {:noreply, socket}
   end
 
   @spec handle_update_map_state(map(), map(), map(), Socket.t()) :: {:noreply, Socket.t()}
@@ -503,7 +497,16 @@ defmodule AprsmeWeb.MapLive.Events do
   defp zoom_to_latest_packet(socket, nil), do: socket
 
   defp zoom_to_latest_packet(socket, latest_packet) do
-    if latest_packet.lat && latest_packet.lon do
+    # The newest packet may be a status/object/item packet without a
+    # position; fall back to the latest positioned packet for centering.
+    latest_packet =
+      if latest_packet.lat && latest_packet.lon do
+        latest_packet
+      else
+        Packets.get_latest_positioned_packet_for_callsign(socket.assigns.tracked_callsign)
+      end
+
+    if latest_packet && latest_packet.lat && latest_packet.lon do
       lat = Aprsme.EncodingUtils.to_float(latest_packet.lat) || 0.0
       lon = Aprsme.EncodingUtils.to_float(latest_packet.lon) || 0.0
 

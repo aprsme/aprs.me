@@ -31,6 +31,10 @@ defmodule Aprsme.GeoUtils do
         :math.cos(lat1_rad) * :math.cos(lat2_rad) *
           :math.sin(dlon_rad / 2) * :math.sin(dlon_rad / 2)
 
+    # Near-antipodal points can round `a` slightly above 1, which would make
+    # sqrt(1 - a) raise ArithmeticError; clamp to the valid domain.
+    a = min(1.0, max(0.0, a))
+
     c = 2 * :math.atan2(:math.sqrt(a), :math.sqrt(1 - a))
 
     # Distance in meters

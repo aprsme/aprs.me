@@ -78,13 +78,20 @@ defmodule Aprsme.DeviceIdentification do
         end)
       end)
 
-    {:ok, _result} =
-      Repo.transaction(fn ->
-        Repo.delete_all(Devices)
-        Repo.insert_all(Devices, all_devices)
-      end)
+    # A payload that parses to zero devices (missing/renamed "tocalls",
+    # "mice", "micelegacy" keys) must not wipe the table — a 200 response
+    # with a schema change is an error, not an empty database.
+    if all_devices == [] do
+      {:error, :empty_device_payload}
+    else
+      {:ok, _result} =
+        Repo.transaction(fn ->
+          Repo.delete_all(Devices)
+          Repo.insert_all(Devices, all_devices)
+        end)
 
-    :ok
+      :ok
+    end
   end
 
   # Whitelist of JSON keys that map directly to Devices schema fields.

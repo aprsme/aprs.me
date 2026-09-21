@@ -66,12 +66,16 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     zoom = socket.assigns.map_zoom || 5
 
     if zoom >= 10 do
-      # High zoom - load everything at once for maximum speed
-      Logger.debug("High zoom (#{zoom}), loading in single batch")
+      # High zoom - load in large batches for maximum speed. total_batches is
+      # derived from the zoom's packet budget so loading doesn't stop after a
+      # single batch.
+      Logger.debug("High zoom (#{zoom}), loading in large batches")
+
+      total_batches = ceil(get_packet_limit_for_zoom(zoom) / calculate_batch_size_for_zoom(zoom))
 
       socket
       |> assign(:loading_batch, 0)
-      |> assign(:total_batches, 1)
+      |> assign(:total_batches, total_batches)
       |> assign(:historical_loading, true)
       |> assign(:loading_generation, new_generation)
       |> assign(:historical_cursor, nil)
@@ -330,7 +334,27 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   defp maybe_include_latest_packet(recent_packets, _callsign, _batch_offset), do: recent_packets
 
-  defp process_loaded_packets(socket, _historical_packets, [], _batch_offset, _has_more), do: socket
+  # A page that loaded rows but had every packet filtered out still has to
+  # advance loading — skipping the bookkeeping here would leave
+  # historical_loading true until the failsafe timeout fires.
+  defp process_loaded_packets(socket, _historical_packets, [], batch_offset, has_more) do
+    total_batches = socket.assigns.total_batches || 4
+    is_final_batch = batch_offset >= total_batches - 1 or not has_more
+
+    socket = assign(socket, :loading_batch, batch_offset + 1)
+    socket = update_loading_status(socket, is_final_batch)
+
+    socket =
+      if is_final_batch do
+        maybe_push_final_heat_map(socket)
+      else
+        socket
+      end
+
+    socket = maybe_schedule_next_batch(socket, batch_offset, is_final_batch)
+
+    handle_pending_bounds(socket, is_final_batch)
+  end
 
   defp process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset, has_more) do
     # Check zoom level to decide between heat map and markers

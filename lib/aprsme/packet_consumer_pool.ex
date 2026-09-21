@@ -23,8 +23,10 @@ defmodule Aprsme.PacketConsumerPool do
 
     test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
 
-    # Each consumer gets a portion of the max demand
-    max_demand_per_consumer = div(config[:max_demand] || 250, num_consumers)
+    # Each consumer gets a portion of the max demand. GenStage requires
+    # max_demand >= 1, so clamp: when num_consumers exceeds the configured
+    # max_demand the division would yield 0 and every subscription would fail.
+    max_demand_per_consumer = max(1, div(config[:max_demand] || 250, num_consumers))
 
     children =
       for index <- 1..num_consumers do

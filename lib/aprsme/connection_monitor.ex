@@ -19,14 +19,16 @@ defmodule Aprsme.ConnectionMonitor do
     :node_stats,
     :local_connections,
     :draining,
-    :last_check
+    :last_check,
+    :monitors
   ]
 
   @type t :: %__MODULE__{
           node_stats: %{optional(node()) => map()},
           local_connections: non_neg_integer(),
           draining: boolean(),
-          last_check: integer()
+          last_check: integer(),
+          monitors: %{optional(pid()) => {reference(), non_neg_integer()}}
         }
 
   def start_link(opts) do
@@ -37,6 +39,10 @@ defmodule Aprsme.ConnectionMonitor do
   def init(_opts) do
     # Only start if clustering is enabled
     if cluster_enabled?() do
+      # Enable scheduler wall time once so the CPU fallback in get_cpu_usage/0
+      # actually has data to measure (idempotent flag).
+      _ = :erlang.system_flag(:scheduler_wall_time, true)
+
       schedule_check()
 
       {:ok,
@@ -44,7 +50,8 @@ defmodule Aprsme.ConnectionMonitor do
          node_stats: %{},
          local_connections: 0,
          draining: false,
-         last_check: System.monotonic_time(:second)
+         last_check: System.monotonic_time(:second),
+         monitors: %{}
        }}
     else
       :ignore
@@ -56,7 +63,7 @@ defmodule Aprsme.ConnectionMonitor do
   """
   def register_connection do
     if cluster_enabled?() do
-      GenServer.cast(__MODULE__, :register_connection)
+      GenServer.cast(__MODULE__, {:register_connection, self()})
     end
   end
 
@@ -65,7 +72,7 @@ defmodule Aprsme.ConnectionMonitor do
   """
   def unregister_connection do
     if cluster_enabled?() do
-      GenServer.cast(__MODULE__, :unregister_connection)
+      GenServer.cast(__MODULE__, {:unregister_connection, self()})
     end
   end
 
@@ -92,13 +99,42 @@ defmodule Aprsme.ConnectionMonitor do
   end
 
   @impl true
-  def handle_cast(:register_connection, state) do
-    {:noreply, %{state | local_connections: state.local_connections + 1}}
+  def handle_cast({:register_connection, pid}, state) do
+    monitors =
+      case Map.get(state.monitors, pid) do
+        nil -> Map.put(state.monitors, pid, {Process.monitor(pid), 1})
+        {ref, count} -> Map.put(state.monitors, pid, {ref, count + 1})
+      end
+
+    {:noreply, %{state | local_connections: state.local_connections + 1, monitors: monitors}}
   end
 
   @impl true
-  def handle_cast(:unregister_connection, state) do
-    {:noreply, %{state | local_connections: max(0, state.local_connections - 1)}}
+  def handle_cast({:unregister_connection, pid}, state) do
+    monitors =
+      case Map.get(state.monitors, pid) do
+        nil ->
+          state.monitors
+
+        {ref, 1} ->
+          _ = Process.demonitor(ref, [:flush])
+          Map.delete(state.monitors, pid)
+
+        {ref, count} ->
+          Map.put(state.monitors, pid, {ref, count - 1})
+      end
+
+    {:noreply, %{state | local_connections: max(0, state.local_connections - 1), monitors: monitors}}
+  end
+
+  @impl true
+  def handle_cast({:load_check_complete, node_stats}, state) do
+    new_state =
+      %{state | node_stats: node_stats}
+      |> analyze_load()
+      |> maybe_trigger_draining()
+
+    {:noreply, new_state}
   end
 
   @impl true
@@ -120,25 +156,46 @@ defmodule Aprsme.ConnectionMonitor do
 
   @impl true
   def handle_info(:check_load, state) do
-    new_state =
-      state
-      |> gather_cluster_stats()
-      |> analyze_load()
-      |> maybe_trigger_draining()
+    # Run the cluster stats gather in a separate task so slow/unreachable
+    # nodes don't block this GenServer (callers use 5s GenServer.call timeouts
+    # while the RPC fan-out can take longer).
+    local_connections = state.local_connections
+    draining = state.draining
+
+    _ =
+      Task.start(fn ->
+        node_stats = gather_cluster_stats(local_connections, draining)
+        GenServer.cast(__MODULE__, {:load_check_complete, node_stats})
+      end)
 
     schedule_check()
-    {:noreply, new_state}
+    {:noreply, state}
   end
 
-  defp gather_cluster_stats(state) do
-    # Compute local stats directly to avoid deadlock — calling get_stats via
-    # RPC on Node.self() would GenServer.call back into this process which is
-    # blocked in handle_info(:check_load, ...).
+  @impl true
+  def handle_info({:DOWN, ref, :process, pid, _reason}, state) do
+    case Map.get(state.monitors, pid) do
+      {^ref, count} ->
+        {:noreply,
+         %{
+           state
+           | local_connections: max(0, state.local_connections - count),
+             monitors: Map.delete(state.monitors, pid)
+         }}
+
+      _ ->
+        {:noreply, state}
+    end
+  end
+
+  defp gather_cluster_stats(local_connections, draining) do
+    # Compute local stats directly rather than via GenServer.call so the check
+    # doesn't depend on this GenServer's message queue.
     local_stats = %{
-      connections: state.local_connections,
+      connections: local_connections,
       cpu: get_cpu_usage(),
       memory: get_memory_usage(),
-      draining: state.draining
+      draining: draining
     }
 
     # Get stats from remote nodes via RPC, in parallel so a single slow/unreachable
@@ -156,7 +213,7 @@ defmodule Aprsme.ConnectionMonitor do
         {:exit, _reason}, acc -> acc
       end)
 
-    %{state | node_stats: Map.put(remote_stats, Node.self(), local_stats)}
+    Map.put(remote_stats, Node.self(), local_stats)
   end
 
   defp analyze_load(state) do
@@ -193,19 +250,18 @@ defmodule Aprsme.ConnectionMonitor do
   end
 
   defp maybe_trigger_draining(%{draining: true, local_connections: connections} = state) when connections > 0 do
-    # Calculate how many connections to drain
-    to_drain = round(connections * @drain_percentage)
-    # Drain 1-10 connections at a time
-    to_drain = max(1, min(to_drain, 10))
+    # Broadcast the percentage of connections each LiveView should drop.
+    # Consumers treat this as a probability: :rand.uniform(100) <= percent.
+    percent = max(1, min(round(@drain_percentage * 100), 100))
 
-    Logger.info("Draining #{to_drain} connections from node #{Node.self()}")
+    Logger.info("Draining #{percent}% of #{connections} connections from node #{Node.self()}")
 
     # Broadcast drain event to LiveViews
     _ =
       Phoenix.PubSub.broadcast(
         Aprsme.PubSub,
         "connection:drain:#{Node.self()}",
-        {:drain_connections, to_drain}
+        {:drain_connections, percent}
       )
 
     state

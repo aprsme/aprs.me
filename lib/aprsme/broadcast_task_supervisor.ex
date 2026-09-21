@@ -63,13 +63,23 @@ defmodule Aprsme.BroadcastTaskSupervisor do
       end
     end
 
-    case Task.Supervisor.start_child(@pool_name, wrapped) do
-      {:ok, _pid} = ok ->
-        ok
+    try do
+      case Task.Supervisor.start_child(@pool_name, wrapped) do
+        {:ok, _pid} = ok ->
+          ok
 
-      {:error, _reason} = error ->
+        {:error, _reason} = error ->
+          release_task()
+          error
+      end
+    catch
+      # start_child exits (e.g. :noproc while the supervisor restarts) rather
+      # than returning {:error, _}. Release the admitted slot and report an
+      # error tuple so the exit neither leaks capacity nor propagates into
+      # callers that would misread it as an insert failure.
+      :exit, reason ->
         release_task()
-        error
+        {:error, reason}
     end
   end
 

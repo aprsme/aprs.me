@@ -19,7 +19,8 @@ defmodule Aprsme.CircuitBreaker do
             failure_threshold: @default_failure_threshold,
             timeout: @default_timeout,
             last_failure_time: nil,
-            recovery_timeout: @default_recovery_timeout
+            recovery_timeout: @default_recovery_timeout,
+            half_open_probe: nil
 
   @type service_state :: %__MODULE__{
           state: state(),
@@ -27,7 +28,8 @@ defmodule Aprsme.CircuitBreaker do
           failure_threshold: pos_integer(),
           timeout: pos_integer(),
           last_failure_time: DateTime.t() | nil,
-          recovery_timeout: pos_integer()
+          recovery_timeout: pos_integer(),
+          half_open_probe: pid() | nil
         }
 
   # Public API
@@ -70,30 +72,47 @@ defmodule Aprsme.CircuitBreaker do
   end
 
   @impl true
-  def handle_call({:get_state, service_name}, _from, services) do
+  def handle_call({:get_state, service_name}, {caller_pid, _}, services) do
     service_state = get_service_state(services, service_name)
     current_state = calculate_current_state(service_state)
 
     # Persist state transitions (e.g., :open -> :half_open) so that
     # concurrent callers see the same state and don't all independently
     # enter half_open.
-    services =
-      if current_state == service_state.state do
-        services
-      else
-        updated_state = %{service_state | state: current_state}
-        Map.put(services, service_name, updated_state)
+    {reply, service_state} =
+      case current_state do
+        :half_open -> admit_half_open_probe(service_state, caller_pid)
+        state -> {state, %{service_state | state: state}}
       end
 
-    {:reply, current_state, services}
+    {:reply, reply, Map.put(services, service_name, service_state)}
   end
 
   @impl true
-  def handle_call({:record_success, service_name}, _from, services) do
+  def handle_call({:record_success, service_name}, {caller_pid, _}, services) do
     service_state = get_service_state(services, service_name)
-    updated_state = %{service_state | failure_count: 0, state: :closed}
-    new_services = Map.put(services, service_name, updated_state)
-    {:reply, :ok, new_services}
+
+    updated_state =
+      case service_state.state do
+        :half_open ->
+          # Only the admitted probe's success closes the circuit; a stale
+          # success from a pre-open call leaves the probe in flight.
+          if service_state.half_open_probe == caller_pid do
+            %{service_state | failure_count: 0, state: :closed, half_open_probe: nil}
+          else
+            service_state
+          end
+
+        :closed ->
+          %{service_state | failure_count: 0}
+
+        :open ->
+          # A late success from a call admitted before the breaker opened
+          # must not discard the open period.
+          service_state
+      end
+
+    {:reply, :ok, Map.put(services, service_name, updated_state)}
   end
 
   @impl true
@@ -102,7 +121,7 @@ defmodule Aprsme.CircuitBreaker do
     new_failure_count = service_state.failure_count + 1
 
     new_state =
-      if new_failure_count >= service_state.failure_threshold do
+      if service_state.state == :half_open or new_failure_count >= service_state.failure_threshold do
         :open
       else
         service_state.state
@@ -112,7 +131,8 @@ defmodule Aprsme.CircuitBreaker do
       service_state
       | failure_count: new_failure_count,
         state: new_state,
-        last_failure_time: DateTime.utc_now()
+        last_failure_time: DateTime.utc_now(),
+        half_open_probe: nil
     }
 
     if new_state == :open do
@@ -205,4 +225,20 @@ defmodule Aprsme.CircuitBreaker do
   end
 
   defp calculate_current_state(%{state: state}), do: state
+
+  # Half-open admits a single probe: the first caller to observe :half_open is
+  # admitted and recorded as the in-flight probe; everyone else is rejected
+  # until that probe records a result. A dead probe pid (caller crashed before
+  # recording) releases the slot so the breaker cannot wedge half-open.
+  defp admit_half_open_probe(%{half_open_probe: probe_pid} = service_state, caller_pid) when is_pid(probe_pid) do
+    if Process.alive?(probe_pid) do
+      {:open, service_state}
+    else
+      {:half_open, %{service_state | state: :half_open, half_open_probe: caller_pid}}
+    end
+  end
+
+  defp admit_half_open_probe(service_state, caller_pid) do
+    {:half_open, %{service_state | state: :half_open, half_open_probe: caller_pid}}
+  end
 end

@@ -296,11 +296,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
                "lng" => -98.0
              })
     end
-
-    test "handles get_assigns event", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/")
-      assert render_hook(view, "get_assigns", %{})
-    end
   end
 
   describe "bounds validation at the LiveView entrypoints" do

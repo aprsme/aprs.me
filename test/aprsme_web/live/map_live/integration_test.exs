@@ -157,7 +157,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
   end
 
   describe "MapLive handle_event coverage for less-exercised events" do
-    test "popup_closed, get_assigns, set_slideover_state, request_geolocation, geolocation_error", %{conn: conn} do
+    test "popup_closed, set_slideover_state, request_geolocation, geolocation_error", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 

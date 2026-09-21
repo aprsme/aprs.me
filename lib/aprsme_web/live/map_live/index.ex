@@ -57,15 +57,7 @@ defmodule AprsmeWeb.MapLive.Index do
       )
 
     # Handle callsign tracking - check path params first, then query params
-    tracked_callsign =
-      case Map.get(params, "callsign") || Map.get(params, "call") do
-        callsign when is_binary(callsign) and callsign != "" ->
-          normalized = callsign |> String.trim() |> String.upcase()
-          if ParamUtils.routable_callsign?(normalized), do: normalized, else: ""
-
-        _ ->
-          ""
-      end
+    tracked_callsign = url_tracked_callsign(params)
 
     {final_map_center, final_map_zoom} =
       Navigation.handle_callsign_tracking(
@@ -169,9 +161,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_event("popup_closed", _params, socket), do: Events.handle_popup_closed(socket)
 
   @impl true
-  def handle_event("get_assigns", _params, socket), do: Events.handle_get_assigns(socket)
-
-  @impl true
   def handle_event("update_map_state", %{"center" => center, "zoom" => zoom} = params, socket),
     do: Events.handle_update_map_state(center, zoom, params, socket)
 
@@ -191,12 +180,23 @@ defmodule AprsmeWeb.MapLive.Index do
       socket = assign(socket, should_skip_initial_url_update: false)
       {:noreply, socket}
     else
+      # Capture pre-update values so change detection below compares the parsed
+      # URL state against the previous assigns, not against itself.
+      previous_trail_duration = socket.assigns.trail_duration
+      previous_map_center = socket.assigns.map_center
+      previous_map_zoom = socket.assigns.map_zoom
+
       # Parse new map state from URL parameters
       {map_center, map_zoom} = UrlParams.parse_map_params(params)
 
       # Parse trail duration and historical hours from URL
       trail_duration = params |> Map.get("trail", "1") |> parse_trail_duration() |> to_string()
       historical_hours = params |> Map.get("hist", "1") |> parse_historical_hours() |> to_string()
+
+      # Reconcile callsign tracking with the URL: `/` and `/:callsign` are the
+      # same LiveView, so patch/history navigation must clear or switch the
+      # tracked callsign instead of leaving the previous one active.
+      {socket, map_center, map_zoom} = reconcile_tracked_callsign(socket, params, map_center, map_zoom)
 
       # Update socket state
       socket =
@@ -208,16 +208,24 @@ defmodule AprsmeWeb.MapLive.Index do
       hours = String.to_integer(trail_duration)
 
       socket =
-        if trail_duration == socket.assigns.trail_duration do
+        if trail_duration == previous_trail_duration do
           socket
         else
           assign(socket, packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -hours))
         end
 
       # If map is ready, update the client-side map and trail duration
-      socket = maybe_push_map_update(socket, map_center, map_zoom, hours)
+      socket =
+        maybe_push_map_update(
+          socket,
+          map_center,
+          map_zoom,
+          hours,
+          previous_map_center,
+          previous_map_zoom,
+          trail_duration != previous_trail_duration
+        )
 
-      # Trigger cleanup and reload if settings changed
       if socket.assigns[:map_ready] do
         send(self(), :cleanup_old_packets)
         send(self(), :reload_historical_packets)
@@ -227,14 +235,104 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
-  defp maybe_push_map_update(socket, map_center, map_zoom, hours) do
-    if socket.assigns.map_ready and
-         (map_center.lat != socket.assigns.map_center.lat or
-            map_center.lng != socket.assigns.map_center.lng or
-            map_zoom != socket.assigns.map_zoom) do
-      socket
-      |> push_event("zoom_to_location", %{lat: map_center.lat, lng: map_center.lng, zoom: map_zoom})
-      |> push_event("update_trail_duration", %{duration_hours: hours})
+  # Normalize a callsign taken from the URL (path param first, then `call`
+  # query param). Unroutable values are dropped so they can never reach an
+  # assign and poison later push_patch URLs.
+  defp url_tracked_callsign(params) do
+    case Map.get(params, "callsign") || Map.get(params, "call") do
+      callsign when is_binary(callsign) and callsign != "" ->
+        normalized = callsign |> String.trim() |> String.upcase()
+        if ParamUtils.routable_callsign?(normalized), do: normalized, else: ""
+
+      _ ->
+        ""
+    end
+  end
+
+  defp reconcile_tracked_callsign(socket, params, map_center, map_zoom) do
+    callsign = url_tracked_callsign(params)
+
+    if callsign == socket.assigns.tracked_callsign do
+      {socket, map_center, map_zoom}
+    else
+      {latest_packet, other_ssids} = fetch_tracked_callsign_data(callsign)
+
+      socket =
+        assign(socket,
+          tracked_callsign: callsign,
+          tracked_callsign_latest_packet: latest_packet,
+          other_ssids: other_ssids
+        )
+
+      # Clearing tracking also clears the drawn trail line, matching
+      # Events.handle_clear_tracking/1.
+      socket =
+        if callsign == "" do
+          push_event(socket, "clear_trail_line", %{})
+        else
+          socket
+        end
+
+      # With no explicit coordinates in the URL, center on the tracked
+      # station's latest packet — the same behavior mount applies.
+      {map_center, map_zoom} =
+        center_on_latest_packet(callsign, params, latest_packet, map_center, map_zoom)
+
+      {socket, map_center, map_zoom}
+    end
+  end
+
+  defp fetch_tracked_callsign_data(""), do: {nil, []}
+
+  defp fetch_tracked_callsign_data(callsign) do
+    {Packets.get_latest_packet_for_callsign(callsign), Packets.get_other_ssids(callsign)}
+  rescue
+    # Handle database connection errors gracefully (especially in tests)
+    _ -> {nil, []}
+  end
+
+  defp center_on_latest_packet("", _params, _latest_packet, map_center, map_zoom), do: {map_center, map_zoom}
+
+  defp center_on_latest_packet(callsign, params, latest_packet, map_center, map_zoom) do
+    if UrlParams.has_explicit_url_params?(params) do
+      {map_center, map_zoom}
+    else
+      case positioned_packet_for_centering(callsign, latest_packet) do
+        %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
+          {%{lat: lat, lng: lon}, 12}
+
+        _ ->
+          {map_center, map_zoom}
+      end
+    end
+  end
+
+  # The newest packet may be a status/object/item packet without a position;
+  # fall back to the latest positioned packet for centering.
+  defp positioned_packet_for_centering(_callsign, %{lat: lat, lon: lon} = packet)
+       when is_number(lat) and is_number(lon), do: packet
+
+  defp positioned_packet_for_centering(callsign, _latest_packet) do
+    Packets.get_latest_positioned_packet_for_callsign(callsign)
+  rescue
+    _ -> nil
+  end
+
+  defp maybe_push_map_update(socket, map_center, map_zoom, hours, previous_map_center, previous_map_zoom, trail_changed) do
+    map_changed =
+      map_center.lat != previous_map_center.lat or
+        map_center.lng != previous_map_center.lng or
+        map_zoom != previous_map_zoom
+
+    socket =
+      if socket.assigns.map_ready and map_changed do
+        push_event(socket, "zoom_to_location", %{lat: map_center.lat, lng: map_center.lng, zoom: map_zoom})
+      else
+        socket
+      end
+
+    if socket.assigns.map_ready and (map_changed or trail_changed) do
+      push_event(socket, "update_trail_duration", %{duration_hours: hours})
     else
       socket
     end
@@ -298,8 +396,8 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, push_event(socket, "clear_rf_path", %{})}
   end
 
-  def handle_info({:drain_connections, to_drain}, socket) do
-    if :rand.uniform(100) <= to_drain * 10 do
+  def handle_info({:drain_connections, percent}, socket) do
+    if :rand.uniform(100) <= percent do
       {:noreply,
        socket
        |> put_flash(:info, "Server load balancing in progress. Reconnecting...")
@@ -1007,8 +1105,12 @@ defmodule AprsmeWeb.MapLive.Index do
 
   # Clean up expired markers from visible_packets and client, but do not re-query the DB
   defp handle_cleanup_old_packets(socket) do
-    # Schedule next cleanup
-    Process.send_after(self(), :cleanup_old_packets, 60_000)
+    # Reschedule the next cleanup, replacing any pending timer so immediate
+    # `:cleanup_old_packets` sends (handle_params, trail-duration changes) can
+    # never spawn a parallel recurring chain.
+    socket = cancel_cleanup_timer(socket)
+    timer_ref = Process.send_after(self(), :cleanup_old_packets, 60_000)
+    socket = assign(socket, :cleanup_timer, timer_ref)
 
     threshold = socket.assigns.packet_age_threshold
 
@@ -1025,6 +1127,15 @@ defmodule AprsmeWeb.MapLive.Index do
     socket = DisplayManager.remove_markers_batch(socket, expired_keys)
 
     {:noreply, assign(socket, :visible_packets, kept)}
+  end
+
+  defp cancel_cleanup_timer(socket) do
+    if socket.assigns[:cleanup_timer] do
+      _ = Process.cancel_timer(socket.assigns.cleanup_timer)
+      assign(socket, :cleanup_timer, nil)
+    else
+      socket
+    end
   end
 
   defp handle_reload_historical_packets(socket) do

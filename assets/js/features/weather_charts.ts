@@ -276,8 +276,10 @@ function createChartHook(configKey: string): Hook {
         if (self.isDestroyed || !self.el.isConnected) {
           return;
         }
-        if (self.chart) self.chart.destroy();
 
+        // Validate the new data before touching the existing chart — an
+        // update carrying empty/insufficient data must keep the last good
+        // chart instead of blanking the canvas.
         const data: WeatherHistoryDatum[] = parseWeatherHistory(
           self.el.dataset.weatherHistory,
         );
@@ -392,6 +394,7 @@ function createChartHook(configKey: string): Hook {
         }
 
         self.chartLoadRetryCount = 0;
+        if (self.chart) self.chart.destroy();
         self.chart = new window.Chart(canvas, chartConfig);
       };
 
@@ -409,7 +412,10 @@ function createChartHook(configKey: string): Hook {
 
     updated() {
       const self = this as ChartHookContext;
-      if (!self.isDestroyed) {
+      // renderChart is only assigned once the deferred mounted() runs after
+      // the chart bundle loads — a LiveView patch in that window must not
+      // call an undefined method.
+      if (!self.isDestroyed && typeof self.renderChart === "function") {
         self.renderChart();
       }
     },

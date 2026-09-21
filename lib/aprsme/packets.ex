@@ -158,7 +158,12 @@ defmodule Aprsme.Packets do
     * `:cursor` - Optional `%{received_at: DateTime.t(), id: Ecto.UUID.t()}` marking
       the last row from the previous page. When present, only rows strictly older
       than the cursor are returned. When absent, the first page is returned.
-    * `:limit` - Maximum number of packets to return (default 200).
+    * `:limit` - Maximum number of packets to return (default 200, clamped to 1..5000).
+    * `:start_time` - Optional `DateTime` lower bound on `received_at`. Takes
+      precedence over `:hours_back` when present.
+    * `:end_time` - Optional `DateTime` upper bound on `received_at`.
+    * `:hours_back` - Alternative to `:start_time`; packets from this many hours
+      ago onward (default 24).
 
   Offset-based pagination is no longer supported; callers doing deep paging must
   thread `{received_at, id}` from the last returned packet back in as `:cursor`.
@@ -190,10 +195,17 @@ defmodule Aprsme.Packets do
   # Shared query construction for get_recent_packets/1 and get_recent_packets_for_map/1.
   # Applies time filter, position/callsign/bounds/region filters, cursor keyset,
   # and ordering/limit. The two public functions differ only in their select shape.
+  #
+  # Time window: an explicit `:start_time`/`%DateTime{}` takes precedence over
+  # `:hours_back` (which defaults to 24); `:end_time` bounds the window on top.
   defp build_recent_packets_query(opts) do
-    hours_back = Map.get(opts, :hours_back, 24)
-    time_ago = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
-    limit = Map.get(opts, :limit, 200)
+    start_time =
+      case Map.get(opts, :start_time) do
+        %DateTime{} = start_time -> start_time
+        _ -> DateTime.shift(DateTime.utc_now(), hour: -clamp_hours_back(Map.get(opts, :hours_back, 24)))
+      end
+
+    limit = clamp_limit(Map.get(opts, :limit, 200))
 
     callsign = opts[:callsign]
     normalized_callsign = if is_binary(callsign), do: String.trim(callsign), else: ""
@@ -204,11 +216,11 @@ defmodule Aprsme.Packets do
         # Exclude known no-GPS-fix default positions (see
         # GeoUtils.bogus_positions/0) — hundreds of stations stack on them
         # and overwhelm marker spiderfying.
-        exclude_bogus_positions(from(p in Packet, where: p.has_position == true, where: p.received_at >= ^time_ago))
+        exclude_bogus_positions(from(p in Packet, where: p.has_position == true, where: p.received_at >= ^start_time))
       else
         # When tracking a callsign, show all their packets regardless of position
         from(p in Packet,
-          where: p.received_at >= ^time_ago
+          where: p.received_at >= ^start_time
         )
       end
 
@@ -216,12 +228,33 @@ defmodule Aprsme.Packets do
 
     # Filter for weather packets at the database level
     base_query
+    |> maybe_filter_end_time(Map.get(opts, :end_time))
     |> maybe_filter_by_callsign(opts)
     |> maybe_filter_by_bounds(bounds)
     |> maybe_apply_cursor(Map.get(opts, :cursor))
     |> order_by([p], desc: p.received_at, desc: p.id)
     |> limit(^limit)
   end
+
+  defp maybe_filter_end_time(query, %DateTime{} = end_time) do
+    from p in query, where: p.received_at <= ^end_time
+  end
+
+  defp maybe_filter_end_time(query, _), do: query
+
+  # Client-supplied row limits are clamped to a sane positive range at the
+  # context boundary: a non-positive or non-integer limit would otherwise reach
+  # Ecto as `LIMIT -1`/`LIMIT 0` and either crash the query or silently return
+  # nothing.
+  @max_query_limit 5000
+
+  defp clamp_limit(limit) when is_integer(limit), do: limit |> max(1) |> min(@max_query_limit)
+  defp clamp_limit(_limit), do: 200
+
+  # Negative hours_back would shift the window start into the future; clamp to
+  # 0 (empty result) rather than letting a nonsensical window through.
+  defp clamp_hours_back(hours_back) when is_integer(hours_back), do: max(hours_back, 0)
+  defp clamp_hours_back(_hours_back), do: 24
 
   # Exclude every configured no-GPS-fix default position from map queries.
   defp exclude_bogus_positions(query) do
@@ -359,7 +392,7 @@ defmodule Aprsme.Packets do
           | {:error, :prefix_too_short | :prefix_too_long | :invalid_prefix | :invalid_wildcard}
   def search_callsigns(query, limit) when is_binary(query) and is_integer(limit) do
     with {:ok, prefix} <- validate_search_prefix(query) do
-      {:ok, run_callsign_search(prefix, limit)}
+      {:ok, run_callsign_search(prefix, clamp_limit(limit))}
     end
   end
 
@@ -426,13 +459,13 @@ defmodule Aprsme.Packets do
       when is_binary(callsign) and is_integer(hours_back) and is_integer(limit) do
     case validate_search_prefix(callsign) do
       {:ok, prefix} ->
-        since = DateTime.shift(DateTime.utc_now(), hour: -hours_back)
+        since = DateTime.shift(DateTime.utc_now(), hour: -clamp_hours_back(hours_back))
 
         from(p in Packet,
           where: p.received_at >= ^since,
           where: fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "%")),
           order_by: [asc: p.received_at],
-          limit: ^limit
+          limit: ^clamp_limit(limit)
         )
         |> restrict_to_station(callsign, prefix)
         |> Repo.all()
@@ -457,7 +490,7 @@ defmodule Aprsme.Packets do
       from p in Packet,
         where: fragment("upper(?)", p.sender) == ^normalized_callsign,
         order_by: [desc: p.received_at],
-        limit: ^limit
+        limit: ^clamp_limit(limit)
     )
   end
 
@@ -485,6 +518,16 @@ defmodule Aprsme.Packets do
   def get_latest_packet_for_callsign(callsign) when is_binary(callsign) do
     # Use prepared statement for better performance
     PreparedQueries.get_latest_packet_for_callsign(callsign)
+  end
+
+  @doc """
+  Gets the most recent *positioned* packet for a callsign. Used by
+  map-centering paths, which need coordinates even when the station's
+  newest packet is a status/object/item packet.
+  """
+  @spec get_latest_positioned_packet_for_callsign(String.t()) :: struct() | nil
+  def get_latest_positioned_packet_for_callsign(callsign) when is_binary(callsign) do
+    PreparedQueries.get_latest_positioned_packet_for_callsign(callsign)
   end
 
   @doc """

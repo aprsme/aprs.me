@@ -386,8 +386,14 @@ defmodule AprsmeWeb.MobileChannel do
   # be non-nil here and there is no bounds fallback to consult.
   defp should_queue_packet?(socket, packet) do
     if tracked_callsign = socket.assigns[:tracked_callsign] do
-      packet_callsign = get_field(packet, :sender) || get_field(packet, :base_callsign) || ""
-      callsign_matches?(packet_callsign, tracked_callsign)
+      # The broadcast payload's :sender carries the display identifier — for
+      # object/item packets that is the object/item name, not the originating
+      # station (see PacketConsumer.build_broadcast_info/2). Match the tracked
+      # callsign against both fields so a station's object/item packets still
+      # reach subscribers tracking the station, and tracking an object or item
+      # by name keeps working.
+      callsign_matches?(get_field(packet, :sender) || "", tracked_callsign) or
+        callsign_matches?(get_field(packet, :base_callsign) || "", tracked_callsign)
     else
       true
     end

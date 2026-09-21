@@ -80,8 +80,11 @@ function loadMapBundle(callback: () => void) {
   };
   script.onerror = () => {
     console.error("Failed to load map bundle");
+    // Keep the queued callbacks and clear the loading flag so the next hook
+    // mount retries the load and delivers them — dropping them here left
+    // already-mounted hooks uninitialized until a remount.
     mapBundleLoading = false;
-    mapBundleCallbacks = [];
+    script.remove();
   };
   document.head.appendChild(script);
 }
@@ -110,8 +113,10 @@ function loadChartBundle(callback: () => void) {
   };
   script.onerror = () => {
     console.error("Failed to load chart bundle");
+    // Same contract as the map bundle: keep queued callbacks and clear the
+    // loading flag so a later mount retries instead of stranding hooks.
     chartBundleLoading = false;
-    chartBundleCallbacks = [];
+    script.remove();
   };
   document.head.appendChild(script);
 }

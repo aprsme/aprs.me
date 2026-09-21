@@ -65,13 +65,12 @@ defmodule AprsmeWeb.Components.ErrorBoundary do
             </p>
           </div>
           <div class="mt-4">
-            <button
-              type="button"
-              onclick="window.location.reload()"
+            <a
+              href=""
               class="bg-red-50 px-2 py-1.5 rounded-md text-sm font-medium text-red-800 hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-red-50 focus:ring-red-600"
             >
               Refresh page
-            </button>
+            </a>
           </div>
         </div>
       </div>

@@ -63,10 +63,10 @@ defmodule Aprsme.CircuitBreakerTest do
 
       assert_receive {:in_flight, worker}, 1_000
 
-      # Persisted, not recalculated: a concurrent caller sees half_open too and
-      # is admitted rather than rejected.
+      # Persisted, not recalculated: a concurrent caller sees the in-flight
+      # half-open probe and is rejected rather than admitted as a second probe.
       assert service_state(:cb_test_persist_ho).state == :half_open
-      assert {:ok, :admitted} = probe(:cb_test_persist_ho)
+      assert {:error, :circuit_open} = probe(:cb_test_persist_ho)
 
       send(worker, :release)
       assert {:ok, :recovered} = Task.await(caller, 5_000)

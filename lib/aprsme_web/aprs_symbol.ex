@@ -13,6 +13,7 @@ defmodule AprsmeWeb.AprsSymbol do
   """
 
   alias Aprsme.Cache
+  alias Phoenix.HTML
 
   @doc """
   Gets sprite information for a given symbol table and code.
@@ -178,6 +179,9 @@ defmodule AprsmeWeb.AprsSymbol do
   @spec generate_marker_html(String.t() | nil, String.t() | nil, String.t() | nil, integer()) :: String.t()
   defp generate_marker_html(symbol_table, symbol_code, callsign, size) do
     sprite_info = get_sprite_info(symbol_table, symbol_code)
+    # Packet-controlled fields are escaped before interpolation: this HTML is
+    # handed to Leaflet's divIcon, which assigns it via innerHTML.
+    title = "#{symbol_table}#{symbol_code}" |> HTML.html_escape() |> HTML.safe_to_string()
 
     # Check if this is an overlay symbol
     is_overlay = symbol_table && String.match?(symbol_table, ~r/^[A-Z0-9]$/)
@@ -197,7 +201,7 @@ defmodule AprsmeWeb.AprsSymbol do
           background-size: #{overlay_sprite_info.background_size}, #{sprite_info.background_size};
           background-repeat: no-repeat, no-repeat;
           image-rendering: pixelated;
-        " title="#{symbol_table}#{symbol_code}">
+        " title="#{title}">
         </div>
         """
       else
@@ -210,7 +214,7 @@ defmodule AprsmeWeb.AprsSymbol do
           background-size: #{sprite_info.background_size};
           background-repeat: no-repeat;
           image-rendering: pixelated;
-        " title="#{symbol_table}#{symbol_code}"></div>
+        " title="#{title}"></div>
         """
       end
 
@@ -235,7 +239,7 @@ defmodule AprsmeWeb.AprsSymbol do
           box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
           pointer-events: auto;
           z-index: 1000;
-        ">#{callsign}</div>
+        ">#{callsign |> HTML.html_escape() |> HTML.safe_to_string()}</div>
       </div>
       """
     else

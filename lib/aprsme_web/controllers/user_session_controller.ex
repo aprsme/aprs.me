@@ -15,9 +15,7 @@ defmodule AprsmeWeb.UserSessionController do
     create(conn, params, "Welcome back!")
   end
 
-  defp create(conn, %{"user" => user_params}, info) do
-    %{"email" => email, "password" => password} = user_params
-
+  defp create(conn, %{"user" => %{"email" => email, "password" => password} = user_params}, info) do
     # conn.remote_ip is the resolved client address — AprsmeWeb.Plugs.RemoteIp
     # runs in the endpoint, ahead of the router.
     case Accounts.authenticate_user(email, password, conn.remote_ip) do

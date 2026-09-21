@@ -213,7 +213,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       assert assigns.total_batches >= 2
     end
 
-    test "uses a single batch at high zoom" do
+    test "computes batch count from the zoom packet limit at high zoom" do
       socket =
         build_socket(%{
           map_bounds: nil,
@@ -223,7 +223,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
       %{assigns: assigns} = result
-      assert assigns.total_batches == 1
+      # Zoom 15 allows 5,000 packets at 500/batch → 10 batches.
+      assert assigns.total_batches == 10
       assert assigns.historical_loading
     end
 
@@ -420,8 +421,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     end
   end
 
-  describe "zoom >= 10 single-batch branch" do
-    test "starts loading in a single batch at high zoom" do
+  describe "zoom >= 10 batch count" do
+    test "derives total_batches from the zoom packet limit" do
       Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
 
       socket =
@@ -433,9 +434,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       result = HistoricalLoader.start_progressive_historical_loading(socket)
 
-      # High zoom → total_batches set to 1 for single-batch path.
+      # Zoom 12 allows 3,000 packets at 500/batch → 6 batches.
       %{assigns: assigns} = result
-      assert assigns.total_batches == 1
+      assert assigns.total_batches == 6
       assert assigns.loading_generation == 1
     end
   end

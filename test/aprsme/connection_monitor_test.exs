@@ -157,14 +157,23 @@ defmodule Aprsme.ConnectionMonitorTest do
       ConnectionMonitor.register_connection()
       ConnectionMonitor.register_connection()
 
-      # Trigger check_load which calls gather_cluster_stats internally.
-      # Before the fix, this would deadlock for 5s because gather_cluster_stats
-      # did an RPC call to Node.self() which GenServer.call'd back into itself.
+      # Trigger check_load which gathers cluster stats in a Task and casts the
+      # result back via {:load_check_complete, node_stats}. The GenServer stays
+      # responsive while the gather runs, so poll until the stats land.
       send(pid, :check_load)
-      # No sleep: ConnectionMonitor.get_stats/0 and :sys.get_state/1 are both
-      # GenServer calls, so they queue behind the :check_load message above.
 
-      state = :sys.get_state(pid)
+      state =
+        Enum.reduce_while(1..50, nil, fn _, _acc ->
+          state = :sys.get_state(pid)
+
+          if Map.has_key?(state.node_stats, Node.self()) do
+            {:halt, state}
+          else
+            Process.sleep(20)
+            {:cont, state}
+          end
+        end)
+
       # Local node stats must always be present
       assert Map.has_key?(state.node_stats, Node.self())
       assert state.node_stats[Node.self()].connections == 2

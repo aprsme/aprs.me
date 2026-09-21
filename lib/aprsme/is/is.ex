@@ -21,7 +21,9 @@ defmodule Aprsme.Is do
     :port,
     :socket,
     :timer,
+    :timer_token,
     :keepalive_timer,
+    :keepalive_token,
     :connected_at,
     :packet_stats,
     :login_params,
@@ -36,7 +38,9 @@ defmodule Aprsme.Is do
           port: pos_integer(),
           socket: :ssl.sslsocket() | nil,
           timer: reference() | nil,
+          timer_token: reference() | nil,
           keepalive_timer: reference() | nil,
+          keepalive_token: reference() | nil,
           connected_at: DateTime.t() | nil,
           packet_stats: PacketStats.t(),
           buffer: String.t(),
@@ -118,9 +122,18 @@ defmodule Aprsme.Is do
       {:ok, socket} ->
         case send_login_string(socket, aprs_user_id, aprs_passcode, default_filter) do
           :ok ->
-            timer = create_timer(@aprs_timeout)
-            keepalive_timer = create_keepalive_timer(@keepalive_interval)
-            {:ok, reset_failure(%{state | socket: socket, timer: timer, keepalive_timer: keepalive_timer})}
+            {timer, timer_token} = create_timer(@aprs_timeout)
+            {keepalive_timer, keepalive_token} = create_keepalive_timer(@keepalive_interval)
+
+            {:ok,
+             reset_failure(%{
+               state
+               | socket: socket,
+                 timer: timer,
+                 timer_token: timer_token,
+                 keepalive_timer: keepalive_timer,
+                 keepalive_token: keepalive_token
+             })}
 
           error ->
             Logger.warning("Failed to login to APRS-IS: #{inspect(error)}, will retry")
@@ -233,19 +246,23 @@ defmodule Aprsme.Is do
     :gen_tcp.send(socket, login_string)
   end
 
-  @spec create_timer(non_neg_integer()) :: reference()
+  @spec create_timer(non_neg_integer()) :: {reference(), reference()}
   defp create_timer(timeout) do
-    Process.send_after(self(), :aprsme_no_message_timeout, timeout)
+    token = make_ref()
+    {Process.send_after(self(), {:aprsme_no_message_timeout, token}, timeout), token}
   end
 
-  @spec create_keepalive_timer(non_neg_integer()) :: reference()
+  @spec create_keepalive_timer(non_neg_integer()) :: {reference(), reference()}
   defp create_keepalive_timer(interval) do
-    Process.send_after(self(), :send_keepalive, interval)
+    token = make_ref()
+    {Process.send_after(self(), {:send_keepalive, token}, interval), token}
   end
 
   @impl true
   def handle_call(:get_status, _from, state) do
     connected = state.socket != nil
+
+    {stored_packet_count, oldest_packet_timestamp} = safe_packet_storage_stats()
 
     status = %{
       connected: connected,
@@ -256,42 +273,50 @@ defmodule Aprsme.Is do
       login_id: state.login_params.user_id,
       filter: state.login_params.filter,
       packet_stats: state.packet_stats,
-      stored_packet_count: Aprsme.Packets.get_total_packet_count(),
-      oldest_packet_timestamp: Aprsme.Packets.get_oldest_packet_timestamp()
+      stored_packet_count: stored_packet_count,
+      oldest_packet_timestamp: oldest_packet_timestamp
     }
 
     {:reply, status, state}
   end
 
   @impl true
-  def handle_info(:aprsme_no_message_timeout, state) do
-    case state.socket do
-      nil ->
+  def handle_info({:aprsme_no_message_timeout, token}, state) do
+    cond do
+      token != state.timer_token ->
+        # Stale timeout from a cancelled timer that was already in transit.
+        {:noreply, state}
+
+      state.socket == nil ->
         Logger.debug("Timeout occurred while not connected - ignoring")
         {:noreply, state}
 
-      _socket ->
+      true ->
         Logger.error("Socket timeout detected. Killing genserver.")
         {:stop, :aprsme_timeout, state}
     end
   end
 
   @impl true
-  def handle_info(:send_keepalive, state) do
-    case state.socket do
-      nil ->
-        Logger.debug("Skipping keepalive - not connected to APRS-IS")
-        # Keep rescheduling so the timer stays alive for when we reconnect
-        keepalive_timer = create_keepalive_timer(@keepalive_interval)
-        {:noreply, %{state | keepalive_timer: keepalive_timer}}
+  def handle_info({:send_keepalive, token}, state) do
+    cond do
+      token != state.keepalive_token ->
+        # Stale keepalive from a cancelled timer that was already in transit.
+        # Dropping it kills the orphaned chain instead of rescheduling forever.
+        {:noreply, state}
 
-      socket ->
+      state.socket == nil ->
+        Logger.debug("Skipping keepalive - not connected to APRS-IS")
+        # Do not reschedule: a fresh keepalive timer is created on reconnect.
+        {:noreply, %{state | keepalive_timer: nil, keepalive_token: nil}}
+
+      true ->
         # Send a comment line as keepalive (APRS-IS standard)
-        case :gen_tcp.send(socket, "# keepalive\r\n") do
+        case :gen_tcp.send(state.socket, "# keepalive\r\n") do
           :ok ->
             Logger.debug("Sent keepalive")
-            keepalive_timer = create_keepalive_timer(@keepalive_interval)
-            {:noreply, %{state | keepalive_timer: keepalive_timer}}
+            {keepalive_timer, keepalive_token} = create_keepalive_timer(@keepalive_interval)
+            {:noreply, %{state | keepalive_timer: keepalive_timer, keepalive_token: keepalive_token}}
 
           {:error, reason} ->
             Logger.error("Failed to send keepalive: #{inspect(reason)}")
@@ -301,8 +326,13 @@ defmodule Aprsme.Is do
   end
 
   @impl true
-  def handle_info({:tcp, _socket, data}, state) do
+  def handle_info({:tcp, socket, data}, %{socket: socket} = state) do
     handle_socket_data(data, state)
+  end
+
+  # Data from a stale socket (already closed or replaced) is ignored.
+  def handle_info({:tcp, _socket, _data}, state) do
+    {:noreply, state}
   end
 
   @impl true
@@ -321,7 +351,8 @@ defmodule Aprsme.Is do
 
     Logger.warning("Backpressure activated — socket set to passive mode")
 
-    {:noreply, %{state | backpressure_active: true, timer: nil, safety_valve_timer: safety_valve_timer}}
+    {:noreply,
+     %{state | backpressure_active: true, timer: nil, timer_token: nil, safety_valve_timer: safety_valve_timer}}
   end
 
   @impl true
@@ -338,11 +369,11 @@ defmodule Aprsme.Is do
     :inet.setopts(state.socket, active: true)
     cancel_safety_valve(state)
     cancel_timer(state.timer)
-    timer = create_timer(@aprs_timeout)
+    {timer, timer_token} = create_timer(@aprs_timeout)
 
     Logger.info("Backpressure deactivated — socket resumed active mode")
 
-    {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer}}
+    {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer, timer_token: timer_token}}
   end
 
   @impl true
@@ -358,25 +389,35 @@ defmodule Aprsme.Is do
     Logger.warning("Backpressure safety valve triggered — forcing resume after timeout")
     :inet.setopts(state.socket, active: true)
     cancel_timer(state.timer)
-    timer = create_timer(@aprs_timeout)
+    {timer, timer_token} = create_timer(@aprs_timeout)
 
-    {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer}}
+    {:noreply, %{state | backpressure_active: false, safety_valve_timer: nil, timer: timer, timer_token: timer_token}}
   end
 
   @impl true
-  def handle_info({:tcp_closed, _socket}, state) do
+  def handle_info({:tcp_closed, socket}, %{socket: socket} = state) do
     Logger.warning("Socket has been closed by remote server - will reconnect")
     {:noreply, disconnect_and_reconnect(state)}
   end
 
+  # Close notification for a stale socket — a reconnect is already pending.
+  def handle_info({:tcp_closed, _socket}, state) do
+    {:noreply, state}
+  end
+
   @impl true
-  def handle_info({:tcp_error, _socket, reason}, state) do
+  def handle_info({:tcp_error, socket, reason}, %{socket: socket} = state) do
     Logger.error("Connection error: #{inspect(reason)} - will reconnect")
     {:noreply, disconnect_and_reconnect(state)}
   end
 
+  # Error notification for a stale socket — a reconnect is already pending.
+  def handle_info({:tcp_error, _socket, _reason}, state) do
+    {:noreply, state}
+  end
+
   @impl true
-  def handle_info(:reconnect, state) do
+  def handle_info(:reconnect, %{socket: nil} = state) do
     Logger.info("Attempting to reconnect to APRS-IS...")
 
     case connect_to_aprs_is(state.server, state.port) do
@@ -389,8 +430,8 @@ defmodule Aprsme.Is do
              ) do
           :ok ->
             Logger.info("Successfully reconnected to APRS-IS")
-            timer = create_timer(@aprs_timeout)
-            keepalive_timer = create_keepalive_timer(@keepalive_interval)
+            {timer, timer_token} = create_timer(@aprs_timeout)
+            {keepalive_timer, keepalive_token} = create_keepalive_timer(@keepalive_interval)
 
             # Is is a long-lived GenServer that survives disconnect/reconnect
             # (same pid), so the producer's :DOWN-based backpressure reset
@@ -402,7 +443,9 @@ defmodule Aprsme.Is do
                state
                | socket: socket,
                  timer: timer,
+                 timer_token: timer_token,
                  keepalive_timer: keepalive_timer,
+                 keepalive_token: keepalive_token,
                  backpressure_active: false,
                  safety_valve_timer: nil
              })}
@@ -421,17 +464,32 @@ defmodule Aprsme.Is do
     end
   end
 
+  # A queued :reconnect that fires while already connected (e.g. scheduled by a
+  # duplicate tcp_error/tcp_closed pair) must not open a parallel connection.
+  def handle_info(:reconnect, state) do
+    Logger.debug("Ignoring reconnect request - already connected")
+    {:noreply, state}
+  end
+
   defp handle_socket_data(data, state) do
     current_time = System.system_time(:second)
-    packet_stats = update_packet_stats(state.packet_stats, current_time)
 
     buffer = state.buffer <> data
     {complete_lines, remaining_buffer} = extract_complete_lines(buffer)
 
-    Enum.each(complete_lines, fn line ->
-      trimmed = String.trim(line)
-      if trimmed != "", do: dispatch(trimmed)
-    end)
+    packet_count =
+      Enum.reduce(complete_lines, 0, fn line, count ->
+        trimmed = String.trim(line)
+
+        if trimmed == "" do
+          count
+        else
+          dispatch(trimmed)
+          count + 1
+        end
+      end)
+
+    packet_stats = update_packet_stats(state.packet_stats, current_time, packet_count)
 
     cond do
       # Incomplete line exceeded the APRS maximum: a malformed frame from a
@@ -447,8 +505,10 @@ defmodule Aprsme.Is do
       # Framing progress made: reset liveness and retain the incomplete tail.
       true ->
         cancel_timer(state.timer)
-        timer = Process.send_after(self(), :aprsme_no_message_timeout, @aprs_timeout)
-        {:noreply, %{state | timer: timer, packet_stats: packet_stats, buffer: remaining_buffer}}
+        {timer, timer_token} = create_timer(@aprs_timeout)
+
+        {:noreply,
+         %{state | timer: timer, timer_token: timer_token, packet_stats: packet_stats, buffer: remaining_buffer}}
     end
   end
 
@@ -478,7 +538,9 @@ defmodule Aprsme.Is do
       state
       | socket: nil,
         timer: nil,
+        timer_token: nil,
         keepalive_timer: nil,
+        keepalive_token: nil,
         backpressure_active: false,
         safety_valve_timer: nil
     })
@@ -596,7 +658,7 @@ defmodule Aprsme.Is do
   # counted and neither a task nor a database insert happens.
   defp handle_malformed(message, error) do
     _ =
-      case Aprsme.Packets.admit_bad_packet(message) do
+      case safe_admit_bad_packet(message) do
         :ok ->
           Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
             Aprsme.Packets.store_bad_packet(message, error)
@@ -609,21 +671,33 @@ defmodule Aprsme.Is do
     :ok
   end
 
-  @spec update_packet_stats(PacketStats.t(), integer()) :: PacketStats.t()
-  defp update_packet_stats(stats, current_time) do
-    new_total = stats.total_packets + 1
+  # The bad-packet rate limiter keeps its ETS table in a separate process. While
+  # that process restarts the table is gone and admission raises ArgumentError;
+  # fail open (admit) rather than crashing the APRS-IS connection on a
+  # malformed line.
+  defp safe_admit_bad_packet(message) do
+    Aprsme.Packets.admit_bad_packet(message)
+  rescue
+    ArgumentError -> :ok
+  end
+
+  @spec update_packet_stats(PacketStats.t(), integer(), non_neg_integer()) :: PacketStats.t()
+  defp update_packet_stats(stats, _current_time, 0), do: stats
+
+  defp update_packet_stats(stats, current_time, packet_count) do
+    new_total = stats.total_packets + packet_count
 
     # Check if we need to reset the per-second counter
     if current_time - stats.last_second_timestamp >= 1 do
       %PacketStats{
         total_packets: new_total,
         last_packet_at: DateTime.utc_now(),
-        packets_per_second: 1,
-        last_second_count: 1,
+        packets_per_second: packet_count,
+        last_second_count: packet_count,
         last_second_timestamp: current_time
       }
     else
-      new_second_count = stats.last_second_count + 1
+      new_second_count = stats.last_second_count + packet_count
 
       %{
         stats
@@ -683,9 +757,11 @@ defmodule Aprsme.Is do
     end
   end
 
-  # Reset the failure tracking on a successful connection.
+  # Reset the failure tracking on a successful connection. `state.server` is
+  # kept as-is: it is the server we actually connected to, which may be the
+  # fallback — reporting the primary here would mislabel the status.
   defp reset_failure(state) do
     Application.delete_env(:aprsme, :aprs_is_using_fallback)
-    %{state | failure_started_at: nil, server: initial_server()}
+    %{state | failure_started_at: nil}
   end
 end

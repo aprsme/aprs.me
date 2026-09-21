@@ -73,11 +73,11 @@ defmodule Aprsme.DeviceIdentificationTest do
       assert is_nil(Repo.get_by(Devices, identifier: "APNIL").features)
     end
 
-    test "handles an empty feed" do
+    test "refuses an empty feed without wiping the devices table" do
       Repo.delete_all(Devices)
 
       with_feed(respond_json(%{}), fn ->
-        assert :ok == DeviceIdentification.maybe_refresh_devices()
+        assert {:error, :empty_device_payload} = DeviceIdentification.maybe_refresh_devices()
       end)
 
       assert Repo.all(Devices) == []

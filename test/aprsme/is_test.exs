@@ -29,7 +29,9 @@ defmodule Aprsme.IsTest do
       port: 14_580,
       socket: nil,
       timer: timer,
+      timer_token: make_ref(),
       keepalive_timer: keepalive_timer,
+      keepalive_token: make_ref(),
       connected_at: DateTime.utc_now(),
       packet_stats: %{
         total_packets: 0,
@@ -55,7 +57,9 @@ defmodule Aprsme.IsTest do
   # dispatch/1 is private. Drive it the way production does: hand a complete,
   # newline-terminated line to the TCP data callback.
   defp feed(raw) do
-    {:noreply, _state} = Aprsme.Is.handle_info({:tcp, :fake_port, raw <> "\r\n"}, build_state())
+    {:noreply, _state} =
+      Aprsme.Is.handle_info({:tcp, :fake_port, raw <> "\r\n"}, build_state(%{socket: :fake_port}))
+
     :ok
   end
 
@@ -92,7 +96,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "blank lines are skipped instead of dispatched" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "\r\n"}, state)
@@ -209,7 +213,8 @@ defmodule Aprsme.IsTest do
     test "ignores timeout when socket is nil" do
       state = build_state(%{socket: nil})
 
-      assert {:noreply, ^state} = Aprsme.Is.handle_info(:aprsme_no_message_timeout, state)
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:aprsme_no_message_timeout, state.timer_token}, state)
     end
 
     test "stops when socket is present (timeout detected)" do
@@ -218,27 +223,44 @@ defmodule Aprsme.IsTest do
       log =
         capture_log(fn ->
           assert {:stop, :aprsme_timeout, ^state} =
-                   Aprsme.Is.handle_info(:aprsme_no_message_timeout, state)
+                   Aprsme.Is.handle_info({:aprsme_no_message_timeout, state.timer_token}, state)
         end)
 
       assert log =~ "Socket timeout detected"
     end
+
+    test "ignores a stale timeout whose token no longer matches" do
+      state = build_state(%{socket: :fake_socket})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:aprsme_no_message_timeout, make_ref()}, state)
+    end
   end
 
   describe "handle_info(:send_keepalive, ...)" do
-    test "reschedules keepalive when socket is nil" do
+    test "does not reschedule keepalive when socket is nil" do
       state = build_state(%{socket: nil})
 
-      assert {:noreply, new_state} = Aprsme.Is.handle_info(:send_keepalive, state)
+      assert {:noreply, new_state} =
+               Aprsme.Is.handle_info({:send_keepalive, state.keepalive_token}, state)
+
       assert new_state.socket == nil
-      # Timer should be rescheduled even when disconnected
-      assert new_state.keepalive_timer != state.keepalive_timer
+      # The keepalive chain stops while disconnected; reconnect starts a fresh one.
+      assert new_state.keepalive_timer == nil
+      assert new_state.keepalive_token == nil
+    end
+
+    test "ignores a stale keepalive whose token no longer matches" do
+      state = build_state(%{socket: :fake_socket})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:send_keepalive, make_ref()}, state)
     end
   end
 
   describe "handle_info({:tcp, ...}, ...)" do
     test "processes complete lines from TCP data" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       # Send a comment line that won't trigger external deps
       data = "# server comment\r\n"
@@ -256,7 +278,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "buffers incomplete lines" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       # Send data without a newline
       data = "# incomplete line"
@@ -269,7 +291,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "does not reset liveness timer on newline-free chunk" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "# partial"}, state)
@@ -281,11 +303,13 @@ defmodule Aprsme.IsTest do
     end
 
     test "drops connection when incomplete line exceeds max length" do
-      state = build_state()
+      {client, _listen, cleanup} = loopback_socket()
+      on_exit(cleanup)
+      state = build_state(%{socket: client})
       oversized = String.duplicate("a", 600)
 
       capture_log(fn ->
-        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, oversized}, state)
+        {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, client, oversized}, state)
 
         assert new_state.buffer == ""
         assert new_state.socket == nil
@@ -295,7 +319,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles multi-line data" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       data = "# line1\r\n# line2\r\n"
 
@@ -307,7 +331,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles split lines across multiple TCP messages" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       # First chunk with incomplete line
       data1 = "# partial"
@@ -324,7 +348,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "skips empty lines" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       data = "\r\n\r\n# real line\r\n"
 
@@ -335,7 +359,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "updates packet stats with per-second counter" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       data = "# line\r\n"
 
@@ -348,6 +372,13 @@ defmodule Aprsme.IsTest do
         {:noreply, state3} = Aprsme.Is.handle_info({:tcp, :fake_port, data}, state2)
         assert state3.packet_stats.total_packets == 2
       end)
+    end
+
+    test "ignores data from a stale socket" do
+      state = build_state(%{socket: :current_socket})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:tcp, :old_socket, "# stale\r\n"}, state)
     end
   end
 
@@ -363,6 +394,12 @@ defmodule Aprsme.IsTest do
       assert new_state.timer == nil
       assert new_state.keepalive_timer == nil
     end
+
+    test "ignores tcp_closed from a stale socket" do
+      state = build_state(%{socket: :current_socket})
+
+      assert {:noreply, ^state} = Aprsme.Is.handle_info({:tcp_closed, :old_socket}, state)
+    end
   end
 
   describe "handle_info({:tcp_error, ...}, ...)" do
@@ -376,6 +413,13 @@ defmodule Aprsme.IsTest do
       assert new_state.timer == nil
       assert new_state.keepalive_timer == nil
     end
+
+    test "ignores tcp_error from a stale socket" do
+      state = build_state(%{socket: :current_socket})
+
+      assert {:noreply, ^state} =
+               Aprsme.Is.handle_info({:tcp_error, :old_socket, :econnreset}, state)
+    end
   end
 
   describe "handle_info(:reconnect, ...)" do
@@ -386,6 +430,14 @@ defmodule Aprsme.IsTest do
 
       # Socket should remain nil since connection is blocked in test env
       assert new_state.socket == nil
+    end
+
+    test "is a no-op when already connected" do
+      state = build_state(%{socket: :fake_socket})
+
+      capture_log(fn ->
+        assert {:noreply, ^state} = Aprsme.Is.handle_info(:reconnect, state)
+      end)
     end
   end
 
@@ -439,7 +491,7 @@ defmodule Aprsme.IsTest do
 
   describe "handle_info({:tcp, socket, data}, state) buffer edge cases" do
     test "routes a single newline-terminated line through dispatch" do
-      state = build_state()
+      state = build_state(%{socket: :fake_socket})
 
       raw_line = "N0CALL>APRS,WIDE1-1:>Hello\r\n"
 
@@ -450,7 +502,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "keeps incomplete trailing data in buffer" do
-      state = build_state()
+      state = build_state(%{socket: :fake_socket})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_socket, "partial"}, state)
@@ -459,7 +511,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "concatenates previous buffer + new data for a complete line" do
-      state = build_state(%{buffer: "prefix"})
+      state = build_state(%{socket: :fake_socket, buffer: "prefix"})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_socket, "suffix\n"}, state)
@@ -592,7 +644,9 @@ defmodule Aprsme.IsTest do
       state = build_state(%{socket: socket, keepalive_timer: nil})
 
       capture_log(fn ->
-        assert {:noreply, new_state} = Aprsme.Is.handle_info(:send_keepalive, state)
+        assert {:noreply, new_state} =
+                 Aprsme.Is.handle_info({:send_keepalive, state.keepalive_token}, state)
+
         assert is_reference(new_state.keepalive_timer)
         Process.cancel_timer(new_state.keepalive_timer)
       end)
@@ -603,7 +657,8 @@ defmodule Aprsme.IsTest do
       state = build_state(%{socket: socket})
 
       capture_log(fn ->
-        assert {:stop, :normal, _state} = Aprsme.Is.handle_info(:send_keepalive, state)
+        assert {:stop, :normal, _state} =
+                 Aprsme.Is.handle_info({:send_keepalive, state.keepalive_token}, state)
       end)
     end
   end
@@ -689,7 +744,7 @@ defmodule Aprsme.IsTest do
       end
     end
 
-    test "successful reconnect clears fallback latch and restores configured server", %{port: port} do
+    test "successful reconnect clears fallback latch and keeps the connected server", %{port: port} do
       Application.put_env(:aprsme, :aprs_is_using_fallback, true)
 
       on_exit(fn ->
@@ -710,7 +765,9 @@ defmodule Aprsme.IsTest do
         assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
 
         assert Application.get_env(:aprsme, :aprs_is_using_fallback) == nil
-        assert new_state.server == Application.get_env(:aprsme, :aprs_is_server)
+        # The reported server is the one actually connected to — not the
+        # configured primary — so a fallback connection isn't mislabeled.
+        assert new_state.server == ~c"127.0.0.1"
 
         # Cleanup
         :gen_tcp.close(new_state.socket)
@@ -1132,7 +1189,7 @@ defmodule Aprsme.IsTest do
 
   describe "buffer line extraction via TCP data" do
     test "handles \\n line endings" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
       data = "# line1\n# line2\n"
 
       capture_log(fn ->
@@ -1142,7 +1199,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "handles mixed \\r\\n and \\n line endings" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
       data = "# line1\r\n# line2\n"
 
       capture_log(fn ->
@@ -1152,7 +1209,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "preserves partial line in buffer across chunks" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, s1} = Aprsme.Is.handle_info({:tcp, :fake_port, "# complete\r\npartial"}, state)
@@ -1166,7 +1223,7 @@ defmodule Aprsme.IsTest do
 
   describe "packet stats update via TCP data" do
     test "increments total_packets per data message" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, s1} = Aprsme.Is.handle_info({:tcp, :fake_port, "# a\r\n"}, state)
@@ -1181,7 +1238,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "records last_packet_at timestamp" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "# x\r\n"}, state)
@@ -1198,7 +1255,7 @@ defmodule Aprsme.IsTest do
         last_second_timestamp: System.system_time(:second) - 2
       }
 
-      state = build_state(%{packet_stats: old_stats})
+      state = build_state(%{socket: :fake_port, packet_stats: old_stats})
 
       capture_log(fn ->
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "# data\r\n"}, state)
@@ -1211,7 +1268,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "accumulates per-second counter within same second" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       capture_log(fn ->
         {:noreply, s1} = Aprsme.Is.handle_info({:tcp, :fake_port, "# a\r\n"}, state)
@@ -1396,7 +1453,7 @@ defmodule Aprsme.IsTest do
 
   describe "TCP data with real APRS packets" do
     test "processes a complete APRS packet arriving via TCP" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
       raw = "W5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#Test\r\n"
 
       capture_log(fn ->
@@ -1408,7 +1465,7 @@ defmodule Aprsme.IsTest do
     end
 
     test "processes multiple APRS packets in single TCP message" do
-      state = build_state()
+      state = build_state(%{socket: :fake_port})
 
       data =
         "# server comment\r\nW5ISP-1>APRS,TCPIP*:!3300.00N/09600.00W#Test\r\n# another comment\r\n"
@@ -1417,6 +1474,7 @@ defmodule Aprsme.IsTest do
         {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, data}, state)
 
         assert new_state.buffer == ""
+        assert new_state.packet_stats.total_packets == 3
       end)
     end
   end

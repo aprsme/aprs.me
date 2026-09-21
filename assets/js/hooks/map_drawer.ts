@@ -38,7 +38,10 @@ const MapDrawer = {
     this.onKeydown = (event: KeyboardEvent) => trapTab.call(this, event);
 
     this.mediaQuery?.addEventListener("change", this.onMediaChange);
-    this.el.addEventListener("keydown", this.onKeydown);
+    // Listen on document, not the drawer: a keydown only reaches the drawer
+    // when focus is already inside it, so a drawer-level listener could
+    // never catch focus escaping from outside the modal.
+    document.addEventListener("keydown", this.onKeydown);
 
     syncModalState.call(this);
   },
@@ -51,7 +54,7 @@ const MapDrawer = {
 
   destroyed(this: MapDrawerContext) {
     this.mediaQuery?.removeEventListener("change", this.onMediaChange);
-    this.el.removeEventListener("keydown", this.onKeydown);
+    document.removeEventListener("keydown", this.onKeydown);
   },
 };
 
@@ -81,6 +84,8 @@ function trapTab(this: MapDrawerContext, event: KeyboardEvent) {
   ).filter((el) => el.offsetParent !== null);
 
   if (items.length === 0) {
+    // A modal with nothing focusable must still not let Tab move focus.
+    event.preventDefault();
     return;
   }
 
@@ -88,12 +93,21 @@ function trapTab(this: MapDrawerContext, event: KeyboardEvent) {
   const last = items[items.length - 1];
   const active = document.activeElement;
 
-  if (event.shiftKey && active === first) {
+  if (!active || !this.el.contains(active)) {
+    // Focus is outside the drawer while it is modal — pull it back in.
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && active === first) {
     event.preventDefault();
     last.focus();
   } else if (!event.shiftKey && active === last) {
     event.preventDefault();
     first.focus();
+  } else if (!items.includes(active as HTMLElement)) {
+    // Focused on a non-focusable element inside the drawer (e.g. tabindex=-1);
+    // the browser's next pick could land outside, so redirect explicitly.
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
   }
 }
 

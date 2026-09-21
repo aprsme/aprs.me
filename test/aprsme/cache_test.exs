@@ -99,11 +99,11 @@ defmodule Aprsme.CacheTest do
   end
 
   describe "invalid TTL values" do
-    test "ignores invalid TTL values in put/4" do
-      # Negative TTL → :infinity under the clause that matches `_ -> :infinity`.
-      assert {:ok, true} = Cache.put(@table_name, :inf_key, "val", ttl: -1)
-      assert {:ok, "val"} = Cache.get(@table_name, :inf_key)
-      assert [{:inf_key, "val", :infinity}] = :ets.lookup(@table_name, :inf_key)
+    test "does not store entries with non-positive TTL in put/4" do
+      # ttl <= 0 means "expire immediately" — nothing should be cached.
+      assert {:ok, false} = Cache.put(@table_name, :inf_key, "val", ttl: -1)
+      assert {:ok, nil} = Cache.get(@table_name, :inf_key)
+      assert :ets.lookup(@table_name, :inf_key) == []
     end
   end
 end

@@ -44,6 +44,9 @@ defmodule Aprsme.Application do
           Aprsme.SpatialPubSub,
           # Manage daily partitions for the packets table
           Aprsme.PartitionManager,
+          # ETS-based rate limiter — must start before the Endpoint so early
+          # requests through the rate-limit plug don't hit a missing Hammer backend
+          Aprsme.RateLimiter,
           # Start the Endpoint (http/https)
           AprsmeWeb.Endpoint,
           # Start cleanup scheduler for periodic packet cleanup
@@ -152,8 +155,21 @@ defmodule Aprsme.Application do
     disable_connection = Application.get_env(:aprsme, :disable_aprs_connection, false)
     cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
 
+    # cluster_enabled with no libcluster topologies means no cluster components
+    # were started — fall back to the standalone supervisor so APRS-IS
+    # connectivity isn't silently dropped.
+    cluster_active =
+      cluster_enabled and Application.get_env(:libcluster, :topologies, []) != []
+
+    if cluster_enabled and not cluster_active do
+      Logger.warning(
+        "cluster_enabled is true but no libcluster topologies are configured; " <>
+          "falling back to standalone APRS-IS connection"
+      )
+    end
+
     # Only add Is.IsSupervisor directly if clustering is disabled
-    if env in [:prod, :dev] and not disable_connection and not cluster_enabled do
+    if env in [:prod, :dev] and not disable_connection and not cluster_active do
       children ++ [Aprsme.Is.IsSupervisor]
     else
       children
@@ -206,9 +222,6 @@ defmodule Aprsme.Application do
     _ = :ets.new(:symbol_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
     _ = :ets.new(:weather_cache, [:set, :public, :named_table, read_concurrency: true, write_concurrency: true])
 
-    [
-      # ETS-based rate limiter
-      Aprsme.RateLimiter
-    ]
+    []
   end
 end

@@ -37,19 +37,29 @@ defmodule Aprsme.Cache do
   @doc """
   Put a value in cache with optional TTL.
 
+  A `:ttl` of zero or less means "do not cache": nothing is stored and
+  `{:ok, false}` is returned. A missing or non-integer `:ttl` stores the
+  entry with no expiration.
+
   ## Options
     * `:ttl` - Time to live in milliseconds. Use `Cache.to_timeout/1` for convenience.
   """
   def put(cache_name, key, value, opts \\ []) do
-    expires_at =
-      case Keyword.get(opts, :ttl) do
-        nil -> :infinity
-        ttl when is_integer(ttl) and ttl > 0 -> System.monotonic_time(:millisecond) + ttl
-        _ -> :infinity
-      end
+    case Keyword.get(opts, :ttl) do
+      ttl when is_integer(ttl) and ttl <= 0 ->
+        {:ok, false}
 
-    :ets.insert(cache_name, {key, value, expires_at})
-    {:ok, true}
+      ttl ->
+        expires_at =
+          if is_integer(ttl) do
+            System.monotonic_time(:millisecond) + ttl
+          else
+            :infinity
+          end
+
+        :ets.insert(cache_name, {key, value, expires_at})
+        {:ok, true}
+    end
   rescue
     ArgumentError -> {:error, :no_cache}
   end

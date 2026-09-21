@@ -353,16 +353,19 @@ defmodule Aprsme.SpatialPubSub do
     lat_cells * lon_cells
   end
 
+  # Returns nil for unparseable input so extract_location/1 produces a
+  # non-numeric coordinate and the packet is skipped like a missing location,
+  # rather than broadcasting garbage coordinates to Null Island (0, 0).
   defp ensure_float(val) when is_binary(val) do
     case Float.parse(val) do
-      {f, _} -> f
-      :error -> 0.0
+      {f, ""} -> f
+      _ -> nil
     end
   end
 
   defp ensure_float(val) when is_integer(val), do: val * 1.0
   defp ensure_float(val) when is_float(val), do: val
-  defp ensure_float(_), do: 0.0
+  defp ensure_float(_), do: nil
 
   defp put_client(state, client_id, %{topic: topic} = client_info) do
     %{
@@ -646,11 +649,14 @@ defmodule Aprsme.SpatialPubSub do
     )
 
     # Calculate and emit efficiency metrics
+    # total_packets is cumulative while clients_count is the *current* count,
+    # so after disconnects total_broadcasts can exceed the product and the raw
+    # ratio would go negative; clamp at 0.
     total_potential_broadcasts = state.stats.total_packets * state.stats.clients_count
 
     efficiency =
       if total_potential_broadcasts > 0 do
-        1.0 - state.stats.total_broadcasts / total_potential_broadcasts
+        max(0.0, 1.0 - state.stats.total_broadcasts / total_potential_broadcasts)
       else
         0.0
       end

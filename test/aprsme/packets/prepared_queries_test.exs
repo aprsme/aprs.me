@@ -120,7 +120,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
   end
 
   describe "get_latest_packet_for_callsign/1" do
-    test "prefers the latest positioned packet over a newer non-position packet" do
+    test "returns the newest packet even when an older packet has a position" do
       positioned_received_at = DateTime.utc_now() |> DateTime.shift(minute: -1) |> DateTime.truncate(:second)
       status_received_at = DateTime.truncate(DateTime.utc_now(), :second)
 
@@ -150,9 +150,9 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
       packet = PreparedQueries.get_latest_packet_for_callsign("K5GVL-10")
 
-      assert packet.has_position == true
-      assert_in_delta packet.lat, 33.1, 0.01
-      assert_in_delta packet.lon, -96.6, 0.01
+      assert packet.data_type == "status"
+      assert packet.has_position == false
+      assert packet.received_at == status_received_at
     end
 
     test "falls back to the latest packet when no positioned packet exists" do

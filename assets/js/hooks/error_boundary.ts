@@ -11,7 +11,6 @@ interface ErrorBoundaryContext {
 interface ErrorLike {
   message?: string;
   stack?: string;
-  target?: EventTarget | null;
 }
 
 const ErrorBoundary = {
@@ -48,7 +47,7 @@ const ErrorBoundary = {
 function handleGlobalError(this: ErrorBoundaryContext, event: ErrorEvent) {
   const error: ErrorLike = event.error || { message: event.message };
 
-  if (isErrorInComponent.call(this, error)) {
+  if (isErrorInComponent.call(this, error, event)) {
     handleError.call(this, error);
     event.preventDefault();
     event.stopPropagation();
@@ -60,7 +59,7 @@ function handleUnhandledRejection(
   event: PromiseRejectionEvent,
 ) {
   const error = event.reason as ErrorLike | undefined;
-  if (isErrorInComponent.call(this, error)) {
+  if (isErrorInComponent.call(this, error, event)) {
     handleError.call(this, error);
     event.preventDefault();
     event.stopPropagation();
@@ -70,23 +69,28 @@ function handleUnhandledRejection(
 function isErrorInComponent(
   this: ErrorBoundaryContext,
   error: ErrorLike | undefined,
+  event: Event,
 ): boolean {
   if (!error) return false;
 
+  // DOM containment: for resource-load errors (and any error dispatched at
+  // an element) the event target — or the composed path — tells us whether
+  // the failure originated inside this boundary. `error.target` never
+  // exists (target lives on the event, not the Error), and stack traces
+  // never contain element ids, so the old checks could never fire.
+  const target = event.target;
+  if (target instanceof Node && this.el.contains(target)) {
+    return true;
+  }
   if (
-    error.target &&
-    error.target instanceof Node &&
-    this.el.contains(error.target)
+    typeof event.composedPath === "function" &&
+    event.composedPath().includes(this.el)
   ) {
     return true;
   }
 
+  // Fallback heuristic: a hook name appearing in the stack trace.
   if (error.stack) {
-    const componentId = this.el.id;
-    if (componentId && error.stack.includes(componentId)) {
-      return true;
-    }
-
     const hooks = this.el.querySelectorAll("[phx-hook]");
     for (const hook of hooks) {
       const hookName = hook.getAttribute("phx-hook");

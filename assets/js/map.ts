@@ -73,6 +73,14 @@ import {
   unwrapLongitudes,
 } from "./map_helpers";
 
+// markerStates entries also carry the packet timestamp and RF path (beyond
+// the MarkerState fields the addMarker diff compares) so the highlight_packet
+// fallback can rebuild a full MarkerData without minting a fresh trail point.
+type StoredMarkerState = MarkerState & {
+  timestamp?: number | string;
+  path?: string;
+};
+
 // APRS Map Hook - handles only basic map interaction
 // All data logic handled by LiveView
 
@@ -99,12 +107,14 @@ let MapAPRSMap = {
     self.errors = [];
     self.initializationAttempts = 0;
     self.maxInitializationAttempts = 3;
+    self.isDestroyed = false;
 
     self.attemptInitialization();
   },
 
   attemptInitialization() {
     const self = this as unknown as LiveViewHookContext;
+    if (self.isDestroyed) return;
     self.initializationAttempts!++;
 
     // Check if Leaflet is available
@@ -113,7 +123,10 @@ let MapAPRSMap = {
       self.errors!.push("Leaflet library not available");
 
       if (self.initializationAttempts! < self.maxInitializationAttempts!) {
-        setTimeout(() => self.attemptInitialization(), 1000);
+        self.initializationTimeout = setTimeout(
+          () => self.attemptInitialization(),
+          1000,
+        );
         return;
       } else {
         self.handleFatalError(
@@ -163,6 +176,7 @@ let MapAPRSMap = {
 
   initializeMap(initialCenter: CenterData, initialZoom: number) {
     const self = this as unknown as LiveViewHookContext;
+    if (self.isDestroyed) return;
 
     // Check if Leaflet is still available
     if (typeof window.L === "undefined") {
@@ -178,7 +192,10 @@ let MapAPRSMap = {
     if (!self.el || !self.el.parentNode) {
       console.warn("Map element or parent not found, retrying...");
       if (self.initializationAttempts! < self.maxInitializationAttempts!) {
-        setTimeout(() => self.attemptInitialization(), 500);
+        self.initializationTimeout = setTimeout(
+          () => self.attemptInitialization(),
+          500,
+        );
         return;
       } else {
         self.handleFatalError("Map element structure invalid");
@@ -199,7 +216,10 @@ let MapAPRSMap = {
       self.el.style.height = "100vh";
 
       if (self.initializationAttempts! < self.maxInitializationAttempts!) {
-        setTimeout(() => self.attemptInitialization(), 500);
+        self.initializationTimeout = setTimeout(
+          () => self.attemptInitialization(),
+          500,
+        );
         return;
       } else {
         self.handleFatalError("Map element never gained proper dimensions");
@@ -216,13 +236,12 @@ let MapAPRSMap = {
         self.map = null;
       }
 
-      // Ensure element ID is unique and not already initialized
+      // Ensure element ID is unique and not already initialized. Only drop
+      // the stale Leaflet bookkeeping — never remove the element itself:
+      // L.DomUtil.get(self.el.id) resolves to self.el, and removing it would
+      // detach the container so L.map() below builds an invisible map.
       if (self.el._leaflet_id) {
         console.warn("Map element already has Leaflet ID, cleaning up...");
-        const el = L.DomUtil.get(self.el.id) as HTMLElement | null;
-        if (el !== null) {
-          L.DomUtil.remove(el);
-        }
         delete self.el._leaflet_id;
       }
 
@@ -266,7 +285,10 @@ let MapAPRSMap = {
       );
 
       if (self.initializationAttempts! < self.maxInitializationAttempts!) {
-        setTimeout(() => self.attemptInitialization(), 1000);
+        self.initializationTimeout = setTimeout(
+          () => self.attemptInitialization(),
+          1000,
+        );
         return;
       } else {
         self.handleFatalError(
@@ -481,7 +503,7 @@ let MapAPRSMap = {
         if (self.map) {
           saveMapState(self.map, self.pushEvent.bind(self));
         }
-      } else if (retryCount < 3) {
+      } else if (retryCount < 3 && !self.isDestroyed) {
         // Retry up to 3 times
         console.warn(
           `pushEvent not available, retrying... (attempt ${retryCount + 1})`,
@@ -528,7 +550,6 @@ let MapAPRSMap = {
 
     // Track map event handlers for cleanup
     self.mapEventHandlers = new Map();
-    self.isDestroyed = false;
 
     // Send bounds to LiveView when map moves
     const moveEndHandler = () => {
@@ -770,8 +791,12 @@ let MapAPRSMap = {
     const movementThreshold = 10; // pixels
 
     const handleLongPress = (clientX: number, clientY: number) => {
+      // Touch clientX/clientY are viewport-relative; containerPointToLatLng
+      // expects a point relative to the map container, so subtract the
+      // container's bounding rect first.
+      const containerRect = self.map!.getContainer().getBoundingClientRect();
       const latlng = self.map!.containerPointToLatLng(
-        L.point(clientX, clientY),
+        L.point(clientX - containerRect.left, clientY - containerRect.top),
       );
 
       // Find the nearest marker
@@ -940,7 +965,7 @@ let MapAPRSMap = {
           return;
         }
 
-        if (data.lat && data.lng) {
+        if (data.lat != null && data.lng != null) {
           const lat = parseFloat(data.lat.toString());
           const lng = parseFloat(data.lng.toString());
           const zoom = parseInt(data.zoom?.toString() || "12");
@@ -1324,10 +1349,30 @@ let MapAPRSMap = {
         ensureMarkerPopup(marker as APRSMarker);
         marker.openPopup();
       } else {
-        // Fallback: re-add marker with openPopup flag if it doesn't exist
-        const markerData = self.markerStates.get(data.id);
-        if (markerData) {
-          self.addMarker({ ...markerData, id: data.id, openPopup: true });
+        // Fallback: re-add marker with openPopup flag if it doesn't exist.
+        // markerStates stores a MarkerState, not the MarkerData addMarker
+        // expects — translate the field names (symbol_table → symbol_table_id)
+        // and carry the stored timestamp/path so the recreated marker renders
+        // the real APRS symbol and doesn't mint a fresh trail point.
+        const state = self.markerStates.get(data.id) as
+          | StoredMarkerState
+          | undefined;
+        if (state) {
+          self.addMarker({
+            id: data.id,
+            lat: state.lat,
+            lng: state.lng,
+            callsign: state.callsign,
+            callsign_group: state.callsign_group,
+            symbol_table_id: state.symbol_table,
+            symbol_code: state.symbol_code,
+            popup: state.popup,
+            historical: state.historical,
+            is_most_recent_for_callsign: state.is_most_recent_for_callsign,
+            timestamp: state.timestamp,
+            path: state.path,
+            openPopup: true,
+          });
         }
       }
       self.currentPopupMarkerId = data.id;
@@ -1412,20 +1457,12 @@ let MapAPRSMap = {
         }
       });
 
-      // Remove historical markers without affecting trails of live markers
+      // Remove historical markers without affecting trails of live markers.
+      // removeMarkerWithoutTrail also drops the id from callsignIndex and
+      // unregisters the marker from OMS — the inline removal used to skip
+      // both, leaving ghost ids and stale OMS entries on every reload.
       markersToRemove.forEach((id) => {
-        const marker = self.markers!.get(id);
-        const markerState = self.markerStates!.get(id);
-
-        if (marker) {
-          // Remove from map and storage
-          self.markerLayer!.removeLayer(marker);
-          self.markers!.delete(id);
-          self.markerStates!.delete(id);
-
-          // We now NEVER remove trails when clearing historical packets
-          // This preserves the historical trail visibility
-        }
+        self.removeMarkerWithoutTrail(id);
       });
 
       // Make sure trail layer is visible and on top
@@ -2037,7 +2074,7 @@ let MapAPRSMap = {
     }
 
     // Store marker state for optimization
-    self.markerStates.set(data.id, {
+    const storedState: StoredMarkerState = {
       lat: lat,
       lng: lng,
       symbol_table: data.symbol_table_id || "/",
@@ -2047,7 +2084,10 @@ let MapAPRSMap = {
       is_most_recent_for_callsign: data.is_most_recent_for_callsign,
       callsign_group: data.callsign_group || data.callsign,
       callsign: data.callsign,
-    });
+      timestamp: data.timestamp,
+      path: data.path,
+    };
+    self.markerStates.set(data.id, storedState);
 
     // Update callsign reverse index
     const csGroup = data.callsign_group || data.callsign;
@@ -2185,8 +2225,13 @@ let MapAPRSMap = {
 
     const existingMarker = self.markers!.get(data.id);
     if (existingMarker) {
+      // Keep markerStates in sync with every mutation below — addMarker diffs
+      // incoming data against this entry, so a stale entry makes the next
+      // addMarker destroy and recreate a marker that is already correct.
+      const existingState = self.markerStates!.get(data.id);
+
       // Update position if provided
-      if (data.lat && data.lng) {
+      if (data.lat != null && data.lng != null) {
         const lat = parseFloat(data.lat.toString());
         const lng = parseFloat(data.lng.toString());
         if (isValidCoordinate(lat, lng)) {
@@ -2197,6 +2242,10 @@ let MapAPRSMap = {
 
           if (positionChanged) {
             existingMarker.setLatLng([lat, lng]);
+            if (existingState) {
+              existingState.lat = lat;
+              existingState.lng = lng;
+            }
             if (self.trailManager) {
               const isHistoricalDot =
                 data.historical && !data.is_most_recent_for_callsign;
@@ -2222,6 +2271,19 @@ let MapAPRSMap = {
         // Force popup to refresh by unbinding and rebinding
         existingMarker.unbindPopup();
         existingMarker.bindPopup(data.popup, { autoPan: false });
+        if (existingState) {
+          existingState.popup = stripCacheBuster(data.popup);
+        }
+      }
+
+      // Sync the symbol fields the addMarker diff compares
+      if (existingState) {
+        if (data.symbol_table_id !== undefined) {
+          existingState.symbol_table = data.symbol_table_id;
+        }
+        if (data.symbol_code !== undefined) {
+          existingState.symbol_code = data.symbol_code;
+        }
       }
     } else {
       // Marker doesn't exist, create it
@@ -2343,15 +2405,17 @@ let MapAPRSMap = {
       const latOutOfBounds =
         lat < expanded.getSouth() || lat > expanded.getNorth();
 
-      // Check longitude bounds (handle potential wrapping)
-      let lngOutOfBounds: boolean;
-      if (expanded.getWest() <= expanded.getEast()) {
-        // Normal case: bounds don't cross antimeridian
-        lngOutOfBounds = lng < expanded.getWest() || lng > expanded.getEast();
-      } else {
-        // Bounds cross antimeridian (e.g., west=170, east=-170)
-        lngOutOfBounds = lng < expanded.getWest() && lng > expanded.getEast();
-      }
+      // Check longitude bounds. With worldCopyJump, getBounds() can return
+      // east > 180 (e.g. west=170, east=210), and pad() widens it further —
+      // so instead of branching on whether the bounds "cross" the
+      // antimeridian, wrap the marker's longitude into the bounds' own
+      // [west, west+360) range and compare against east directly. A marker
+      // at lng=-170 inside a 170..210 viewport wraps to 190 and survives.
+      const west = expanded.getWest();
+      const east = expanded.getEast();
+      const lngSpan = east - west;
+      const wrappedLng = lngSpan >= 360 ? lng : lng - 360 * Math.floor((lng - west) / 360);
+      const lngOutOfBounds = lngSpan >= 360 ? false : wrappedLng > east;
 
       // Check if marker is outside the expanded bounds
       if (latOutOfBounds || lngOutOfBounds) {
@@ -2524,6 +2588,17 @@ let MapAPRSMap = {
             ids.delete(markerId);
             if (ids.size === 0) self.callsignIndex.delete(csGroup);
           }
+        }
+      }
+
+      // Unregister from OMS like removeMarker does — otherwise removed
+      // markers accumulate in oms.markers, show up as ghosts in spiderfy,
+      // and block re-registration when the marker is re-created.
+      if (self.oms) {
+        try {
+          self.oms.removeMarker(marker);
+        } catch (e) {
+          console.debug("Error removing marker from OMS:", e);
         }
       }
     }

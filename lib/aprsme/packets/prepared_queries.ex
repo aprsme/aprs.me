@@ -32,10 +32,33 @@ defmodule Aprsme.Packets.PreparedQueries do
           fragment("upper(?)", p.sender) == ^normalized or
             fragment("upper(?)", p.object_name) == ^normalized or
             fragment("upper(?)", p.item_name) == ^normalized,
-        order_by: [
-          desc: fragment("CASE WHEN ? IS NULL THEN 0 ELSE 1 END", p.location),
-          desc: p.received_at
-        ],
+        order_by: [desc: p.received_at],
+        limit: 1,
+        select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
+      )
+    )
+  end
+
+  @doc """
+  Get the latest *positioned* packet for a callsign — same query as
+  `get_latest_packet_for_callsign/1` restricted to rows with a location.
+  Used by map-centering paths, which need coordinates even when the
+  station's newest packet is a status/object/item packet.
+  """
+  @spec get_latest_positioned_packet_for_callsign(String.t()) :: Packet.t() | nil
+  def get_latest_positioned_packet_for_callsign(callsign) when is_binary(callsign) do
+    normalized = String.upcase(String.trim(callsign))
+    cutoff = retention_cutoff()
+
+    Repo.one(
+      from(p in Packet,
+        where: p.received_at >= ^cutoff,
+        where: not is_nil(p.location),
+        where:
+          fragment("upper(?)", p.sender) == ^normalized or
+            fragment("upper(?)", p.object_name) == ^normalized or
+            fragment("upper(?)", p.item_name) == ^normalized,
+        order_by: [desc: p.received_at],
         limit: 1,
         select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
       )

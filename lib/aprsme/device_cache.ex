@@ -51,12 +51,26 @@ defmodule Aprsme.DeviceCache do
     # Delay initial load to allow Redis connections to establish
     Process.send_after(self(), :initial_load, Application.get_env(:aprsme, :device_cache_initial_load_delay_ms, 1_000))
 
-    {:ok, %{initial_load_done: false}}
+    {:ok, %{initial_load_done: false, refresh_ref: nil}}
   end
 
   @impl true
+  def handle_cast(:refresh_cache_async, %{refresh_ref: ref} = state) when is_reference(ref) do
+    # A refresh is already in flight; additional lookups must not enqueue
+    # more full-table loads.
+    {:noreply, state}
+  end
+
   def handle_cast(:refresh_cache_async, state) do
-    load_devices_into_cache()
+    state =
+      case Aprsme.BroadcastTaskSupervisor.async_execute(&load_devices_into_cache/0) do
+        {:ok, pid} ->
+          %{state | refresh_ref: Process.monitor(pid)}
+
+        _ ->
+          state
+      end
+
     {:noreply, state}
   end
 
@@ -77,6 +91,12 @@ defmodule Aprsme.DeviceCache do
 
     {:noreply, state}
   end
+
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{refresh_ref: ref} = state) do
+    {:noreply, %{state | refresh_ref: nil}}
+  end
+
+  def handle_info(_message, state), do: {:noreply, state}
 
   # Private functions
 

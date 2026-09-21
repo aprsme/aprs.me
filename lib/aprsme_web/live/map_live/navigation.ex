@@ -58,7 +58,7 @@ defmodule AprsmeWeb.MapLive.Navigation do
   def handle_callsign_tracking(_, map_center, map_zoom, true), do: {map_center, map_zoom}
 
   def handle_callsign_tracking(tracked_callsign, map_center, map_zoom, false) do
-    case Packets.get_latest_packet_for_callsign(tracked_callsign) do
+    case Packets.get_latest_positioned_packet_for_callsign(tracked_callsign) do
       %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
         {%{lat: lat, lng: lon}, 12}
 

@@ -118,19 +118,45 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
     with true <- is_binary(sender),
          false <- is_nil(received_at),
          latest = Map.get(state.latest_by_sender, sender),
-         true <- newer_timestamp?(received_at, latest) do
-      {:accept, %{state | latest_by_sender: Map.put(state.latest_by_sender, sender, received_at)}}
+         true <- newer_or_distinct?(packet, received_at, latest) do
+      {:accept, %{state | latest_by_sender: Map.put(state.latest_by_sender, sender, packet)}}
     else
       false when is_binary(sender) and not is_nil(received_at) -> {:reject, state}
       _other -> {:accept, state}
     end
   end
 
-  defp newer_timestamp?(_incoming, nil), do: true
-  defp newer_timestamp?(%DateTime{} = incoming, %DateTime{} = latest), do: DateTime.after?(incoming, latest)
+  # Accept packets that are not strictly older than the sender's latest.
+  # received_at is stamped at second precision, so distinct packets can share a
+  # timestamp; when timestamps tie, fall back to packet identity so the same
+  # packet redelivered is still rejected while a different packet is accepted.
+  defp newer_or_distinct?(_packet, _incoming, nil), do: true
 
-  defp newer_timestamp?(%NaiveDateTime{} = incoming, %NaiveDateTime{} = latest),
-    do: NaiveDateTime.after?(incoming, latest)
+  defp newer_or_distinct?(packet, incoming, latest) do
+    case {incoming, latest_timestamp(latest)} do
+      {%DateTime{} = incoming_dt, %DateTime{} = latest_dt} ->
+        timestamp_order(DateTime.compare(incoming_dt, latest_dt), packet, latest)
 
-  defp newer_timestamp?(_incoming, _latest), do: true
+      {%NaiveDateTime{} = incoming_dt, %NaiveDateTime{} = latest_dt} ->
+        timestamp_order(NaiveDateTime.compare(incoming_dt, latest_dt), packet, latest)
+
+      _ ->
+        true
+    end
+  end
+
+  defp timestamp_order(:gt, _packet, _latest), do: true
+  defp timestamp_order(:lt, _packet, _latest), do: false
+  defp timestamp_order(:eq, packet, latest), do: distinct_packet?(packet, latest)
+
+  defp latest_timestamp(latest) when is_map(latest), do: PacketUtils.get_packet_field(latest, :received_at)
+  defp latest_timestamp(latest), do: latest
+
+  defp distinct_packet?(packet, latest) do
+    case {PacketUtils.get_packet_field(packet, :id), PacketUtils.get_packet_field(latest, :id)} do
+      {id, id} when not is_nil(id) -> false
+      {nil, nil} -> packet != latest
+      _ -> true
+    end
+  end
 end

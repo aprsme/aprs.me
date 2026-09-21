@@ -154,6 +154,8 @@ defmodule Aprsme.PartitionManager do
         {:ok, dropped} ->
           Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
       end
+
+      clean_default_partition(retention_days)
     rescue
       error ->
         Logger.error("Partition management failed: #{inspect(error)}")
@@ -232,6 +234,50 @@ defmodule Aprsme.PartitionManager do
     name
   end
 
+  # The default partition catches rows whose received_at falls outside every
+  # dated partition (e.g. a missing daily partition). It has no date in its
+  # name, so drop_old_partitions/1 can never retire it; delete its expired
+  # rows directly instead. A DELETE on the partition does not fire the
+  # parent's statement-level counter trigger, so the delta is written
+  # explicitly, mirroring drop_partition/1.
+  defp clean_default_partition(retention_days) do
+    if partition_exists?("packets_default") do
+      cutoff =
+        DateTime.utc_now()
+        |> DateTime.shift(day: -retention_days)
+        |> DateTime.to_naive()
+
+      {:ok, deleted} = retry_with_backoff(fn -> delete_expired_default_rows(cutoff) end)
+
+      if deleted > 0 do
+        Logger.info("Deleted #{deleted} expired row(s) from packets_default")
+      end
+    end
+
+    :ok
+  end
+
+  # Deletes expired rows from the default partition inside an advisory-locked
+  # transaction. Protected callsigns are archived first; the counter delta is
+  # written explicitly because a DELETE on a partition does not fire the
+  # parent's statement-level counter trigger.
+  defp delete_expired_default_rows(cutoff) do
+    Repo.transaction(fn ->
+      _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [:erlang.phash2("clean:packets_default")])
+      preserve_protected_packets("packets_default")
+
+      %{num_rows: deleted} =
+        Repo.query!("DELETE FROM packets_default WHERE received_at < $1", [cutoff])
+
+      _ =
+        if deleted > 0 do
+          Repo.query!("INSERT INTO packet_counter_deltas (delta) VALUES ($1)", [-deleted])
+        end
+
+      deleted
+    end)
+  end
+
   # Folds packet_counter_deltas into the packet_counters base row so the
   # append-only log stays small and get_packet_count() keeps summing a
   # handful of rows rather than one row per ingestion batch since boot.
@@ -247,7 +293,12 @@ defmodule Aprsme.PartitionManager do
 
   # Copies packets matching a protected callsign into the unpartitioned
   # `packets_preserved` archive table before their daily partition is dropped.
-  # `ON CONFLICT (id) DO NOTHING` makes retries of this transaction idempotent.
+  # Live packet identity is the composite (id, received_at) — id is derived
+  # from raw packet content, so the same packet re-received at another
+  # timestamp is a distinct observation. `ON CONFLICT (id, received_at)
+  # DO NOTHING` keeps retries of this transaction idempotent without
+  # discarding repeat observations. Requires a unique index on
+  # packets_preserved(id, received_at).
   defp preserve_protected_packets(name) do
     case protected_callsigns() do
       [] ->
@@ -258,7 +309,7 @@ defmodule Aprsme.PartitionManager do
 
         %{num_rows: preserved} =
           Repo.query!(
-            "INSERT INTO packets_preserved SELECT * FROM #{quote_identifier(name)} WHERE #{where_clause} ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO packets_preserved SELECT * FROM #{quote_identifier(name)} WHERE #{where_clause} ON CONFLICT (id, received_at) DO NOTHING",
             params
           )
 

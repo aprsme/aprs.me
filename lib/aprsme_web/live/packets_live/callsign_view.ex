@@ -6,6 +6,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   alias Aprsme.DeviceParser
   alias Aprsme.EncodingUtils
   alias Aprsme.Packets
+  alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.SharedPacketHandler
 
   @flush_interval_ms 150
@@ -146,6 +147,12 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   end
 
   defp get_timestamp_microseconds(%DateTime{} = dt), do: DateTime.to_unix(dt, :microsecond)
+
+  defp get_timestamp_microseconds(packet) when is_map(packet) do
+    packet
+    |> SharedPacketUtils.get_received_at()
+    |> get_timestamp_microseconds()
+  end
 
   defp get_timestamp_microseconds(dt) when is_binary(dt) do
     case DateTime.from_iso8601(dt) do

@@ -12,8 +12,8 @@ When viewing a specific callsign at the `/:callsign` route (e.g., `/KE0GB`), the
 
 ### 2. Latest Packet Retrieval
 - `Packets.get_latest_packet_for_callsign/1` fetches the most recent packet for a callsign
-- Delegates to `PreparedQueries.get_latest_packet_for_callsign/1`, which orders by position-first then `received_at DESC` and takes `LIMIT 1`
-- **No time restrictions** are applied when fetching the latest packet
+- Delegates to `PreparedQueries.get_latest_packet_for_callsign/1`, which orders by `received_at DESC` and takes `LIMIT 1` — the newest packet wins regardless of whether it carries a position
+- Bounded by the configured `:packet_retention_days` window (older data is already pruned by partition cleanup)
 
 ### 3. Map Centering
 - If the tracked callsign has a known position, the map centers on that location at zoom level 12

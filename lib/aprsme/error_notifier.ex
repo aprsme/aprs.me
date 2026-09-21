@@ -30,15 +30,56 @@ defmodule Aprsme.ErrorNotifier do
   Sends email if this is the first occurrence and we're in production.
   """
   def handle_error_occurrence(_event, _measurements, metadata, _config) do
-    occurrence = metadata.occurrence
-
-    # Only send email for first occurrence in production
+    # Deliver off the emitting process: SMTP latency must not block the caller,
+    # and telemetry detaches a handler that raises, so nothing here may throw.
     _ =
-      if should_send_email?(occurrence) do
-        send_error_email(occurrence)
+      try do
+        occurrence = metadata.occurrence
+        dispatch_error_email(occurrence)
+      rescue
+        error ->
+          Logger.error("Failed to dispatch error notification email: #{Exception.message(error)}")
       end
 
     :ok
+  end
+
+  # The Swoosh test adapter delivers to the caller's mailbox, so tests need
+  # synchronous delivery; everywhere else the send runs off the emitting
+  # process so SMTP latency can't block it.
+  defp dispatch_error_email(occurrence) do
+    if test_mailer?() do
+      maybe_send_error_email(occurrence)
+    else
+      dispatch_async(occurrence)
+    end
+  end
+
+  defp dispatch_async(occurrence) do
+    case Aprsme.BroadcastTaskSupervisor.async_execute(fn -> maybe_send_error_email(occurrence) end) do
+      {:ok, _pid} ->
+        :ok
+
+      other ->
+        # A saturated pool returns :dropped; a supervisor-down start returns
+        # {:error, _}. First-occurrence emails are never retried, so log it.
+        Logger.error("Error notification email not dispatched: #{inspect(other)}")
+    end
+  end
+
+  defp test_mailer? do
+    Application.get_env(:aprsme, Aprsme.Mailer)[:adapter] == Swoosh.Adapters.Test
+  end
+
+  defp maybe_send_error_email(occurrence) do
+    # Only send email for first occurrence in production
+    if should_send_email?(occurrence) do
+      send_error_email(occurrence)
+    end
+  rescue
+    error ->
+      Logger.error("Failed to send error notification email: #{Exception.message(error)}")
+      {:error, error}
   end
 
   defp should_send_email?(occurrence) do
@@ -89,8 +130,9 @@ defmodule Aprsme.ErrorNotifier do
       end
 
     # Extract useful context information
-    view = occurrence.context["live_view.view"] || "Unknown view"
-    path = occurrence.context["request.path"] || "Unknown path"
+    context = if is_map(occurrence.context), do: occurrence.context, else: %{}
+    view = context["live_view.view"] || "Unknown view"
+    path = context["request.path"] || "Unknown path"
 
     error_url = "https://aprs.me/dev/error-tracker/errors/#{occurrence.error_id}"
 

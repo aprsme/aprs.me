@@ -159,9 +159,11 @@ defmodule Aprsme.Cluster.LeaderElection do
   def handle_info(:check_leadership, state) do
     state = verify_leadership(state)
 
-    # Re-attempt election if we're not leader
+    # Re-attempt election if we're not leader — but not while the initial
+    # cluster-formation wait is still pending (election_forced stays false
+    # until :check_cluster_and_elect or :force_election_timeout fires).
     _ =
-      if not state.is_leader do
+      if not state.is_leader and (state.election_forced or not state.cluster_enabled) do
         schedule_election_attempt()
       end
 
@@ -254,6 +256,13 @@ defmodule Aprsme.Cluster.LeaderElection do
 
       :no ->
         :persistent_term.put({__MODULE__, :is_leader}, false)
+
+        _ =
+          if state.is_leader do
+            Logger.warning("Lost global leadership registration, stepping down")
+            notify_leadership_change(false)
+          end
+
         {:noreply, %{state | is_leader: false}}
     end
   end
@@ -306,25 +315,47 @@ defmodule Aprsme.Cluster.LeaderElection do
   end
 
   defp check_pid_liveness(pid, pid_node) do
-    if pid_alive?(pid, pid_node) do
-      :ok
-    else
-      reason = if pid_node == node(), do: "dead local process", else: "dead remote process"
-      cleanup_registration("#{reason} #{inspect(pid)}")
+    case pid_alive?(pid, pid_node) do
+      :alive ->
+        :ok
+
+      :dead ->
+        reason = if pid_node == node(), do: "dead local process", else: "dead remote process"
+        cleanup_registration("#{reason} #{inspect(pid)}")
+
+      :unknown ->
+        # Transient RPC failure — the process may still be alive. Leave the
+        # registration alone rather than risk unregistering a live leader.
+        Logger.warning(
+          "Could not confirm liveness of registered leader #{inspect(pid)} on #{pid_node}; " <>
+            "leaving registration in place"
+        )
+
+        :ok
     end
   rescue
     _error ->
-      cleanup_registration("problematic process #{inspect(pid)}")
+      Logger.warning("Error checking liveness of registered leader #{inspect(pid)}; leaving registration in place")
+
+      :ok
   end
 
   defp pid_alive?(pid, pid_node) when pid_node == node() do
-    Process.alive?(pid)
+    if Process.alive?(pid), do: :alive, else: :dead
   end
 
   defp pid_alive?(pid, pid_node) do
     case :rpc.call(pid_node, Process, :alive?, [pid], 5000) do
-      {:badrpc, _} -> false
-      result -> result == true
+      # Confirmed dead: the node is down or the process is gone.
+      {:badrpc, :nodedown} -> :dead
+      {:badrpc, :noproc} -> :dead
+      {:badrpc, {:EXIT, :noproc}} -> :dead
+      {:badrpc, {:EXIT, {:noproc, _}}} -> :dead
+      # Any other RPC failure (timeout, remote exit, etc.) is transient —
+      # we cannot conclude the process is dead.
+      {:badrpc, _} -> :unknown
+      true -> :alive
+      _ -> :dead
     end
   end
 

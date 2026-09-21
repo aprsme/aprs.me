@@ -4,7 +4,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   Extracted from Index to reduce module size.
   """
 
-  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.Component, only: [assign: 2, assign: 3]
   import Phoenix.LiveView, only: [connected?: 1, push_event: 3, put_flash: 3]
 
   alias Phoenix.LiveView.Socket
@@ -90,7 +90,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
       # Still subscribe to bad packets (they don't have location)
       :ok = PubSub.subscribe(Aprsme.PubSub, "bad_packets")
 
-      _ = Process.send_after(self(), :cleanup_old_packets, 60_000)
+      cleanup_timer = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
       # Register the actual initial viewport.
       socket =
@@ -104,7 +104,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
             socket
         end
 
-      assign(socket, :connection_draining, false)
+      assign(socket, connection_draining: false, cleanup_timer: cleanup_timer)
     end
   end
 
@@ -127,6 +127,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
     _ = cancel_if_exists(socket.assigns[:buffer_timer])
     _ = cancel_if_exists(socket.assigns[:bounds_update_timer])
     _ = cancel_if_exists(socket.assigns[:hover_end_timer])
+    _ = cancel_if_exists(socket.assigns[:cleanup_timer])
   end
 
   defp cancel_if_exists(nil), do: :ok
