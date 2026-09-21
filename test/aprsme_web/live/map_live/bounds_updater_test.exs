@@ -139,11 +139,11 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
     end
 
     test "collapses a viewport 360° wide or more to the whole world" do
-      assert {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}} =
-               BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 200.0, west: -200.0})
+      assert BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 200.0, west: -200.0}) ==
+               {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}}
 
-      assert {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}} =
-               BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 1.0e9, west: -1.0e9})
+      assert BoundsUpdater.validate_bounds(%{north: 10.0, south: 0.0, east: 1.0e9, west: -1.0e9}) ==
+               {:ok, %{north: 10.0, south: 0.0, east: 180.0, west: -180.0}}
     end
   end
 
