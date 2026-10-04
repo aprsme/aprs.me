@@ -101,11 +101,17 @@ defmodule Aprsme.DeviceCache do
   # Private functions
 
   defp load_devices_into_cache do
-    devices = load_devices()
+    case load_devices() do
+      # A DB failure or a pre-population read yields no devices; caching that
+      # empty list with no TTL would suppress all lookups until the next daily
+      # refresh. Only a non-empty result is stored — a failed/empty load is
+      # treated as a cache miss so the next lookup triggers a refresh.
+      [] ->
+        :ok
 
-    case Cache.put(@cache_name, :all_devices, devices) do
-      {:ok, true} -> :ok
-      _ -> :ok
+      devices ->
+        _ = Cache.put(@cache_name, :all_devices, devices)
+        :ok
     end
   end
 

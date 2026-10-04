@@ -108,9 +108,11 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
         socket
       end
 
-    # Mark initial historical as completed if this was the initial load
+    # Mark initial loads as completed. `initial_bounds_loaded` stays false
+    # forever otherwise, which kept is_initial_load true on every update and
+    # made maybe_clear_historical_packets's clear-on-pan clause unreachable.
     if bounds_state.is_initial_load do
-      assign(socket, initial_historical_completed: true)
+      assign(socket, initial_historical_completed: true, initial_bounds_loaded: true)
     else
       socket
     end

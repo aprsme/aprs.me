@@ -75,10 +75,12 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
 
     case peer_data do
       %{address: address} when not is_nil(address) ->
+        # bucket_ip keeps this consistent with the plug key above: an IPv6
+        # client otherwise gets a full-address bucket here (LiveView events,
+        # mobile channel) and a /64 bucket on the HTTP side.
         address
         |> RemoteIp.resolve_client_ip(x_headers)
-        |> :inet.ntoa()
-        |> to_string()
+        |> Aprsme.RateLimiter.bucket_ip()
 
       _ ->
         # Fall back to socket assign set during mount (dead render path)
@@ -107,7 +109,7 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
     # the router pipeline), conn.remote_ip is already the trusted-proxy-aware
     # resolved client IP. Reading raw forwarded headers here would let an
     # untrusted client spoof its rate-limit bucket.
-    conn.remote_ip |> :inet.ntoa() |> to_string()
+    Aprsme.RateLimiter.bucket_ip(conn.remote_ip)
   end
 
   defp get_key(conn, :user_agent) do

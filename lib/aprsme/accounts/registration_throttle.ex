@@ -74,7 +74,7 @@ defmodule Aprsme.Accounts.RegistrationThrottle do
     |> binary_part(0, 16)
   end
 
-  defp normalize_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
-  defp normalize_ip(ip) when is_binary(ip), do: ip
-  defp normalize_ip(nil), do: "unknown"
+  # Rate-limit keys use the /64-masked bucket form so an IPv6 client cannot
+  # rotate through fresh addresses to dodge the per-IP limit.
+  defp normalize_ip(ip), do: RateLimiter.bucket_ip(ip)
 end

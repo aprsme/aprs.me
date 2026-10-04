@@ -949,6 +949,24 @@ defmodule Aprsme.PacketsTest do
 
       assert [%{sender: "W5ISP-1"}] = Packets.get_callsign_history("w5isp-1", 24)
     end
+
+    test "limit keeps the newest packets, returned oldest first" do
+      base = DateTime.truncate(DateTime.utc_now(), :second)
+
+      for i <- 1..5 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "HIST-#{i}",
+          received_at: DateTime.shift(base, second: i)
+        })
+      end
+
+      senders = Enum.map(Packets.get_callsign_history("HIST*", 24, 3), & &1.sender)
+
+      # With ORDER BY ... ASC + LIMIT the oldest rows consume the limit and the
+      # newest history is silently dropped — exactly where live streaming
+      # resumes.
+      assert senders == ["HIST-3", "HIST-4", "HIST-5"]
+    end
   end
 
   defp restore_env(key, nil), do: Application.delete_env(:aprsme, key)

@@ -507,14 +507,15 @@ export class TrailManager {
               );
               if (!nearest) return;
 
-              if (this.trailHoverDebounceTimer) {
-                clearTimeout(this.trailHoverDebounceTimer);
-              }
               const mouseLat = e.latlng.lat;
               const mouseLng = e.latlng.lng;
               const path = nearest.path!;
-              // Only push to server when the path changes; just reposition locally otherwise
+              // Only push to server when the path changes; just reposition locally otherwise.
+              // The debounce timer is cancelled only when re-arming it — clearing it on
+              // every move while the path is unchanged left it permanently dead after the
+              // first two mousemove events.
               if (path !== this.lastHoveredPath) {
+                clearTimeout(this.trailHoverDebounceTimer);
                 this.lastHoveredPath = path;
                 this.trailHoverDebounceTimer = setTimeout(() => {
                   if (!this.isDestroyed) hoverCb(mouseLat, mouseLng, path);

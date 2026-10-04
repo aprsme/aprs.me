@@ -374,6 +374,47 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       assert html =~ "HEARDME"
     end
 
+    test "stations heard directly by the callsign are listed", %{conn: conn} do
+      now = DateTime.utc_now()
+
+      # HEARDME's packet was digipeated first by K5ABC-1 (the '*' marks the
+      # used hop), so /info/K5ABC-1 must list HEARDME under "stations heard
+      # directly". HEARDME is placed far away so it cannot leak in through
+      # "Stations Near Current Position" and mask an empty query result.
+      _heard =
+        packet_fixture(%{
+          sender: "HEARDME",
+          base_callsign: "HEARDME",
+          ssid: "0",
+          received_at: now,
+          lat: Decimal.new("47.0"),
+          lon: Decimal.new("-110.0"),
+          has_position: true,
+          path: "K5ABC-1*,WIDE1-1,qAO,T2TEXAS"
+        })
+
+      _digi =
+        packet_fixture(%{
+          sender: "K5ABC-1",
+          base_callsign: "K5ABC",
+          ssid: "1",
+          received_at: now,
+          lat: Decimal.new("33.5"),
+          lon: Decimal.new("-96.8"),
+          has_position: true,
+          path: ""
+        })
+
+      {:ok, lv, _html} = live(conn, ~p"/info/K5ABC-1", on_error: :warn)
+
+      # The heard-by aggregation is sent as :load_aggregations after mount;
+      # render/1 queues behind it so the section is populated by then.
+      html = render(lv)
+
+      assert html =~ "Stations heard directly by"
+      assert html =~ "HEARDME"
+    end
+
     test "renders with a device identifier that matches a seeded device", %{conn: conn} do
       # Seed a device that enrich_with_device_info can find
       Aprsme.Repo.delete_all(Aprsme.Devices)

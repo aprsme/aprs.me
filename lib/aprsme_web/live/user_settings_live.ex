@@ -495,9 +495,16 @@ defmodule AprsmeWeb.UserSettingsLive do
 
       {:noreply, socket}
     else
-      false -> rate_limited(socket)
-      {:error, :rate_limited} -> rate_limited(socket)
-      {:error, changeset} -> {:noreply, assign(socket, :password_changeset, changeset)}
+      false ->
+        rate_limited(socket)
+
+      {:error, :rate_limited} ->
+        rate_limited(socket)
+
+      {:error, changeset} ->
+        # Multi.update returns action :update, but the template's error banner
+        # renders only for :insert — mark it so failures are visible.
+        {:noreply, assign(socket, :password_changeset, Map.put(changeset, :action, :insert))}
     end
   end
 

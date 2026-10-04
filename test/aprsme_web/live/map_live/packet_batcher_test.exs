@@ -34,6 +34,33 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       GenServer.stop(pid)
     end
 
+    test "sender dedupe map stays bounded for many senders" do
+      {:ok, pid} = PacketBatcher.start_link(self())
+
+      # The dedupe table retains one packet per sender for the LiveView's
+      # lifetime; it must cap rather than grow without bound.
+      cap = 5_000
+
+      for i <- 1..(cap + 500 + 101) do
+        PacketBatcher.add_packet(pid, %{
+          sender: "SENDER-#{i}",
+          received_at: DateTime.utc_now(),
+          id: i
+        })
+      end
+
+      # Let all casts drain (they overflow batches of 10 into parent messages).
+      # Bound is cap + prune margin (500): pruning fires 500 past the cap and
+      # drops to the cap, so size can never exceed cap + margin.
+      state = :sys.get_state(pid)
+      assert map_size(state.latest_by_sender) <= cap + 500
+
+      GenServer.stop(pid)
+
+      # Drain the thousands of batch messages so later assertions see nothing.
+      flush_all()
+    end
+
     test "delivers packets in batch after timeout" do
       {:ok, pid} = PacketBatcher.start_link(self())
 
@@ -119,6 +146,14 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
 
       # Batcher should stop
       assert_receive {:DOWN, ^ref, :process, ^batcher_pid, :normal}, 1000
+    end
+  end
+
+  defp flush_all do
+    receive do
+      {:packet_batch, _} -> flush_all()
+    after
+      0 -> :ok
     end
   end
 end

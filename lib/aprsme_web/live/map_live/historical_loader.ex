@@ -78,6 +78,10 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       |> assign(:total_batches, total_batches)
       |> assign(:historical_loading, true)
       |> assign(:loading_generation, new_generation)
+      # A new generation must not merge into the previous window's data —
+      # batches merge into historical_packets and the heat map renders it
+      # without a time filter, so a stale map would keep old-window packets.
+      |> assign(:historical_packets, %{})
       |> assign(:historical_cursor, nil)
       |> load_historical_batch(0, new_generation)
     else
@@ -93,6 +97,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       |> assign(:total_batches, total_batches)
       |> assign(:historical_loading, true)
       |> assign(:loading_generation, new_generation)
+      # See above: a new generation starts from an empty dataset.
+      |> assign(:historical_packets, %{})
       |> assign(:historical_cursor, nil)
       |> load_historical_batch(0, new_generation)
     end

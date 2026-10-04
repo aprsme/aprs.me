@@ -15,7 +15,8 @@ defmodule AprsmeWeb.UserSessionController do
     create(conn, params, "Welcome back!")
   end
 
-  defp create(conn, %{"user" => %{"email" => email, "password" => password} = user_params}, info) do
+  defp create(conn, %{"user" => %{"email" => email, "password" => password} = user_params}, info)
+       when is_binary(email) and is_binary(password) do
     # conn.remote_ip is the resolved client address — AprsmeWeb.Plugs.RemoteIp
     # runs in the endpoint, ahead of the router.
     case Accounts.authenticate_user(email, password, conn.remote_ip) do
@@ -41,6 +42,11 @@ defmodule AprsmeWeb.UserSessionController do
         |> put_flash(:email, String.slice(email, 0, 160))
         |> redirect(to: ~p"/users/log_in")
     end
+  end
+
+  defp create(conn, _params, _info) do
+    # Non-string email/password (e.g. nested params) never reaches Accounts.
+    send_resp(conn, :bad_request, "Invalid login parameters")
   end
 
   def delete(conn, _params) do

@@ -45,22 +45,32 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
     weather_history_json = convert_weather_history_to_json(weather_history, locale)
 
-    # Add chart labels for translation with locale-aware units
+    # Add chart labels for translation with locale-aware units.
+    # Keys must match what assets/js/features/weather_charts.ts reads from
+    # data-chart-labels (dataset.chartLabels).
     chart_labels = %{
       temp_title: gettext("Temperature & Dew Point (%{unit})", unit: unit_labels.temperature),
       temp_label: gettext("Temperature (%{unit})", unit: unit_labels.temperature),
       dew_label: gettext("Dew Point (%{unit})", unit: unit_labels.temperature),
-      humidity_title: gettext("Humidity (%)"),
-      humidity_label: gettext("Humidity (%)"),
-      pressure_title: gettext("Pressure (mb)"),
-      pressure_label: gettext("Pressure (mb)"),
-      wind_title: gettext("Wind (%{unit})", unit: unit_labels.wind_speed),
-      wind_label: gettext("Wind Speed (%{unit})", unit: unit_labels.wind_speed),
-      gust_label: gettext("Wind Gust (%{unit})", unit: unit_labels.wind_speed),
-      time: gettext("Time"),
       degf: unit_labels.temperature,
+      hum_title: gettext("Humidity (%)"),
+      hum_label: gettext("Humidity (%)"),
       percent: gettext("%"),
-      mb: gettext("mb")
+      prs_title: gettext("Pressure (mb)"),
+      prs_label: gettext("Pressure (mb)"),
+      mb: gettext("mb"),
+      wnd_title: gettext("Wind (%{unit})", unit: unit_labels.wind_speed),
+      spd_label: gettext("Wind Speed (%{unit})", unit: unit_labels.wind_speed),
+      gst_label: gettext("Wind Gust (%{unit})", unit: unit_labels.wind_speed),
+      mph: unit_labels.wind_speed,
+      rain_title: gettext("Rainfall (%{unit})", unit: unit_labels.rain),
+      h1_label: gettext("Rain 1h (%{unit})", unit: unit_labels.rain),
+      h24_label: gettext("Rain 24h (%{unit})", unit: unit_labels.rain),
+      inches: unit_labels.rain,
+      lum_title: gettext("Solar Radiation (W/m²)"),
+      lum_label: gettext("Luminosity (W/m²)"),
+      wm2: gettext("W/m²"),
+      time: gettext("Time")
     }
 
     socket =
@@ -187,7 +197,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   end
 
   defp calc_dew_point(temp, humidity) when is_number(temp) and is_number(humidity) do
-    temp - (100 - humidity) / 5
+    # Stored temperatures are °F (format_temperature/2 converts from °F), so
+    # use the Fahrenheit form of the approximation: depression = (100-RH) * 9/25.
+    temp - (100 - humidity) * 9 / 25
   end
 
   defp calc_dew_point(_, _), do: nil
@@ -208,6 +220,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     {temp_value, _} = WeatherUnits.format_temperature(pkt.temperature, locale)
     {dew_value, _} = if dew_point, do: WeatherUnits.format_temperature(dew_point, locale), else: {nil, nil}
     {wind_speed_value, _} = WeatherUnits.format_wind_speed(pkt.wind_speed, locale)
+    {wind_gust_value, _} = WeatherUnits.format_wind_speed(pkt.wind_gust, locale)
     {rain_1h_value, _} = WeatherUnits.format_rain(pkt.rain_1h, locale)
     {rain_24h_value, _} = WeatherUnits.format_rain(pkt.rain_24h, locale)
     {rain_since_midnight_value, _} = WeatherUnits.format_rain(pkt.rain_since_midnight, locale)
@@ -220,6 +233,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
       pressure: pkt.pressure,
       wind_direction: pkt.wind_direction,
       wind_speed: wind_speed_value,
+      wind_gust: wind_gust_value,
       rain_1h: rain_1h_value,
       rain_24h: rain_24h_value,
       rain_since_midnight: rain_since_midnight_value,

@@ -44,7 +44,13 @@ const ErrorBoundary = {
   },
 };
 
-function handleGlobalError(this: ErrorBoundaryContext, event: ErrorEvent) {
+function handleGlobalError(this: ErrorBoundaryContext, event: Event) {
+  // Resource-load failures (failed tile <img>, script/img src) also reach the
+  // window capture listener as plain Events, never ErrorEvents. Treating them
+  // as crashes would hide the map on every failed tile and stopPropagation()
+  // would swallow Leaflet's own tileerror handling.
+  if (!(event instanceof ErrorEvent)) return;
+
   const error: ErrorLike = event.error || { message: event.message };
 
   if (isErrorInComponent.call(this, error, event)) {

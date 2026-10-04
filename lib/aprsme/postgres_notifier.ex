@@ -19,8 +19,15 @@ defmodule Aprsme.PostgresNotifier do
 
   @impl true
   def init(_) do
-    {:ok, conn} = Postgrex.Notifications.start_link(Aprsme.Repo.config())
-    {:ok, _ref} = Postgrex.Notifications.listen(conn, @event_channel)
+    # sync_connect: false + auto_reconnect: true keep a database outage from
+    # killing this GenServer (and, through the supervisor restart budget, the
+    # node). Listeners are re-registered automatically on reconnect.
+    opts = Keyword.merge(Aprsme.Repo.config(), sync_connect: false, auto_reconnect: true)
+    {:ok, conn} = Postgrex.Notifications.start_link(opts)
+    # With sync_connect: false the connection isn't up yet, so listen/2
+    # returns :eventually; the listen is registered once connected.
+    {result, _ref} = Postgrex.Notifications.listen(conn, @event_channel)
+    true = result in [:ok, :eventually]
     {:ok, %{conn: conn}}
   end
 

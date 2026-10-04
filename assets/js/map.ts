@@ -108,8 +108,19 @@ let MapAPRSMap = {
     self.initializationAttempts = 0;
     self.maxInitializationAttempts = 3;
     self.isDestroyed = false;
-
     self.attemptInitialization();
+  },
+
+  // On a LiveView rejoin the DOM element is reused and mounted() is NOT
+  // called again — only reconnected(). The server meanwhile mounted a fresh
+  // process with map_ready=false, so everything gated on the map_ready event
+  // (initial historical load, replay init, URL-driven map updates) would
+  // stay off until the user panned. Re-send it plus the current map state.
+  reconnected() {
+    const self = this as unknown as LiveViewHookContext;
+    if (!self.isDestroyed && self.map && self.sendMapReadyEvents) {
+      self.sendMapReadyEvents();
+    }
   },
 
   attemptInitialization() {
@@ -336,27 +347,33 @@ let MapAPRSMap = {
         // errorTileUrl causes issues with some browsers when using data URLs
       });
 
-      // Add event handler for tile errors with retry logic
-      let retryCount = new Map<string, number>();
+      // Retry attempts are keyed per tile element (WeakMap, so entries die
+      // with the tile). Keying on src never worked: each retry mutates src
+      // with a fresh _retry param, so every subsequent failure looked like a
+      // new tile and the cap was never reached.
+      const retryCount = new WeakMap<HTMLImageElement, number>();
       tileLayer.on("tileerror", function (error: { tile: HTMLImageElement }) {
-        const src = error.tile.src;
-        const count = retryCount.get(src) || 0;
+        const tile = error.tile;
+        const count = retryCount.get(tile) || 0;
 
         if (count < 3) {
-          console.warn(`Tile load error (attempt ${count + 1}/3):`, src);
-          retryCount.set(src, count + 1);
+          console.warn(`Tile load error (attempt ${count + 1}/3):`, tile.src);
+          retryCount.set(tile, count + 1);
 
-          // Exponential backoff
+          // Exponential backoff. Detached tiles (pruned by Leaflet while the
+          // timer was pending) are not revived.
           setTimeout(
             () => {
-              error.tile.src =
-                src + (src.includes("?") ? "&" : "?") + "_retry=" + Date.now();
+              if (!tile.isConnected) return;
+              const base = tile.src.replace(/([?&])_retry=\d+/g, "");
+              tile.src =
+                base + (base.includes("?") ? "&" : "?") + "_retry=" + Date.now();
             },
             Math.pow(2, count) * 500,
           );
         } else {
-          console.error("Tile failed after 3 attempts:", src);
-          retryCount.delete(src);
+          console.error("Tile failed after 3 attempts:", tile.src);
+          retryCount.delete(tile);
         }
       });
 
@@ -887,7 +904,7 @@ let MapAPRSMap = {
         const liveSocket = getLiveSocket();
         if (liveSocket) {
           try {
-            liveSocket.pushHistoryPatch(navLink.href, "push", navLink);
+            liveSocket.pushHistoryPatch(e, navLink.href, "push", navLink);
             return;
           } catch (error) {
             console.warn("LiveView navigation failed, falling back to full navigation", error);
@@ -2155,23 +2172,16 @@ let MapAPRSMap = {
 
     if (marker) {
       try {
-        // Remove marker from appropriate layer with safety checks
+        // Remove marker from appropriate layer with safety checks.
+        // markercluster's removeLayer handles an off-map group (queues the
+        // removal for onAdd), so remove unconditionally — skipping removal
+        // while the group is detached (heat-map mode) left permanent ghost
+        // markers that reappeared when the layer came back.
         if (
           self.markerClusterGroup &&
           self.markerClusterGroup.hasLayer(marker)
         ) {
-          // Check if cluster group is ready before removing
-          if (
-            self.markerClusterGroup._map &&
-            self.markerClusterGroup._topClusterLevel
-          ) {
-            self.markerClusterGroup.removeLayer(marker);
-          } else {
-            console.warn(
-              "Cluster group not ready, skipping marker removal:",
-              markerId,
-            );
-          }
+          self.markerClusterGroup.removeLayer(marker);
         } else if (self.markerLayer && self.markerLayer.hasLayer(marker)) {
           self.markerLayer.removeLayer(marker);
         }
@@ -2547,23 +2557,14 @@ let MapAPRSMap = {
       const state = self.markerStates!.get(markerId);
 
       try {
-        // Remove marker from appropriate layer with safety checks
+        // Remove marker from appropriate layer with safety checks.
+        // markercluster's removeLayer handles an off-map group, so remove
+        // unconditionally — see removeMarker above.
         if (
           self.markerClusterGroup &&
           self.markerClusterGroup.hasLayer(marker)
         ) {
-          // Check if cluster group is ready before removing
-          if (
-            self.markerClusterGroup._map &&
-            self.markerClusterGroup._topClusterLevel
-          ) {
-            self.markerClusterGroup.removeLayer(marker);
-          } else {
-            console.warn(
-              "Cluster group not ready, skipping marker removal:",
-              markerId,
-            );
-          }
+          self.markerClusterGroup.removeLayer(marker);
         } else if (self.markerLayer && self.markerLayer.hasLayer(marker)) {
           self.markerLayer.removeLayer(marker);
         }

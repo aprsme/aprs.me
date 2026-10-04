@@ -220,7 +220,12 @@ defmodule Aprsme.ShutdownHandler do
     # Give a brief moment for final cleanup
     Process.sleep(500)
 
-    # Stop the endpoint
-    Application.stop(:aprsme)
+    # Application.stop(:aprsme) was removed: it was a synchronous
+    # application_controller call made from inside the tree being stopped,
+    # which deadlocked this handler (its own supervisor waits on it while it
+    # waits on the application stop) and prevented System.stop(0) from ever
+    # running. System.stop/1 alone halts the VM after stopping every
+    # application in order.
+    :ok
   end
 end

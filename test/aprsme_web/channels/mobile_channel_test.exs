@@ -132,6 +132,21 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :error, %{message: "Longitude must be between -180 and 180"}
     end
 
+    test "rejects integers too large to convert to float", %{socket: socket} do
+      # An integer beyond float range raises ArithmeticError on `* 1.0` — the
+      # frame must get the invalid-bounds reply, not crash the channel.
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => 10 ** 400
+        })
+
+      assert_reply ref, :error, %{message: "All bounds must be numeric"}
+      assert Process.alive?(socket.channel_pid)
+    end
+
     test "accepts integer coordinates and converts to float", %{socket: socket} do
       ref =
         push(socket, "subscribe_bounds", %{

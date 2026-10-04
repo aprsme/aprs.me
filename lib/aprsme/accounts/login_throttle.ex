@@ -110,17 +110,23 @@ defmodule Aprsme.Accounts.LoginThrottle do
   end
 
   @doc """
-  Clears the source-scoped buckets after a successful password verification, so
-  a legitimate user who mistyped a few times is not left throttled.
+  Clears the (source, account) pair bucket after a successful password
+  verification, so a legitimate user who mistyped a few times is not left
+  throttled on their own account.
 
-  Hammer's `set/3` contract takes a positive count, so a cleared bucket lands on
-  1 rather than 0: a client that has just proved possession of the password gets
-  effectively the whole budget back. Buckets with nothing recorded are left
-  absent rather than seeded with a count.
+  The source-wide `ip` bucket is deliberately NOT cleared: it is the only
+  counter that bounds password spraying across many accounts from one origin.
+  Resetting it on every success would let an attacker who owns any account
+  interleave self logins to reset the spray budget indefinitely. It expires
+  with its normal window instead.
+
+  Hammer's `set/3` contract takes a positive count, so a cleared bucket lands
+  on 1 rather than 0. Buckets with nothing recorded are left absent rather
+  than seeded with a count.
 
   The account-wide counter is deliberately left alone: it is advisory, and
-  resetting it on any successful sign-in would let an attacker who also controls
-  a valid account suppress notifications for another.
+  resetting it on any successful sign-in would let an attacker who also
+  controls a valid account suppress notifications for another.
   """
   @spec reset(client_ip(), String.t()) :: :ok
   def reset(client_ip, email) do
@@ -128,7 +134,6 @@ defmodule Aprsme.Accounts.LoginThrottle do
     hash = email_hash(email)
 
     clear(ip_account_key(ip, hash))
-    clear(ip_key(ip))
 
     :ok
   end
@@ -185,7 +190,7 @@ defmodule Aprsme.Accounts.LoginThrottle do
     |> binary_part(0, 16)
   end
 
-  defp normalize_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
-  defp normalize_ip(ip) when is_binary(ip), do: ip
-  defp normalize_ip(nil), do: "unknown"
+  # Rate-limit keys use the /64-masked bucket form so an IPv6 client cannot
+  # rotate through fresh addresses to dodge the per-IP limit.
+  defp normalize_ip(ip), do: RateLimiter.bucket_ip(ip)
 end

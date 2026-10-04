@@ -464,11 +464,16 @@ defmodule Aprsme.Packets do
         from(p in Packet,
           where: p.received_at >= ^since,
           where: fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "%")),
-          order_by: [asc: p.received_at],
+          # DESC + LIMIT returns the newest rows: with asc, a station emitting
+          # more packets than the limit in the window would lose its most
+          # recent history exactly where the live stream resumes.
+          order_by: [desc: p.received_at],
           limit: ^clamp_limit(limit)
         )
         |> restrict_to_station(callsign, prefix)
         |> Repo.all()
+        # Documented ascending order, restored after the newest-first limit.
+        |> Enum.reverse()
 
       {:error, reason} ->
         Logger.warning("Rejecting callsign history query #{inspect(callsign)}: #{inspect(reason)}")

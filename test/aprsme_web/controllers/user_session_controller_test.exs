@@ -142,6 +142,17 @@ defmodule AprsmeWeb.UserSessionControllerTest do
       assert get_session(owner, :user_token)
       assert redirected_to(owner) == ~p"/"
     end
+
+    test "rejects non-string credentials with 400 instead of crashing", %{conn: conn} do
+      # urlencoded `user[email][]=x` decodes to a list; the credential branch
+      # must not pattern-match it into Accounts.authenticate_user/3.
+      conn =
+        post(conn, ~p"/users/log_in", %{
+          "user" => %{"email" => ["a@example.com"], "password" => "whatever"}
+        })
+
+      assert conn.status == 400
+    end
   end
 
   describe "DELETE /users/log_out" do

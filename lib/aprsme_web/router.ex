@@ -27,7 +27,10 @@ defmodule AprsmeWeb.Router do
     plug :fetch_current_user
     plug AprsmeWeb.Plugs.SetLocale
     plug IPGeolocation
-    plug RateLimiter, scale: 60_000, limit: 200
+    # Own bucket: sharing "rate_limit" with the :api pipeline let HTML traffic
+    # drain REST quota (and vice-versa), the cross-drain defect called out on
+    # :status_limiter below.
+    plug RateLimiter, scale: 60_000, limit: 200, prefix: "browser_rate_limit"
     plug AprsmeWeb.Plugs.AgentDiscoveryLinks
   end
 

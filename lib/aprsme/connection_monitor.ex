@@ -156,6 +156,11 @@ defmodule Aprsme.ConnectionMonitor do
 
   @impl true
   def handle_info(:check_load, state) do
+    # Sample CPU in this long-lived process: :cpu_sup.util/0 measures since the
+    # caller's previous call, so a first call from a fresh Task returns the
+    # lifetime-average and is meaningless. Memory has no such state.
+    local_cpu = get_cpu_usage()
+
     # Run the cluster stats gather in a separate task so slow/unreachable
     # nodes don't block this GenServer (callers use 5s GenServer.call timeouts
     # while the RPC fan-out can take longer).
@@ -164,7 +169,7 @@ defmodule Aprsme.ConnectionMonitor do
 
     _ =
       Task.start(fn ->
-        node_stats = gather_cluster_stats(local_connections, draining)
+        node_stats = gather_cluster_stats(local_connections, draining, local_cpu)
         GenServer.cast(__MODULE__, {:load_check_complete, node_stats})
       end)
 
@@ -188,12 +193,12 @@ defmodule Aprsme.ConnectionMonitor do
     end
   end
 
-  defp gather_cluster_stats(local_connections, draining) do
+  defp gather_cluster_stats(local_connections, draining, local_cpu) do
     # Compute local stats directly rather than via GenServer.call so the check
     # doesn't depend on this GenServer's message queue.
     local_stats = %{
       connections: local_connections,
-      cpu: get_cpu_usage(),
+      cpu: local_cpu,
       memory: get_memory_usage(),
       draining: draining
     }

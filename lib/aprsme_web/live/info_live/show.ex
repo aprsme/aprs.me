@@ -528,13 +528,16 @@ defmodule AprsmeWeb.InfoLive.Show do
         -- previously concatenated into POSIX regex operands (`~` / `substring`);
         -- position() keeps the bound callsign out of any regex engine so a
         -- metacharacter payload can never broaden the month-wide path scan.
+        -- Comma delimiters prevent W5ABC* from matching inside KW5ABC*, and the
+        -- CASE must yield $1 (not $1 || '*') so the first_digipeater = $1
+        -- comparisons below are not always false.
         CASE
-          WHEN position($1 || '*' in path) > 0 THEN
-            $1 || '*'
+          WHEN position(',' || $1 || '*' in ',' || path) > 0 THEN
+            $1
           ELSE NULL
         END as first_digipeater
       FROM packets
-      WHERE position($1 || '*' in path) > 0
+      WHERE position(',' || $1 || '*' in ',' || path) > 0
         AND received_at >= $2
         AND path IS NOT NULL
         AND path != ''

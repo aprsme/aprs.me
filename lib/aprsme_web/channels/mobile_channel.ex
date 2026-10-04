@@ -519,7 +519,11 @@ defmodule AprsmeWeb.MobileChannel do
     east >= -180 and east <= 180 and west >= -180 and west <= 180
   end
 
-  defp ensure_float(value) when is_integer(value), do: value * 1.0
+  # Bignum JSON integers can't be multiplied by 1.0 (ArithmeticError) and are
+  # never valid coordinates, so convert only values inside float range and let
+  # the rest fall to nil → the invalid-bounds reply instead of a channel crash.
+  defp ensure_float(value) when is_integer(value) and abs(value) <= 1.0e15, do: value * 1.0
+  defp ensure_float(value) when is_integer(value), do: nil
   defp ensure_float(value) when is_float(value), do: value
 
   defp ensure_float(value) when is_binary(value) do

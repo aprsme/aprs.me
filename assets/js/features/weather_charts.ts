@@ -108,10 +108,11 @@ const unregisterChartInstance = (element: HTMLElement) => {
   }
 };
 
-// Get labels from the element
+// Get labels from the element — the server renders them on
+// data-chart-labels (dataset.chartLabels), not data-labels.
 const getLabels = (el: HTMLElement | null): Record<string, string> => {
-  if (!el || !el.dataset.labels) return {};
-  const raw = el.dataset.labels;
+  if (!el || !el.dataset.chartLabels) return {};
+  const raw = el.dataset.chartLabels;
   if (!raw) return {};
   try {
     return JSON.parse(raw);

@@ -83,6 +83,28 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
     end
   end
 
+  describe "dew point" do
+    test "uses the Fahrenheit approximation on °F data", %{conn: conn} do
+      # 72.5°F at 55% RH → 72.5 - (100-55)*9/25 = 56.3°F. The Celsius form
+      # (÷5 instead of ×9/25) yields 63.5, so a numeric assertion on the
+      # history table catches a unit mix-up.
+      packet_fixture(%{
+        sender: "WXDEW-1",
+        received_at: DateTime.utc_now(),
+        has_position: true,
+        has_weather: true,
+        data_type: "weather",
+        temperature: 72.5,
+        humidity: 55.0
+      })
+
+      {:ok, _lv, html} = live(conn, ~p"/weather/WXDEW-1", on_error: :warn)
+
+      assert html =~ ">56.3<"
+      refute html =~ ">63.5<"
+    end
+  end
+
   describe "mount with existing weather packet" do
     test "renders weather data when a weather packet exists", %{conn: conn} do
       _p =

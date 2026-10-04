@@ -243,7 +243,10 @@
              :connection_status,
              :show_all_packets,
              :initial_historical_completed,
-             :bounds_update_timer
+             :bounds_update_timer,
+             # Consumed by MapLive.DisplayManager and MapLive.Events — cross-module
+             # reads are invisible to this check.
+             :packet_age_threshold
            ]},
           {Jump.CredoChecks.UseObanProWorker, []},
           {Jump.CredoChecks.VacuousTest,

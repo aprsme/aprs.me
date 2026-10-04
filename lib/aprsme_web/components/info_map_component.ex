@@ -22,6 +22,7 @@ defmodule AprsmeWeb.Components.InfoMapComponent do
       class="info-map-container overflow-hidden h-full"
       style={"height: #{@height}; min-height: 320px;"}
       phx-hook="InfoMap"
+      phx-update="ignore"
       data-lat={@lat}
       data-lon={@lon}
       data-zoom={@zoom}

@@ -67,8 +67,7 @@ defmodule AprsmeWeb.MobileUserSocket do
   defp peer_ip(%{peer_data: %{address: address}} = connect_info) when not is_nil(address) do
     address
     |> RemoteIp.resolve_client_ip(List.wrap(connect_info[:x_headers]))
-    |> :inet.ntoa()
-    |> to_string()
+    |> Aprsme.RateLimiter.bucket_ip()
   end
 
   defp peer_ip(_), do: "unknown"

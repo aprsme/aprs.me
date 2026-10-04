@@ -77,6 +77,22 @@ defmodule Aprsme.Accounts.LoginThrottleTest do
       assert LoginThrottle.reset(ip, email) == :ok
       assert LoginThrottle.check(ip, email) == :ok
     end
+
+    test "does not clear the source-wide bucket", %{ip: ip} do
+      # The ip bucket is the only bound on password spraying across many
+      # accounts from one origin. If reset/2 cleared it, an attacker who owns
+      # any account could interleave self logins to wipe the spray budget.
+      # 29 spray failures put the source one below the 30-hit limit; a success
+      # on an owned account must not refill it.
+      for n <- 1..29 do
+        LoginThrottle.record_failure(ip, "spray-#{n}-#{inspect(ip)}@example.com", noop())
+      end
+
+      assert LoginThrottle.reset(ip, "owned-#{inspect(ip)}@example.com") == :ok
+
+      LoginThrottle.record_failure(ip, "victim-#{inspect(ip)}@example.com", noop())
+      assert LoginThrottle.check(ip, "another-#{inspect(ip)}@example.com") == :throttled
+    end
   end
 
   describe "record_failure/3" do

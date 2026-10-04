@@ -461,7 +461,19 @@ defmodule Aprsme.PacketConsumer do
       fun.()
       {:ok, self()}
     else
-      Aprsme.BroadcastTaskSupervisor.async_execute(fun)
+      case Aprsme.BroadcastTaskSupervisor.async_execute(fun) do
+        {:ok, _pid} ->
+          {:ok, :dispatched}
+
+        other ->
+          # The shared pool sheds work at its ceiling; a shed broadcast means
+          # these packets reach the DB but never map/mobile clients. Log so the
+          # drop is observable, then broadcast inline — each PubSub broadcast
+          # is a local send and stays cheap relative to the insert we just did.
+          Logger.warning("Packet broadcast shed by task pool (#{inspect(other)}); broadcasting inline")
+          fun.()
+          other
+      end
     end
   end
 
@@ -627,8 +639,12 @@ defmodule Aprsme.PacketConsumer do
       (is_binary(info_field) and String.starts_with?(info_field, ";"))
   end
 
+  # The parser emits `itemname: nil` for non-item packets, so presence of the
+  # key proves nothing — only a real name does. Checking Map.has_key? marked
+  # every non-object packet is_item.
   defp item_packet?(attrs) do
-    Map.has_key?(attrs, :itemname) or Map.has_key?(attrs, "itemname")
+    match?(%{itemname: name} when is_binary(name), attrs) or
+      match?(%{"itemname" => name} when is_binary(name), attrs)
   end
 
   defp apply_object_fields(attrs) do

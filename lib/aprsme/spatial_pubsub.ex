@@ -216,8 +216,13 @@ defmodule Aprsme.SpatialPubSub do
 
         # PubSub broadcast is local message dispatch and does not warrant a
         # nested task per packet. Keeping it here also preserves packet order.
+        # local_broadcast, not broadcast: PacketDistributor already delivers
+        # every packet to this GenServer on every node, and subscriber ids are
+        # only unique per node. A cluster-wide broadcast would both multiply
+        # cross-node traffic and leak this node's viewport selection onto a
+        # remote client whose id collides.
         Enum.each(topics, fn topic ->
-          Phoenix.PubSub.broadcast(Aprsme.PubSub, topic, {:spatial_packet, packet})
+          Phoenix.PubSub.local_broadcast(Aprsme.PubSub, topic, {:spatial_packet, packet})
         end)
 
         # Update statistics (immediately return control to GenServer)

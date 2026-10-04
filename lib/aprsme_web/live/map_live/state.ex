@@ -92,9 +92,17 @@ defmodule AprsmeWeb.MapLive.State do
         end
       end
 
-    # Start packet batcher for efficient updates
-    {:ok, batcher_pid} = PacketBatcher.start_link(self())
-    Process.monitor(batcher_pid)
+    # Start the packet batcher only for the connected mount. During the dead
+    # HTTP render `self()` is the connection process, so a batcher started
+    # there idles for the whole keep-alive lifetime without ever seeing a
+    # packet. {:DOWN} handling and the spatial_packet fallback both tolerate
+    # a nil batcher_pid.
+    batcher_pid =
+      if connected?(socket) do
+        {:ok, pid} = PacketBatcher.start_link(self())
+        Process.monitor(pid)
+        pid
+      end
 
     # Determine initial slideover state from client viewport width
     slideover_open = slideover_open?(socket)

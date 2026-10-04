@@ -11,6 +11,12 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
   @batch_size 10
   # milliseconds
   @batch_timeout 100
+  # Dedupe keeps one entry per sender for the whole LiveView lifetime; cap it
+  # so a long-lived wide-view tab cannot grow without bound.
+  @max_dedupe_senders 5_000
+
+  # Margin past the cap before the (O(n log n)) prune actually runs.
+  @dedupe_prune_margin 500
 
   defstruct [:parent_pid, :buffer, :timer_ref, :buffer_size, latest_by_sender: %{}]
 
@@ -119,12 +125,36 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
          false <- is_nil(received_at),
          latest = Map.get(state.latest_by_sender, sender),
          true <- newer_or_distinct?(packet, received_at, latest) do
-      {:accept, %{state | latest_by_sender: Map.put(state.latest_by_sender, sender, packet)}}
+      latest_by_sender =
+        state.latest_by_sender
+        |> Map.put(sender, packet)
+        |> maybe_prune_dedupe()
+
+      {:accept, %{state | latest_by_sender: latest_by_sender}}
     else
       false when is_binary(sender) and not is_nil(received_at) -> {:reject, state}
       _other -> {:accept, state}
     end
   end
+
+  # Bound the dedupe map: it lives for the whole LiveView, so prune only once
+  # it has passed the cap by a wide margin (sorting is O(n log n) per prune,
+  # not per packet). Packets still dedupe against recent senders; only very
+  # old or excess entries lose tracking.
+
+  defp maybe_prune_dedupe(latest_by_sender)
+       when map_size(latest_by_sender) <= @max_dedupe_senders + @dedupe_prune_margin, do: latest_by_sender
+
+  defp maybe_prune_dedupe(latest_by_sender) do
+    latest_by_sender
+    |> Enum.sort_by(fn {_sender, latest} -> timestamp_sort_key(latest_timestamp(latest)) end, :desc)
+    |> Enum.take(@max_dedupe_senders)
+    |> Map.new()
+  end
+
+  defp timestamp_sort_key(%DateTime{} = ts), do: DateTime.to_unix(ts, :microsecond)
+  defp timestamp_sort_key(%NaiveDateTime{} = ts), do: NaiveDateTime.diff(ts, ~N[1970-01-01 00:00:00], :microsecond)
+  defp timestamp_sort_key(_), do: 0
 
   # Accept packets that are not strictly older than the sender's latest.
   # received_at is stamped at second precision, so distinct packets can share a

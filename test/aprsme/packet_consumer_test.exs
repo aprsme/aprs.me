@@ -214,6 +214,33 @@ defmodule Aprsme.PacketConsumerTest do
 
       assert new_state.batch == []
     end
+
+    test "a nil itemname does not mark the packet an item" do
+      # Aprs.parse/1 always emits `itemname: nil` on non-item packets, so key
+      # presence proves nothing — only a real name may set is_item.
+      events = [
+        %{
+          sender: "NOITEM-1",
+          base_callsign: "NOITEM-1",
+          ssid: "0",
+          data_type: "position",
+          lat: 35.0,
+          lon: -75.0,
+          destination: "APRS",
+          path: "WIDE1-1",
+          itemname: nil,
+          raw_packet: "NOITEM-1>APRS"
+        }
+      ]
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
+
+      assert new_state.batch == []
+
+      packet = Repo.one(from p in Packet, where: p.sender == "NOITEM-1")
+      refute packet.is_item
+    end
   end
 
   describe "field-conversion private helpers reached via handle_events" do

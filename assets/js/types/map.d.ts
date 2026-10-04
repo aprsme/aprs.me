@@ -133,7 +133,7 @@ export interface MapState {
 export interface LiveSocket {
   connected?: boolean;
   isConnected?: () => boolean;
-  pushHistoryPatch: (href: string, state: string, target: HTMLElement) => void;
+  pushHistoryPatch: (e: Event, href: string, state: string, target: HTMLElement) => void;
 }
 
 declare global {

@@ -183,6 +183,7 @@ defmodule AprsmeWeb.MapLive.Index do
       # Capture pre-update values so change detection below compares the parsed
       # URL state against the previous assigns, not against itself.
       previous_trail_duration = socket.assigns.trail_duration
+      previous_historical_hours = socket.assigns.historical_hours
       previous_map_center = socket.assigns.map_center
       previous_map_zoom = socket.assigns.map_zoom
 
@@ -211,6 +212,9 @@ defmodule AprsmeWeb.MapLive.Index do
         if trail_duration == previous_trail_duration do
           socket
         else
+          # Read by DisplayManager and Events; the cleanup handler recomputes
+          # it each sweep, but updating on a trail-duration change keeps
+          # display paths that read the assign directly consistent now.
           assign(socket, packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -hours))
         end
 
@@ -226,13 +230,23 @@ defmodule AprsmeWeb.MapLive.Index do
           trail_duration != previous_trail_duration
         )
 
-      if socket.assigns[:map_ready] do
-        send(self(), :cleanup_old_packets)
-        send(self(), :reload_historical_packets)
-      end
+      socket = maybe_reload_after_params(socket, historical_hours != previous_historical_hours)
 
       {:noreply, socket}
     end
+  end
+
+  # When the map is live: always sweep expired markers, but reload history only
+  # when the window actually changed. Self-issued patches from update_map_state
+  # already trigger a reload through the bounds update, so an unconditional
+  # send here duplicated every pan's historical query.
+  defp maybe_reload_after_params(socket, hist_changed) do
+    if socket.assigns[:map_ready] do
+      send(self(), :cleanup_old_packets)
+      if hist_changed, do: send(self(), :reload_historical_packets)
+    end
+
+    socket
   end
 
   # Normalize a callsign taken from the URL (path param first, then `call`
@@ -1112,7 +1126,12 @@ defmodule AprsmeWeb.MapLive.Index do
     timer_ref = Process.send_after(self(), :cleanup_old_packets, 60_000)
     socket = assign(socket, :cleanup_timer, timer_ref)
 
-    threshold = socket.assigns.packet_age_threshold
+    # Recompute the cutoff each sweep — packet_age_threshold is frozen at
+    # mount (or at the last trail-duration change), so a long-lived view would
+    # never expire markers for stations that went silent.
+    trail_hours = SharedPacketUtils.parse_trail_duration(socket.assigns.trail_duration)
+    threshold = DateTime.shift(DateTime.utc_now(), hour: -trail_hours)
+    socket = assign(socket, :packet_age_threshold, threshold)
 
     # Partition visible_packets into kept and expired
     {kept, expired_keys} =

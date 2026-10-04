@@ -35,19 +35,22 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
     Event.build(
       :aprsme_packet_pipeline_event_metrics,
       [
-        counter(
+        # These carry per-batch measurements (count/success/error rows), so
+        # they must be sums — a prometheus counter ignores the measurement and
+        # increments by 1 per event, which made "insert errors" count batches.
+        sum(
           [:aprsme, :packet_pipeline, :batch, :count],
           event_name: [:aprsme, :packet_pipeline, :batch],
           measurement: :count,
           description: "Total number of packets processed in batches"
         ),
-        counter(
+        sum(
           [:aprsme, :packet_pipeline, :batch, :success],
           event_name: [:aprsme, :packet_pipeline, :batch],
           measurement: :success,
           description: "Total number of successful inserts"
         ),
-        counter(
+        sum(
           [:aprsme, :packet_pipeline, :batch, :error],
           event_name: [:aprsme, :packet_pipeline, :batch],
           measurement: :error,
@@ -69,7 +72,7 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
     Event.build(
       :aprsme_buffer_event_metrics,
       [
-        counter(
+        sum(
           [:aprsme, :buffer, :overflow, :total],
           event_name: [:aprsme, :buffer, :overflow],
           measurement: :dropped,
@@ -101,7 +104,7 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :count,
           description: "Backpressure state changes in the packet producer"
         ),
-        counter(
+        sum(
           [:aprsme, :packet_producer, :buffer_overflow, :total],
           event_name: [:aprsme, :packet_producer, :buffer_overflow],
           measurement: :dropped,

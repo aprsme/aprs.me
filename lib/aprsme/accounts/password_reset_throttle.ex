@@ -70,7 +70,7 @@ defmodule Aprsme.Accounts.PasswordResetThrottle do
   # Normalized email, matching the form used for bucket keys.
   defp normalize_email(email) when is_binary(email), do: email |> String.trim() |> String.downcase()
 
-  defp normalize_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
-  defp normalize_ip(ip) when is_binary(ip), do: ip
-  defp normalize_ip(nil), do: "unknown"
+  # Rate-limit keys use the /64-masked bucket form so an IPv6 client cannot
+  # rotate through fresh addresses to dodge the per-IP limit.
+  defp normalize_ip(ip), do: RateLimiter.bucket_ip(ip)
 end

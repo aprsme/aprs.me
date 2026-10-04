@@ -113,7 +113,7 @@ defmodule Aprsme.Accounts.SettingsThrottle do
     Application.get_env(:aprsme, :settings_delay_step_ms, @default_delay_step_ms)
   end
 
-  defp normalize_ip(ip) when is_tuple(ip), do: ip |> :inet.ntoa() |> to_string()
-  defp normalize_ip(ip) when is_binary(ip), do: ip
-  defp normalize_ip(nil), do: "unknown"
+  # Rate-limit keys use the /64-masked bucket form so an IPv6 client cannot
+  # rotate through fresh addresses to dodge the per-IP limit.
+  defp normalize_ip(ip), do: RateLimiter.bucket_ip(ip)
 end
