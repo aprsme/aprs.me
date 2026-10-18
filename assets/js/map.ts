@@ -704,16 +704,6 @@ let MapAPRSMap = {
     // LiveView event handlers
     self.setupLiveViewHandlers();
 
-    // Process any pending markers once the map is ready
-    self.map.whenReady(() => {
-      if (self.pendingMarkers && self.pendingMarkers.length > 0) {
-        console.debug(`Processing ${self.pendingMarkers.length} pending markers`);
-        self.pendingMarkers.forEach((markerData) => {
-          self.addMarker(markerData);
-        });
-        self.pendingMarkers = [];
-      }
-    });
 
     // Set up event delegation for popup navigation links
     self.setupPopupNavigation();
@@ -999,9 +989,6 @@ let MapAPRSMap = {
           }
 
           try {
-            // Check element dimensions before zoom
-            const beforeRect = self.el.getBoundingClientRect();
-
             // Force map size recalculation before zoom
             self.map.invalidateSize();
 
@@ -1200,6 +1187,7 @@ let MapAPRSMap = {
               // Update the state to historical
               existingState.historical = true;
               existingState.is_most_recent_for_callsign = false;
+              (self.historicalEvictionQueue ||= []).push(id);
 
               // Create new historical dot icon
               const historicalIconData = {
@@ -1226,8 +1214,9 @@ let MapAPRSMap = {
         }
 
         // Add the new marker as the most recent for this callsign
-        // Check if openPopup is explicitly set to false to prevent interrupting user
-        const shouldOpenPopup = data.openPopup !== false;
+        // Popups open only on the explicit highlight path; absent openPopup
+        // must not open — otherwise every live packet pops a popup.
+        const shouldOpenPopup = data.openPopup === true;
         self.addMarker({
           ...data,
           historical: false,
@@ -1305,6 +1294,7 @@ let MapAPRSMap = {
             if (existingMarker && existingState) {
               existingState.historical = true;
               existingState.is_most_recent_for_callsign = false;
+              (self.historicalEvictionQueue ||= []).push(id);
               const incomingCallsign =
                 existingState.callsign_group || existingState.callsign;
               const historicalIconData = {
@@ -1327,7 +1317,7 @@ let MapAPRSMap = {
 
           // Phase 3: Add all new markers
           for (const data of packets) {
-            const shouldOpenPopup = data.openPopup !== false;
+            const shouldOpenPopup = data.openPopup === true;
             const incomingCallsign =
               data.callsign_group || data.callsign || data.id;
             self.addMarker({
@@ -1927,6 +1917,7 @@ let MapAPRSMap = {
             ) {
               eState.historical = true;
               eState.is_most_recent_for_callsign = false;
+              (self.historicalEvictionQueue ||= []).push(eid);
               eMarker.setIcon(
                 self.createMarkerIcon({
                   id: String(eid),
@@ -2017,33 +2008,50 @@ let MapAPRSMap = {
       }
     });
 
-    // Handle marker hover for RF path visualization
+    // Handle marker hover for RF path visualization. Hover-start is debounced:
+    // without it, sweeping the cursor across a dense cluster fires a
+    // marker_hover_start (and a DB-backed path lookup) per marker crossed.
     if (data.path && data.path.trim() !== "") {
+      let hoverTimer: number | null = null;
+      let hoverActive = false;
+
       marker.on("mouseover", () => {
-        // Check if LiveView is still connected before sending event
-        if (
-          self.pushEvent &&
-          typeof self.pushEvent === "function" &&
-          !self.isDestroyed
-        ) {
-          try {
-            self.pushEvent.call(self, "marker_hover_start", {
-              id: data.id,
-              callsign: data.callsign,
-              path: data.path,
-              lat: lat,
-              lng: lng,
-            });
-          } catch (error) {
-            console.warn("Failed to send marker_hover_start event:", error);
+        clearTimeout(hoverTimer as number);
+        hoverTimer = setTimeout(() => {
+          hoverTimer = null;
+          // Check if LiveView is still connected before sending event
+          if (
+            self.pushEvent &&
+            typeof self.pushEvent === "function" &&
+            !self.isDestroyed
+          ) {
+            try {
+              hoverActive = true;
+              self.pushEvent.call(self, "marker_hover_start", {
+                id: data.id,
+                callsign: data.callsign,
+                path: data.path,
+                lat: lat,
+                lng: lng,
+              });
+            } catch (error) {
+              hoverActive = false;
+              console.warn("Failed to send marker_hover_start event:", error);
+            }
+          } else {
+            console.warn("LiveView not connected, cannot send hover event");
           }
-        } else {
-          console.warn("LiveView not connected, cannot send hover event");
-        }
+        }, 150);
       });
 
       marker.on("mouseout", () => {
-        // Check if LiveView is still connected before sending event
+        if (hoverTimer) {
+          clearTimeout(hoverTimer);
+          hoverTimer = null;
+        }
+        // Only send hover_end if a start actually fired.
+        if (!hoverActive) return;
+        hoverActive = false;
         if (
           self.pushEvent &&
           typeof self.pushEvent === "function" &&
@@ -2069,18 +2077,40 @@ let MapAPRSMap = {
     marker.addTo(self.markerLayer);
     self.markers.set(data.id, marker);
 
+    // Track eviction order for historical markers: when the cap trips we
+    // remove the OLDEST entries, not arbitrary Map-order ones. Stale queue
+    // entries (already removed) are skipped cheaply at eviction time.
+    if (data.historical && !data.is_most_recent_for_callsign) {
+      (self.historicalEvictionQueue ||= []).push(data.id);
+    }
+
+    // The queue is append-only; markers removed outside the eviction path
+    // below leave stale ids. Compact it (keeping first-occurrence order for
+    // live ids — alive.delete doubles as a dedup) before it can grow
+    // unboundedly past the cap.
+    const queue = (self.historicalEvictionQueue ||= []);
+    if (queue.length > 20000) {
+      const alive = new Set<string>();
+      for (const id of queue) {
+        const st = self.markerStates.get(id);
+        if (st?.historical && !st.is_most_recent_for_callsign && self.markers.has(id)) {
+          alive.add(id);
+        }
+      }
+      self.historicalEvictionQueue = queue.filter((id) => alive.delete(id));
+    }
+
     // Cap total markers to prevent unbounded memory growth
     if (self.markers.size > 10000) {
-      // Remove oldest historical markers first
-      const historicalIds: string[] = [];
-      self.markerStates.forEach((state, id) => {
-        if (state.historical && !state.is_most_recent_for_callsign) {
-          historicalIds.push(id);
+      let removed = 0;
+      while (removed < 1000 && queue.length > 0 && self.markers.size > 9000) {
+        const id = queue.shift()!;
+        const state = self.markerStates.get(id);
+        if (state?.historical && !state.is_most_recent_for_callsign) {
+          self.removeMarkerWithoutTrail(id);
+          removed++;
         }
-      });
-      // Remove oldest 1000 historical markers
-      const toRemove = historicalIds.slice(0, 1000);
-      toRemove.forEach((id) => self.removeMarkerWithoutTrail(id));
+      }
     }
 
     // Make sure historical markers and trails stay visible
@@ -2275,12 +2305,14 @@ let MapAPRSMap = {
         }
       }
 
-      // Update popup if provided
+      // Update popup if provided — rebind only when one isn't already bound,
+      // otherwise update content in place (rebinding churns DOM listeners).
       if (data.popup) {
-        existingMarker.setPopupContent(data.popup);
-        // Force popup to refresh by unbinding and rebinding
-        existingMarker.unbindPopup();
-        existingMarker.bindPopup(data.popup, { autoPan: false });
+        if (existingMarker.getPopup && existingMarker.getPopup()) {
+          existingMarker.setPopupContent(data.popup);
+        } else {
+          existingMarker.bindPopup(data.popup, { autoPan: false });
+        }
         if (existingState) {
           existingState.popup = stripCacheBuster(data.popup);
         }
@@ -2484,9 +2516,13 @@ let MapAPRSMap = {
     });
     if (labels.length === 0) return;
 
-    // Reset first so the boxes we measure are all at the base row, then read
-    // them in one batch to keep this to a single layout pass.
-    for (const label of labels) label.style.top = `${LABEL_BASE_TOP_PX}px`;
+    // Reset only labels moved by a previous pass, then read all boxes in one
+    // batch to keep this to a single layout pass.
+    for (const label of labels) {
+      if (label.style.top !== `${LABEL_BASE_TOP_PX}px`) {
+        label.style.top = `${LABEL_BASE_TOP_PX}px`;
+      }
+    }
     const boxes = labels.map((label) => {
       const rect = label.getBoundingClientRect();
       return {

@@ -84,7 +84,9 @@ const getThemeColors = () => {
   };
 };
 
-// Register a chart instance
+// Register a chart instance — monotonic counter avoids the Date.now()
+// collision when two id-less canvases mount in the same millisecond.
+let chartInstanceCounter = 0;
 const registerChartInstance = (
   element: HTMLElement,
   instance: ChartHookContext,
@@ -92,7 +94,7 @@ const registerChartInstance = (
   if (!window.chartInstances) {
     window.chartInstances = new Map();
   }
-  const elementId = element.id || `chart-${Date.now()}`;
+  const elementId = element.id || `chart-${++chartInstanceCounter}`;
   if (!element.id) element.id = elementId;
   window.chartInstances.set(elementId, instance);
 };
@@ -394,10 +396,28 @@ function createChartHook(configKey: string): Hook {
           return;
         }
 
+        // Update in place when a chart already exists — destroy+create on
+        // every push causes teardown/GC churn and kills animations.
+        if (self.chart) {
+          self.chart.data.labels = times;
+          self.chart.data.datasets = config.datasets(data, labels);
+          const opts = self.chart.options as ChartConfiguration["options"];
+          opts!.plugins!.title!.color = colors.text;
+          opts!.plugins!.legend!.labels!.color = colors.text;
+          opts!.scales!.x!.title!.color = colors.text;
+          opts!.scales!.x!.ticks!.color = colors.text;
+          opts!.scales!.x!.grid!.color = colors.grid;
+          opts!.scales!.y!.title!.color = colors.text;
+          opts!.scales!.y!.ticks!.color = colors.text;
+          opts!.scales!.y!.grid!.color = colors.grid;
+          self.chart.update("none");
+          return;
+        }
+
         self.chartLoadRetryCount = 0;
-        if (self.chart) self.chart.destroy();
         self.chart = new window.Chart(canvas, chartConfig);
       };
+
 
       self.renderChart();
       self.themeChangeHandler = () => self.renderChart();

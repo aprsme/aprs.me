@@ -226,8 +226,17 @@ export class TrailManager {
       }
     }
 
-    // Defer trail visualization to batch multiple updates into one frame
+    // Defer trail visualization to batch multiple updates into one frame.
+    // The common case — a live append continuing the last segment — extends
+    // the existing polyline instead of rebuilding all segments/listeners.
     if (this.showTrails) {
+      if (
+        !isDuplicate &&
+        trailState.trail &&
+        this.tryExtendTrail(trailState)
+      ) {
+        return;
+      }
       this.scheduleTrailUpdate(baseCallsign, isHistoricalDot);
     }
   }
@@ -544,6 +553,59 @@ export class TrailManager {
 
       trailState.dots = [];
     }
+  }
+
+  // Fast path for a live append that continues the last drawn segment:
+  // returns true when the new last position was pushed onto the existing
+  // polyline, false when a full rebuild is required (hop, insert mid-trail,
+  // no drawable trail). Mutates nothing on the false path.
+  private tryExtendTrail(trailState: TrailState): boolean {
+    const trail = trailState.trail;
+    const positions = trailState.positions;
+    // hasLayer(): a polyline removed from the layer but still referenced in
+    // state would absorb appends forever — the visible trail could never
+    // re-draw because this fast path always returns true for it.
+    if (!trail || positions.length < 2 || !this.trailLayer.hasLayer(trail)) {
+      return false;
+    }
+
+    const last = positions[positions.length - 1];
+    const prev = positions[positions.length - 2];
+    if (!isValidCoordinate(last.lat, last.lng)) return false;
+
+    const hop = this.calculateDistance(prev.lat, prev.lng, last.lat, last.lng);
+    if (hop > this.maxHopDistance) return false;
+
+    const latlngs = trail.getLatLngs();
+    if (!Array.isArray(latlngs) || latlngs.length === 0) return false;
+    const lastSeg = latlngs[latlngs.length - 1];
+    if (!Array.isArray(lastSeg) || lastSeg.length === 0) return false;
+
+    // The new point only counts as an extension when the stored prev matches
+    // the polyline's current endpoint; a mid-list insert or filtered point
+    // would silently corrupt the line otherwise.
+    const end = lastSeg[lastSeg.length - 1];
+    const unwrappedPrevLng =
+      prev.lng + Math.round((end.lng - prev.lng) / 360) * 360;
+    if (
+      Math.abs(end.lat - prev.lat) > 1e-9 ||
+      Math.abs(end.lng - unwrappedPrevLng) > 1e-9
+    ) {
+      return false;
+    }
+
+    // Keep appended longitudes in the same unwrapped frame as the drawn
+    // segment (antimeridian-crossing trails store shifted lngs).
+    const unwrappedLng =
+      last.lng + Math.round((end.lng - last.lng) / 360) * 360;
+
+    // Leaflet's addLatLng appends to the FIRST segment of a multi-polyline —
+    // the endpoint we just validated lives on the LAST one. Mutate it
+    // directly so an antimeridian-split trail doesn't grow a phantom leg off
+    // segment zero.
+    (lastSeg as unknown[]).push(L.latLng(last.lat, unwrappedLng));
+    trail.setLatLngs(latlngs as L.LatLngExpression[][]);
+    return true;
   }
 
   private findNearestPositionWithPath(

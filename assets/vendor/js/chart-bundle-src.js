@@ -99,7 +99,20 @@
             return isNaN(value) ? null : value.getTime();
           },
           format: function(time, format) {
-            return new Date(time).toLocaleString();
+            // Honor the requested displayFormat (e.g. "HH:mm"); falling back
+            // to toLocaleString() made every tick a full locale date string.
+            const d = new Date(time);
+            const pad = (n) => String(n).padStart(2, "0");
+            if (!format) {
+              return d.toLocaleString();
+            }
+            return format
+              .replace(/yyyy/, String(d.getFullYear()))
+              .replace(/MMM/, d.toLocaleString("en-GB", { month: "short" }))
+              .replace(/dd/, pad(d.getDate()))
+              .replace(/HH/, pad(d.getHours()))
+              .replace(/mm/, pad(d.getMinutes()))
+              .replace(/\bd\b/, String(d.getDate()));
           },
           add: function(time, amount, unit) {
             switch (unit) {

@@ -87,9 +87,6 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
           PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
         end
 
-      # Still subscribe to bad packets (they don't have location)
-      :ok = PubSub.subscribe(Aprsme.PubSub, "bad_packets")
-
       cleanup_timer = Process.send_after(self(), :cleanup_old_packets, 60_000)
 
       # Register the actual initial viewport.

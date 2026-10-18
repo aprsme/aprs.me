@@ -146,6 +146,35 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     |> Enum.take(100)
   end
 
+  # Deterministic row id for the template: stored packets carry :id, live
+  # payloads may not. System.unique_integer per render made morphdom destroy
+  # and recreate those rows on every flush, losing row state.
+  def packet_row_id(packet) do
+    # Stored packets arrive as atom-keyed structs; live broadcast payloads are
+    # string-keyed plain maps. Normalize to string keys once so the row-id and
+    # fallback-key paths don't each probe both key types.
+    normalized =
+      packet
+      |> then(fn p -> if is_struct(p), do: Map.from_struct(p), else: p end)
+      |> Map.new(fn {k, v} -> {to_string(k), v} end)
+
+    normalized["id"] || stable_packet_key(normalized)
+  end
+
+  defp stable_packet_key(packet) do
+    seed =
+      Enum.join(
+        [
+          packet["sender"],
+          packet["raw_packet"],
+          inspect(SharedPacketUtils.get_received_at(packet))
+        ],
+        "|"
+      )
+
+    :sha256 |> :crypto.hash(seed) |> Base.encode16(case: :lower) |> binary_part(0, 16)
+  end
+
   defp get_timestamp_microseconds(%DateTime{} = dt), do: DateTime.to_unix(dt, :microsecond)
 
   defp get_timestamp_microseconds(packet) when is_map(packet) do

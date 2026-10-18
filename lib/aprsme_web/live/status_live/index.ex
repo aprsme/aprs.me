@@ -45,8 +45,10 @@ defmodule AprsmeWeb.StatusLive.Index do
 
     _ =
       Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+        # Share the 10s-cached status so N viewers don't each hit the
+        # cluster status path 12×/min.
         try do
-          status = get_aprs_status()
+          status = get_cached_aprs_status()
           send(self_pid, {:status_updated, status})
         rescue
           error ->
@@ -103,7 +105,7 @@ defmodule AprsmeWeb.StatusLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="mx-auto max-w-4xl p-4 sm:px-6 lg:px-8">
+    <.page_container max_width="max-w-4xl">
       <div class="bg-white shadow-sm sm:rounded-lg dark:bg-gray-800/50 dark:shadow-none dark:outline dark:-outline-offset-1 dark:outline-white/10">
         <div class="px-6 py-8">
           <div class="flex justify-between items-center mb-6">
@@ -392,7 +394,7 @@ defmodule AprsmeWeb.StatusLive.Index do
           <% end %>
         </div>
       </div>
-    </div>
+    </.page_container>
     """
   end
 

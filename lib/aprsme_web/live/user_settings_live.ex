@@ -2,7 +2,7 @@ defmodule AprsmeWeb.UserSettingsLive do
   @moduledoc false
   use AprsmeWeb, :live_view
 
-  import AprsmeWeb.CoreComponents, only: [translate_error: 1, simple_form: 1]
+  import AprsmeWeb.CoreComponents, only: [translate_error: 1, simple_form: 1, page_container: 1]
 
   alias Aprsme.Accounts
   alias AprsmeWeb.Plugs.RateLimiter
@@ -14,7 +14,7 @@ defmodule AprsmeWeb.UserSettingsLive do
   def render(assigns) do
     ~H"""
     <div class="min-h-screen bg-gray-50 py-12 dark:bg-gray-900">
-      <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <.page_container max_width="max-w-4xl" class="!py-0">
         <div class="text-center mb-8">
           <h1 class="text-4xl font-bold text-gray-900 dark:text-white">Account Settings</h1>
           <p class="mt-2 text-gray-500 dark:text-gray-400">Update your email address, callsign, and password</p>
@@ -374,7 +374,7 @@ defmodule AprsmeWeb.UserSettingsLive do
             </.simple_form>
           </div>
         </div>
-      </div>
+      </.page_container>
     </div>
     """
   end

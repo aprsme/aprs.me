@@ -31,6 +31,10 @@ defmodule AprsmeWeb.InfoLive.Show do
   # open indefinitely.
   @aggregation_statement_timeout_ms 15_000
 
+  # Live packet broadcasts are debounced to one reload per window so a busy
+  # callsign can't drive a DB read + neighbor query per packet.
+  @flush_interval_ms 300
+
   # APRS Q-construct descriptions (APRS-IS codes)
   @q_constructs %{
     "qAC" => "qAC (APRS-IS connection)",
@@ -102,6 +106,8 @@ defmodule AprsmeWeb.InfoLive.Show do
 
     socket =
       socket
+      |> put_private(:packet_buffer, [])
+      |> put_private(:flush_timer, nil)
       |> assign(:callsign, normalized_callsign)
       |> assign(:packet, packet)
       |> assign(:neighbors, neighbors)
@@ -144,9 +150,18 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   @impl true
   def handle_info({:postgres_packet, packet}, socket) do
-    # Since we're subscribed to callsign-specific topic, no need to filter
-    # The packet from PostgreSQL notify already contains all fields
-    process_packet_update(packet, socket)
+    # Buffer rather than re-querying per packet: a busy callsign (digipeater)
+    # would otherwise trigger a DB read + neighbor query for every broadcast.
+    socket = update_in(socket.private.packet_buffer, &[packet | &1])
+    socket = ensure_flush_timer(socket)
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info(:flush_packets, socket) do
+    socket = put_private(socket, :packet_buffer, [])
+    socket = put_private(socket, :flush_timer, nil)
+    process_packet_update(:latest, socket)
   end
 
   @impl true
@@ -160,11 +175,16 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp process_packet_update(incoming_packet, socket) do
-    Logger.debug(
-      "InfoLive received packet update for #{socket.assigns.callsign}: #{inspect(Map.get(incoming_packet, "raw_packet"))}"
-    )
+  defp ensure_flush_timer(socket) do
+    if socket.private[:flush_timer] do
+      socket
+    else
+      timer = Process.send_after(self(), :flush_packets, @flush_interval_ms)
+      put_private(socket, :flush_timer, timer)
+    end
+  end
 
+  defp process_packet_update(_incoming_packet, socket) do
     new_packet = get_latest_packet(socket.assigns.callsign)
     new_packet = if new_packet, do: SharedPacketHandler.enrich_with_device_info(new_packet)
 

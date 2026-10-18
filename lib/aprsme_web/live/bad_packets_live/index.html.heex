@@ -1,4 +1,4 @@
-<div class="container mx-auto px-4 py-8">
+<.page_container>
   <div class="mb-6">
     <h1 class="text-xl font-bold leading-7 sm:text-2xl">{gettext("Bad packets")}</h1>
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -12,7 +12,7 @@
     <div class="px-6 py-6">
       <div class="flex items-center justify-between mb-4">
         <span class="text-sm text-gray-500 dark:text-gray-400">
-          {gettext("Auto-refreshes every 5 seconds")}
+          {gettext("Auto-refreshes as new bad packets arrive")}
         </span>
         <%= if @loading do %>
           <span class="flex items-center gap-2 text-sm text-indigo-600 dark:text-indigo-400">
@@ -35,7 +35,7 @@
       </div>
 
       <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
           <caption class="sr-only">{gettext("Packets that failed to parse, newest first")}</caption>
           <thead>
             <tr>
@@ -110,4 +110,4 @@
       </div>
     </div>
   <% end %>
-</div>
+</.page_container>

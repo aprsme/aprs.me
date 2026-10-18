@@ -166,39 +166,62 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   defp do_tracked_packet?(nil, _packet, _callsign, _threshold), do: false
 
   defp do_tracked_packet?(sender, packet, callsign, threshold) do
-    received_at = packet_received_at(packet)
+    case normalized_received_at(packet) do
+      nil ->
+        false
 
-    String.upcase(sender) == String.upcase(callsign) &&
-      DateTime.compare(received_at, threshold) != :lt
+      received_at ->
+        String.upcase(sender) == String.upcase(callsign) &&
+          DateTime.compare(received_at, threshold) != :lt
+    end
   end
 
   defp push_trail_line(socket, callsign, packets) do
+    points = packets |> Enum.map(&trail_point/1) |> Enum.reject(&is_nil/1)
+
     LiveView.push_event(socket, "show_trail_line", %{
       callsign: callsign,
-      points: Enum.map(packets, &trail_point/1)
+      points: points
     })
   end
 
   defp trail_point(packet) do
     lat = PacketUtils.get_packet_field(packet, :lat)
     lon = PacketUtils.get_packet_field(packet, :lon)
-    received_at = packet_received_at(packet)
 
-    %{
-      lat: Aprsme.EncodingUtils.to_float(lat) || 0.0,
-      lng: Aprsme.EncodingUtils.to_float(lon) || 0.0,
-      timestamp: DateTime.to_iso8601(received_at)
-    }
+    case normalized_received_at(packet) do
+      nil ->
+        nil
+
+      received_at ->
+        %{
+          lat: Aprsme.EncodingUtils.to_float(lat) || 0.0,
+          lng: Aprsme.EncodingUtils.to_float(lon) || 0.0,
+          timestamp: DateTime.to_iso8601(received_at)
+        }
+    end
   end
 
   defp packet_received_at(packet) do
     PacketUtils.get_packet_field(packet, :received_at)
   end
 
+  # Live packets may carry a NaiveDateTime (or none at all); normalize so the
+  # DateTime operations below never crash the LiveView. Packets without a
+  # usable timestamp are not tracked and contribute no trail point.
+  defp normalized_received_at(packet) do
+    case packet_received_at(packet) do
+      %DateTime{} = dt -> dt
+      %NaiveDateTime{} = naive -> DateTime.from_naive!(naive, "Etc/UTC")
+      _other -> nil
+    end
+  end
+
   defp packet_timestamp(packet) do
-    packet
-    |> packet_received_at()
-    |> DateTime.to_unix(:microsecond)
+    case normalized_received_at(packet) do
+      nil -> 0
+      received_at -> DateTime.to_unix(received_at, :microsecond)
+    end
   end
 
   defp trail_packet_key(packet) do

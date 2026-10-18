@@ -33,25 +33,16 @@ defmodule AprsmeWeb.CoreComponents do
   def icon(%{name: name, outline: outline, class: class} = assigns) do
     style = if outline, do: "outline", else: "solid"
 
-    path =
-      Path.join([
-        :aprsme |> :code.priv_dir() |> to_string(),
-        "heroicons/24",
-        style,
-        name <> ".svg"
-      ])
-
     svg =
-      case File.read(path) do
-        {:ok, contents} ->
-          # Insert class attribute if not present
+      case Map.get(icons(style), name) do
+        nil ->
+          "<!-- icon not found: #{name} -->"
+
+        contents ->
           # SVG is from trusted vendored heroicons, safe to modify and render
           Regex.replace(~r/<svg([^>]*?)>/, contents, fn _, attrs ->
             add_class_to_svg_tag(attrs, class)
           end)
-
-        _ ->
-          "<!-- icon not found: #{name} -->"
       end
 
     assigns = assign(assigns, :svg, Phoenix.HTML.raw(svg))
@@ -59,6 +50,42 @@ defmodule AprsmeWeb.CoreComponents do
     ~H"""
     {@svg}
     """
+  end
+
+  # Vendored SVGs are memoized into :persistent_term on first use — icon/1
+  # renders on every flash/error/title, so a File.read per call was disk I/O
+  # in the render path. Runtime memoization (not a compile-time literal) is
+  # deliberate: the release Dockerfile compiles before `COPY priv`, so a
+  # compile-time File.cwd!() read would build an image with no icons.
+  defp icons(style) do
+    case :persistent_term.get({__MODULE__, :icons}, :undefined) do
+      :undefined -> load_icons(style)
+      cached -> Map.get(cached, style, %{})
+    end
+  end
+
+  defp load_icons(style) do
+    loaded =
+      for style <- ~w(outline solid), into: %{} do
+        dir =
+          Path.join([
+            Application.app_dir(:aprsme),
+            "priv",
+            "heroicons",
+            "24",
+            style
+          ])
+
+        svgs =
+          for path <- Path.wildcard(Path.join(dir, "*.svg")), into: %{} do
+            {Path.basename(path, ".svg"), File.read!(path)}
+          end
+
+        {style, svgs}
+      end
+
+    :persistent_term.put({__MODULE__, :icons}, loaded)
+    Map.get(loaded, style, %{})
   end
 
   @doc """
@@ -87,9 +114,11 @@ defmodule AprsmeWeb.CoreComponents do
       phx-mounted={@autoshow && show("##{@id}")}
       role="alert"
       class={[
-        "fixed hidden top-2 right-2 w-80 sm:w-96 z-[9999] rounded-lg p-3 shadow-md shadow-zinc-900/5 ring-1",
-        @kind == :info && "bg-emerald-50 text-emerald-800 ring-emerald-500 fill-cyan-900",
-        @kind == :error && "bg-rose-50 p-3 text-rose-900 shadow-md ring-rose-500 fill-rose-900"
+        "fixed hidden top-2 right-2 w-80 sm:w-96 z-[9999] rounded-lg p-3 shadow-md shadow-zinc-900/5 ring-1 dark:shadow-none",
+        @kind == :info &&
+          "bg-emerald-50 text-emerald-800 ring-emerald-500 fill-emerald-900 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-400/40",
+        @kind == :error &&
+          "bg-rose-50 p-3 text-rose-900 shadow-md ring-rose-500 fill-rose-900 dark:bg-rose-950 dark:text-rose-200 dark:ring-rose-400/40"
       ]}
       {@rest}
     >
@@ -107,6 +136,27 @@ defmodule AprsmeWeb.CoreComponents do
       >
         <.icon name="x-mark" outline={false} class="h-5 w-5 stroke-current opacity-40 group-hover:opacity-70" />
       </button>
+    </div>
+    """
+  end
+
+  @doc """
+  Standard page shell — one centered container every content page shares so
+  widths, gutters, and vertical rhythm stop diverging page to page.
+
+  ## Examples
+
+      <.page_container>...</.page_container>
+      <.page_container max_width="max-w-4xl" class="my-4">...</.page_container>
+  """
+  attr :max_width, :string, default: "max-w-7xl"
+  attr :class, :string, default: ""
+  slot :inner_block, required: true
+
+  def page_container(assigns) do
+    ~H"""
+    <div class={["mx-auto px-4 sm:px-6 lg:px-8 py-8", @max_width, @class]}>
+      {render_slot(@inner_block)}
     </div>
     """
   end
@@ -216,7 +266,7 @@ defmodule AprsmeWeb.CoreComponents do
               phx-click-away={collapse_menu_js("#mobile-menu", "#mobile-menu-button")}
               phx-window-keydown={collapse_menu_js("#mobile-menu", "#mobile-menu-button")}
               phx-key="escape"
-              class="hidden absolute right-0 z-10 mt-2 w-56 origin-top-right rounded-md bg-gray-800 py-2 shadow-lg ring-1 ring-white/10"
+              class="hidden absolute right-0 z-[1100] mt-2 w-56 origin-top-right rounded-md bg-gray-800 py-2 shadow-lg ring-1 ring-white/10"
             >
               <nav aria-label={gettext("Main")}>
                 <.navigation variant={:vertical} current_user={@current_user} current_path={@current_path} />
@@ -256,7 +306,7 @@ defmodule AprsmeWeb.CoreComponents do
         phx-window-keydown={collapse_menu_js("#theme-menu", "#theme-menu-button")}
         phx-key="escape"
         aria-labelledby="theme-menu-button"
-        class="hidden absolute right-0 z-10 mt-2 w-48 origin-top-right rounded-md bg-gray-800 py-1 shadow-lg ring-1 ring-white/10"
+        class="hidden absolute right-0 z-[1100] mt-2 w-48 origin-top-right rounded-md bg-gray-800 py-1 shadow-lg ring-1 ring-white/10"
       >
         <button
           type="button"
@@ -264,6 +314,7 @@ defmodule AprsmeWeb.CoreComponents do
             JS.dispatch("phx:set-theme", detail: %{theme: "light"})
             |> collapse_menu_js("#theme-menu", "#theme-menu-button")
           }
+          data-theme-choice="light"
           class="flex w-full items-center gap-3 px-4 py-2 text-sm text-gray-200 hover:bg-white/5"
         >
           <svg class="h-4 w-4" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20">
@@ -281,6 +332,7 @@ defmodule AprsmeWeb.CoreComponents do
             JS.dispatch("phx:set-theme", detail: %{theme: "dark"})
             |> collapse_menu_js("#theme-menu", "#theme-menu-button")
           }
+          data-theme-choice="dark"
           class="flex w-full items-center gap-3 px-4 py-2 text-sm text-gray-200 hover:bg-white/5"
         >
           <svg class="h-4 w-4" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20">
@@ -294,6 +346,7 @@ defmodule AprsmeWeb.CoreComponents do
             JS.dispatch("phx:set-theme", detail: %{theme: "auto"})
             |> collapse_menu_js("#theme-menu", "#theme-menu-button")
           }
+          data-theme-choice="auto"
           class="flex w-full items-center gap-3 px-4 py-2 text-sm text-gray-200 hover:bg-white/5"
         >
           <svg class="h-4 w-4" aria-hidden="true" fill="currentColor" viewBox="0 0 20 20">
@@ -475,9 +528,18 @@ defmodule AprsmeWeb.CoreComponents do
     current_path not in @static_root_paths and Regex.match?(@callsign_path_regex, current_path)
   end
 
-  defp add_class_to_svg_tag(attrs, class) do
+  defp add_class_to_svg_tag(attrs, nil), do: "<svg#{attrs}>"
+
+  defp add_class_to_svg_tag(attrs, class) when is_binary(attrs) do
+    # Merge into an existing class attribute rather than dropping the caller's
+    # class — a vendored SVG that already declares one used to swallow it.
     if String.contains?(attrs, "class=") do
-      "<svg#{attrs}>"
+      merged =
+        Regex.replace(~r/class="([^"]*)"/, attrs, fn _, existing ->
+          ~s(class="#{class} #{existing}")
+        end)
+
+      "<svg#{merged}>"
     else
       "<svg class=\"#{class}\"#{attrs}>"
     end

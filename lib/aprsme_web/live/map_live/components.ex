@@ -178,8 +178,20 @@ defmodule AprsmeWeb.MapLive.Components do
       }
 
       [data-theme="dark"] .slideover-panel {
-        background: rgb(15 23 42); /* slate-900 */
+        background: rgb(17 24 39); /* gray-900 — matches body dark surface */
         box-shadow: -4px 0 16px rgba(0, 0, 0, 0.3);
+      }
+
+      [data-theme="dark"] .locate-button,
+      [data-theme="dark"] .slideover-toggle {
+        background: rgb(31 41 55); /* gray-800 */
+        color: #e5e7eb;
+        border-color: rgba(255, 255, 255, 0.1);
+      }
+
+      [data-theme="dark"] .locate-button:hover,
+      [data-theme="dark"] .slideover-toggle:hover {
+        background: rgb(55 65 81); /* gray-700 */
       }
 
       /* Ensure proper box-sizing for all children */

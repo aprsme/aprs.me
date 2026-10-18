@@ -66,17 +66,28 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
       {:accept, state} ->
         new_buffer = [packet | state.buffer]
         new_size = state.buffer_size + 1
-        state = cancel_timer(state)
 
         if new_size >= @batch_size do
+          # Flushing cancels the pending timer so a stale timeout cannot fire
+          # against the next batch.
+          state = cancel_timer(state)
           process_batch(new_buffer, state.parent_pid)
           {:noreply, %{state | buffer: [], buffer_size: 0, timer_ref: nil}}
         else
-          timer_ref = :erlang.start_timer(@batch_timeout, self(), :batch_timeout)
-          {:noreply, %{state | buffer: new_buffer, buffer_size: new_size, timer_ref: timer_ref}}
+          state = maybe_start_timer(state)
+          {:noreply, %{state | buffer: new_buffer, buffer_size: new_size}}
         end
     end
   end
+
+  # Start the window timer only when the buffer transitions from empty.
+  # Re-arming it on every append lets a steady trickle reset the window
+  # indefinitely and buffer packets without ever flushing.
+  defp maybe_start_timer(%{buffer_size: 0} = state) do
+    %{state | timer_ref: :erlang.start_timer(@batch_timeout, self(), :batch_timeout)}
+  end
+
+  defp maybe_start_timer(state), do: state
 
   @impl true
   def handle_info({:timeout, timer_ref, :batch_timeout}, %{timer_ref: timer_ref} = state) do

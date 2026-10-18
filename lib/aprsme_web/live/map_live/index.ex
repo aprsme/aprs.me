@@ -236,14 +236,15 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
-  # When the map is live: always sweep expired markers, but reload history only
-  # when the window actually changed. Self-issued patches from update_map_state
-  # already trigger a reload through the bounds update, so an unconditional
-  # send here duplicated every pan's historical query.
+  # Historical packets reload only when the window actually changed; expired
+  # markers are swept by the recurring 60s cleanup timer scheduled in
+  # Subscriptions.setup and rescheduled in handle_cleanup_old_packets, so a pan
+  # or patch never needs an immediate O(n) sweep. Self-issued patches from
+  # update_map_state already trigger a reload through the bounds update, so an
+  # unconditional send here duplicated every pan's historical query.
   defp maybe_reload_after_params(socket, hist_changed) do
-    if socket.assigns[:map_ready] do
-      send(self(), :cleanup_old_packets)
-      if hist_changed, do: send(self(), :reload_historical_packets)
+    if socket.assigns[:map_ready] and hist_changed do
+      send(self(), :reload_historical_packets)
     end
 
     socket
@@ -886,7 +887,7 @@ defmodule AprsmeWeb.MapLive.Index do
               </label>
               <form
                 phx-submit="track_callsign"
-                phx-change="track_callsign_form"
+                phx-change="update_callsign"
                 id="track-callsign-form"
                 class="space-y-2"
               >
@@ -896,7 +897,6 @@ defmodule AprsmeWeb.MapLive.Index do
                     type="text"
                     name="callsign"
                     value={@tracked_callsign || @overlay_callsign}
-                    phx-change="update_callsign"
                     placeholder={gettext("Enter callsign...")}
                     class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 uppercase dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
                   />

@@ -162,7 +162,26 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     # Fetch updated data only once
     weather_packet = get_latest_weather_packet(socket.assigns.callsign)
     {start_time, end_time} = default_time_range()
-    weather_history = get_weather_history(socket.assigns.callsign, start_time, end_time)
+
+    # Append-only merge: refetch only samples newer than the newest row we
+    # already hold. Without the cutoff every broadcast re-scanned and
+    # re-encoded up to 500 rows to send the chart one new point.
+    current_history = Map.get(socket.assigns, :weather_history) || []
+
+    cutoff =
+      case List.first(current_history) do
+        %{received_at: %DateTime{} = dt} -> dt
+        _ -> start_time
+      end
+
+    new_rows = get_weather_history(socket.assigns.callsign, cutoff, end_time)
+    known_ids = MapSet.new(Enum.map(current_history, & &1.id))
+
+    weather_history =
+      new_rows
+      |> Enum.reject(fn row -> MapSet.member?(known_ids, row.id) end)
+      |> Enum.concat(current_history)
+      |> Enum.take(500)
 
     # Get locale from socket assigns
     locale = Map.get(socket.assigns, :locale, "en")

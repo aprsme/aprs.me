@@ -6,11 +6,11 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Ensure map takes full height on mobile */
+/* Map element is #aprs-map (see map_live/components.ex); the layout flex
+ * column already gives it the remaining height below the header — no magic
+ * -56px offset needed. */
 @media (max-width: 1023px) {
-  #map {
-    height: calc(100vh - 56px);
-    height: calc(100dvh - 56px); /* Dynamic viewport height for mobile browsers */
+  #aprs-map {
     touch-action: pan-x pan-y;
   }
 
@@ -44,18 +44,13 @@ html, body {
   }
 
   /* Safe area insets for devices with notches */
-  #map {
+  #aprs-map {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
 /* Landscape mode optimizations */
 @media (max-width: 1023px) and (orientation: landscape) {
-  #map {
-    height: calc(100vh - 40px);
-    height: calc(100dvh - 40px);
-  }
-
   .leaflet-control-zoom {
     transform: scale(0.9);
   }

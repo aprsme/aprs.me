@@ -410,7 +410,7 @@ defmodule AprsmeWeb.ApiDocsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="container mx-auto max-w-6xl py-8">
+    <.page_container max_width="max-w-6xl">
       <div class="mb-8">
         <h1 class="text-4xl font-bold mb-4">APRS.me API Documentation</h1>
         <p class="text-lg text-gray-500 dark:text-gray-400">
@@ -500,7 +500,7 @@ defmodule AprsmeWeb.ApiDocsLive do
             <div class="mb-4">
               <h3 class="text-lg font-medium mb-2">Parameters</h3>
               <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+                <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
                   <thead class="text-left text-sm font-semibold text-gray-900 dark:text-white">
                     <tr>
                       <th class="px-3 py-3.5">Parameter</th>
@@ -509,7 +509,7 @@ defmodule AprsmeWeb.ApiDocsLive do
                       <th class="px-3 py-3.5">Description</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody class="divide-y divide-gray-200 dark:divide-white/10">
                     <tr>
                       <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
                         callsign
@@ -583,7 +583,7 @@ defmodule AprsmeWeb.ApiDocsLive do
             <div class="mb-4">
               <h3 class="text-lg font-medium mb-2">Parameters</h3>
               <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+                <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
                   <thead class="text-left text-sm font-semibold text-gray-900 dark:text-white">
                     <tr>
                       <th class="px-3 py-3.5">Parameter</th>
@@ -592,7 +592,7 @@ defmodule AprsmeWeb.ApiDocsLive do
                       <th class="px-3 py-3.5">Description</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                  <tbody class="divide-y divide-gray-200 dark:divide-white/10">
                     <tr>
                       <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
                         lat
@@ -687,7 +687,7 @@ defmodule AprsmeWeb.ApiDocsLive do
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">Response Fields</h2>
             <div class="overflow-x-auto">
-              <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+              <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
                 <thead class="text-left text-sm font-semibold text-gray-900 dark:text-white">
                   <tr>
                     <th class="px-3 py-3.5">Field</th>
@@ -695,7 +695,7 @@ defmodule AprsmeWeb.ApiDocsLive do
                     <th class="px-3 py-3.5">Description</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-gray-200 dark:divide-white/10">
                   <tr>
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">id</td>
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">string (UUID)</td>
@@ -787,14 +787,14 @@ defmodule AprsmeWeb.ApiDocsLive do
           <div class="px-6 py-8">
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">HTTP Status Codes</h2>
             <div class="overflow-x-auto">
-              <table class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+              <table class="min-w-full divide-y divide-gray-200 dark:divide-white/10">
                 <thead class="text-left text-sm font-semibold text-gray-900 dark:text-white">
                   <tr>
                     <th class="px-3 py-3.5">Status Code</th>
                     <th class="px-3 py-3.5">Description</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                <tbody class="divide-y divide-gray-200 dark:divide-white/10">
                   <tr>
                     <td class="whitespace-nowrap px-3 py-4 text-sm font-mono text-green-600 dark:text-green-400">200 OK</td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
@@ -1045,7 +1045,7 @@ defmodule AprsmeWeb.ApiDocsLive do
           </div>
         </div>
       </div>
-    </div>
+    </.page_container>
     """
   end
 end

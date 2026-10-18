@@ -1,5 +1,4 @@
 @import "tailwindcss" source(none);
-@source "../css";
 @source "../js";
 @source "../../lib/aprsme_web";
 

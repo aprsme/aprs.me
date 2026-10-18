@@ -43,6 +43,7 @@ export interface LiveViewHookContext {
   pendingMarkers?: MarkerData[];
   initializationTimeout?: ReturnType<typeof setTimeout>;
   labelRestackScheduled?: boolean;
+  historicalEvictionQueue?: string[];
 }
 
 export interface MarkerData {

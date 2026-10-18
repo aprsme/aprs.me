@@ -1,4 +1,4 @@
-<div class="container mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+<.page_container>
   <div class="mb-6">
     <h1 class="text-xl font-bold leading-7 sm:text-2xl">{gettext("Live packets")}</h1>
     <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -6,7 +6,7 @@
     </p>
   </div>
   <p class="sr-only" aria-live="polite" role="status">
-    {ngettext("Showing %{count} packet", "Showing %{count} packets", @packet_count)}
+    {ngettext("Showing %{count} packet", "Showing %{count} packets", @announced_packet_count)}
   </p>
   <div class="bg-white shadow-xs sm:rounded-lg ring-1 ring-gray-950/5 dark:bg-gray-800/50 dark:shadow-none dark:ring-white/10">
     <div class="px-6 py-6">
@@ -44,7 +44,7 @@
               </th>
             </tr>
           </thead>
-          <tbody id="packets-table-body" phx-update="stream" class="divide-y divide-gray-100 dark:divide-white/5">
+          <tbody id="packets-table-body" phx-update="stream" class="divide-y divide-gray-200 dark:divide-white/10">
             <tr :for={{id, packet} <- @streams.packets} id={id} class="even:bg-gray-50 dark:even:bg-white/[0.025]">
               <td class="whitespace-nowrap py-3 pr-3">
                 <.link
@@ -125,4 +125,4 @@
       <p class="text-gray-500 dark:text-gray-400">{gettext("Packets will appear here as they are received.")}</p>
     </div>
   <% end %>
-</div>
+</.page_container>

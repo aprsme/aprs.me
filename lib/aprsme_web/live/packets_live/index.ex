@@ -30,8 +30,12 @@ defmodule AprsmeWeb.PacketsLive.Index do
      socket
      |> put_private(:packet_buffer, [])
      |> put_private(:flush_timer, nil)
+     |> put_private(:last_announce_at, nil)
      |> assign(:page_title, gettext("Live packets"))
      |> assign(:packet_count, 0)
+     # Throttled mirror of packet_count for the sr-only aria-live region —
+     # announcing every 150ms flush buries screen readers in chatter.
+     |> assign(:announced_packet_count, 0)
      |> stream(:packets, [], at: 0)}
   end
 
@@ -68,7 +72,23 @@ defmodule AprsmeWeb.PacketsLive.Index do
     # be counted directly.
     socket = update(socket, :packet_count, &min(&1 + length(packets), @max_stream_size))
 
+    socket = maybe_announce_count(socket)
+
     {:noreply, socket}
+  end
+
+  # Refresh the announced count at most once every 5s regardless of flush rate.
+  defp maybe_announce_count(socket) do
+    now = System.monotonic_time(:second)
+    last = socket.private.last_announce_at
+
+    if is_nil(last) or now - last >= 5 do
+      socket
+      |> put_private(:last_announce_at, now)
+      |> assign(:announced_packet_count, socket.assigns.packet_count)
+    else
+      socket
+    end
   end
 
   defp ensure_flush_timer(socket) do

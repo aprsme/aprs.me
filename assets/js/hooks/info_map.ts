@@ -42,29 +42,46 @@ export const InfoMap = {
       return;
     }
 
+    // A gone container means the el was swapped — tear the old map down
+    // before re-initializing or its listeners/tile cache leak. `_container`
+    // is Leaflet's private field, checked structurally rather than cast.
+    const container =
+      this.map &&
+      typeof this.map === "object" &&
+      "_container" in this.map
+        ? this.map._container
+        : undefined;
+
     if (
       !this.map ||
-      !(this.map as any)._container ||
-      !(this.map as any)._container.parentNode
+      !(container instanceof HTMLElement) ||
+      !container.parentNode
     ) {
+      if (this.map) {
+        this.map.remove();
+        this.map = null;
+        this.marker = null;
+      }
       initializeMap.call(this);
       return;
     }
 
     if (this.marker) {
       const currentPos = this.marker.getLatLng();
-      if (
+      const positionChanged =
         Math.abs(currentPos.lat - lat) > POSITION_EPSILON ||
-        Math.abs(currentPos.lng - lon) > POSITION_EPSILON
-      ) {
+        Math.abs(currentPos.lng - lon) > POSITION_EPSILON;
+
+      if (positionChanged) {
         this.marker.setLatLng([lat, lon]);
-
-        this.marker.setPopupContent(
-          `<strong>${escapeHtml(callsign)}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
-        );
-
         this.map!.panTo([lat, lon], { animate: true, duration: 1 });
       }
+
+      // Popup content reflects the latest callsign/position even when the
+      // position itself didn't move.
+      this.marker.setPopupContent(
+        `<strong>${escapeHtml(callsign)}</strong><br/>Lat: ${lat.toFixed(6)}<br/>Lon: ${lon.toFixed(6)}`,
+      );
 
       if (symbolHtml !== this.lastSymbolHtml) {
         const markerIcon = createMarkerIcon(symbolHtml);

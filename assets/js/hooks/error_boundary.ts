@@ -95,7 +95,9 @@ function isErrorInComponent(
     return true;
   }
 
-  // Fallback heuristic: a hook name appearing in the stack trace.
+  // Script errors target window, so containment rarely fires. Fall back to
+  // the stack: an error inside a phx-hook of this boundary will carry the
+  // hook's registered name OR the bundle file that owns it.
   if (error.stack) {
     const hooks = this.el.querySelectorAll("[phx-hook]");
     for (const hook of hooks) {
@@ -103,6 +105,10 @@ function isErrorInComponent(
       if (hookName && error.stack.includes(hookName)) {
         return true;
       }
+    }
+    // Minified builds hide hook names, but bundle filenames survive in stacks.
+    if (/(map-bundle|chart-bundle|app\.js|core-bundle)/.test(error.stack)) {
+      return true;
     }
   }
 

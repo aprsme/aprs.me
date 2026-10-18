@@ -219,6 +219,17 @@ const applyTheme = (theme: string | null) => {
   }
 };
 
+// Reflect the stored choice on the theme menu so the active item is marked.
+const markActiveTheme = (theme: string) => {
+  document
+    .querySelectorAll<HTMLElement>("#theme-menu [data-theme-choice]")
+    .forEach((btn) => {
+      const active = btn.dataset.themeChoice === theme;
+      btn.setAttribute("aria-current", active ? "true" : "false");
+      btn.classList.toggle("font-semibold", active);
+      btn.classList.toggle("bg-white/5", active);
+    });
+};
 const getStoredTheme = (): string => {
   try {
     return localStorage.getItem("theme") || "auto";
@@ -237,6 +248,7 @@ const setStoredTheme = (theme: string) => {
 
 // Apply initial theme from localStorage
 applyTheme(getStoredTheme());
+markActiveTheme(getStoredTheme());
 
 const colorSchemeQuery = window.matchMedia
   ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -247,6 +259,7 @@ window.addEventListener("phx:set-theme", ((e: CustomEvent<{ theme: string }>) =>
   const theme = e.detail.theme;
   applyTheme(theme);
   setStoredTheme(theme);
+  markActiveTheme(theme);
   window.dispatchEvent(new CustomEvent("themeChanged"));
 }) as EventListener);
 
