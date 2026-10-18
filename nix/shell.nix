@@ -3,6 +3,20 @@
   stdenv,
   mkShell,
   writeShellScriptBin,
+  # mkShell prepends stdenv's tools (GNU coreutils, gnugrep, gnused, gawk,
+  # findutils, diffutils, ...) to PATH, which shadows macOS builtins like
+  # cp/grep/sed with incompatible GNU versions. Scrubbed in shellHook below.
+  coreutils,
+  gnugrep,
+  gnused,
+  gawk,
+  findutils,
+  diffutils,
+  patch,
+  gnutar,
+  gzip,
+  bzip2,
+  xz,
   # Elixir/Erlang
   elixir,
   # Databases
@@ -199,86 +213,104 @@ mkShell {
 
   # Environment variables
   shellHook = ''
-    # Color codes
-    GREEN='\033[0;32m'
-    BLUE='\033[0;34m'
-    NC='\033[0m' # No Color
+        # Undo mkShell's stdenv PATH prepend so macOS tools win for interactive
+        # use (BSD cp/grep/sed semantics). nix-added deps like go/git stay.
+        # Split/rejoin on ':' -- a naive string replace corrupts sibling store paths.
+        _newpath=""
+        _oldifs=$IFS; IFS=:
+        for _p in $PATH; do
+          case "$_p" in
+            ${coreutils}/bin|${gnugrep}/bin|${gnused}/bin|${gawk}/bin|\
+    ${findutils}/bin|${diffutils}/bin|${patch}/bin|${gnutar}/bin|\
+    ${gzip}/bin|${bzip2}/bin|${xz}/bin) ;;
+            *) _newpath="''${_newpath:+$_newpath:}$_p" ;;
+          esac
+        done
+        IFS=$_oldifs
+        PATH=$_newpath
+        export PATH
+        unset _newpath _oldifs _p
 
-    # Set Mix and Hex home to local directories (avoid polluting $HOME)
-    export MIX_HOME="$PWD/.nix-mix"
-    export HEX_HOME="$PWD/.nix-hex"
-    mkdir -p "$MIX_HOME" "$HEX_HOME"
+        # Color codes
+        GREEN='\033[0;32m'
+        BLUE='\033[0;34m'
+        NC='\033[0m' # No Color
 
-    # PostgreSQL connection (dev.exs/test.exs connect as postgres:postgres)
-    export PGHOST="${pgHost}"
-    export PGPORT="${pgPort}"
-    export PGUSER="$USER"
-    export DATABASE_URL="ecto://postgres:postgres@${pgHost}:${pgPort}/aprsme_dev"
+        # Set Mix and Hex home to local directories (avoid polluting $HOME)
+        export MIX_HOME="$PWD/.nix-mix"
+        export HEX_HOME="$PWD/.nix-hex"
+        mkdir -p "$MIX_HOME" "$HEX_HOME"
 
-    # Development environment.
-    # MIX_ENV is deliberately NOT exported: Mix already defaults to :dev and
-    # sets :test for `mix test`. Exporting it pins every task to one env and
-    # makes a bare `mix test` boot the dev app against the dev database.
-    export PHX_HOST=localhost
-    export PORT=4000
+        # PostgreSQL connection (dev.exs/test.exs connect as postgres:postgres)
+        export PGHOST="${pgHost}"
+        export PGPORT="${pgPort}"
+        export PGUSER="$USER"
+        export DATABASE_URL="ecto://postgres:postgres@${pgHost}:${pgPort}/aprsme_dev"
 
-    # Erlang shell history
-    export ERL_AFLAGS="-kernel shell_history enabled"
+        # Development environment.
+        # MIX_ENV is deliberately NOT exported: Mix already defaults to :dev and
+        # sets :test for `mix test`. Exporting it pins every task to one env and
+        # makes a bare `mix test` boot the dev app against the dev database.
+        export PHX_HOST=localhost
+        export PORT=4000
 
-    # Skip heavy setup when running inside direnv (DIRENV_DIR is set).
-    # direnv evaluates the shellHook to load env vars only; running mix,
-    # starting services, or installing pre-commit hooks would block the
-    # prompt and cause nix profile cleanup hangs on macOS.
-    if [ -z "$DIRENV_DIR" ]; then
-      # Running in nix develop (interactive shell)
+        # Erlang shell history
+        export ERL_AFLAGS="-kernel shell_history enabled"
 
-      # Install Hex and Rebar3 if not already installed
-      mix local.hex --force --if-missing > /dev/null 2>&1
-      mix local.rebar --force --if-missing > /dev/null 2>&1
+        # Skip heavy setup when running inside direnv (DIRENV_DIR is set).
+        # direnv evaluates the shellHook to load env vars only; running mix,
+        # starting services, or installing pre-commit hooks would block the
+        # prompt and cause nix profile cleanup hangs on macOS.
+        if [ -z "$DIRENV_DIR" ]; then
+          # Running in nix develop (interactive shell)
 
-      # Pre-compile test dependencies so mix test works immediately.
-      # The _build/test tree is ephemeral (cleared when nix devShell changes).
-      MIX_ENV=test mix deps.compile 2>/dev/null || true
+          # Install Hex and Rebar3 if not already installed
+          mix local.hex --force --if-missing > /dev/null 2>&1
+          mix local.rebar --force --if-missing > /dev/null 2>&1
 
-      # Auto-start services on first shell entry.
-      # Run in a detached subshell to prevent nix develop from waiting
-      # on daemonized PostgreSQL child processes.
-      if [ ! -f "${servicesFlag}" ]; then
-        ( ${startServices}/bin/start-services </dev/null & )
-      fi
+          # Pre-compile test dependencies so mix test works immediately.
+          # The _build/test tree is ephemeral (cleared when nix devShell changes).
+          MIX_ENV=test mix deps.compile 2>/dev/null || true
 
-      # Install the git hook from the tracked .pre-commit-config.yaml.
-      # Idempotent: rewrites .git/hooks/pre-commit to point at this pre-commit.
-      #
-      # git-hooks.nix (previously used to generate the config) pinned
-      # core.hooksPath to the default hooks dir, and `pre-commit install`
-      # refuses to run while it is set. Drop it only when it still holds that
-      # redundant value, so a deliberate custom hooksPath is left alone.
-      if [ "$(${git}/bin/git config --local --get core.hooksPath)" = ".git/hooks" ]; then
-        ${git}/bin/git config --local --unset-all core.hooksPath
-      fi
-      ${pre-commit}/bin/pre-commit install > /dev/null
+          # Auto-start services on first shell entry.
+          # Run in a detached subshell to prevent nix develop from waiting
+          # on daemonized PostgreSQL child processes.
+          if [ ! -f "${servicesFlag}" ]; then
+            ( ${startServices}/bin/start-services </dev/null & )
+          fi
 
-      # Welcome message
-      echo ""
-      echo -e "''${BLUE}╔═══════════════════════════════════════════════════════════╗''${NC}"
-      echo -e "''${BLUE}║                                                           ║''${NC}"
-      echo -e "''${BLUE}║''${NC}  ''${GREEN}aprs.me Development Environment''${NC}                      ''${BLUE}║''${NC}"
-      echo -e "''${BLUE}║                                                           ║''${NC}"
-      echo -e "''${BLUE}╚═══════════════════════════════════════════════════════════╝''${NC}"
-      echo ""
-      echo -e "''${GREEN}Available commands:''${NC}"
-      echo "  mix phx.server       - Start Phoenix development server"
-      echo "  mix test             - Run test suite"
-      echo "  mix format           - Format Elixir code"
-      echo "  mix credo --strict   - Run static analysis"
-      echo "  start-services       - Start PostgreSQL"
-      echo "  stop-services        - Stop PostgreSQL"
-      echo "  mix ecto.reset       - Reset database (drop, create, migrate, seed)"
-      echo ""
-      echo -e "''${GREEN}Services:''${NC}"
-      echo "  PostgreSQL: ${pgHost}:${pgPort}"
-      echo ""
-    fi
+          # Install the git hook from the tracked .pre-commit-config.yaml.
+          # Idempotent: rewrites .git/hooks/pre-commit to point at this pre-commit.
+          #
+          # git-hooks.nix (previously used to generate the config) pinned
+          # core.hooksPath to the default hooks dir, and `pre-commit install`
+          # refuses to run while it is set. Drop it only when it still holds that
+          # redundant value, so a deliberate custom hooksPath is left alone.
+          if [ "$(${git}/bin/git config --local --get core.hooksPath)" = ".git/hooks" ]; then
+            ${git}/bin/git config --local --unset-all core.hooksPath
+          fi
+          ${pre-commit}/bin/pre-commit install > /dev/null
+
+          # Welcome message
+          echo ""
+          echo -e "''${BLUE}╔═══════════════════════════════════════════════════════════╗''${NC}"
+          echo -e "''${BLUE}║                                                           ║''${NC}"
+          echo -e "''${BLUE}║''${NC}  ''${GREEN}aprs.me Development Environment''${NC}                      ''${BLUE}║''${NC}"
+          echo -e "''${BLUE}║                                                           ║''${NC}"
+          echo -e "''${BLUE}╚═══════════════════════════════════════════════════════════╝''${NC}"
+          echo ""
+          echo -e "''${GREEN}Available commands:''${NC}"
+          echo "  mix phx.server       - Start Phoenix development server"
+          echo "  mix test             - Run test suite"
+          echo "  mix format           - Format Elixir code"
+          echo "  mix credo --strict   - Run static analysis"
+          echo "  start-services       - Start PostgreSQL"
+          echo "  stop-services        - Stop PostgreSQL"
+          echo "  mix ecto.reset       - Reset database (drop, create, migrate, seed)"
+          echo ""
+          echo -e "''${GREEN}Services:''${NC}"
+          echo "  PostgreSQL: ${pgHost}:${pgPort}"
+          echo ""
+        fi
   '';
 }
