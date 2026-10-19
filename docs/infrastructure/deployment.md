@@ -20,6 +20,26 @@ Multi-stage Docker build (`Dockerfile`).
 - Build stage: Elixir compilation + asset bundling
 - Release stage: Minimal runtime with Erlang/Elixir release
 
+#### Cached build tooling
+
+The CI docker build does not download the tailwind standalone binary from
+GitHub on every deploy. The `Build and Push Docker Image` job provisions
+`.build-bin/tailwind-linux-<arch>-<version>` once per tailwind version (cached
+via the runner cache service; fetch + sha256 pinning in
+`.forgejo/scripts/fetch-tailwind-bin.sh`) and the Dockerfile copies it into
+the builder at the path the `tailwind` hex package resolves by default
+(`default_bin_path/1` derives `tailwind-linux-<arch>-<version>` from
+`system_target/1` — note the release asset is `tailwindcss-linux-<arch>`, the
+stored filename has no `tailwindcss-` prefix). The provision step re-verifies
+the cached binary's digest every run, so a truncated or poisoned cache entry
+is re-fetched rather than used.
+
+Version bumps (`config :tailwind, version:` in `config/config.exs`) change the
+filename, hence the cache key: the next build fetches the new binary once and
+must have its pinned sha256 digest updated in the workflow's provision step,
+or the fetch fails loudly. When the binary is absent (local builds off a cold
+cache), `mix assets.deploy` falls back to the package's built-in download.
+
 ## Release Management
 
 ### Building

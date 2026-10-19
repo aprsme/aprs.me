@@ -286,6 +286,40 @@ jobs:
       - name: Checkout code
         uses: https://code.forgejo.org/actions/checkout@v4
 
+      # The tailwind standalone binary used to be downloaded from GitHub on
+      # every deploy: the ephemeral runner has no Docker layer cache, so the
+      # builder's `mix assets.deploy` always found the binary missing. It is
+      # now fetched once per version, cached, and copied into the builder by
+      # the Dockerfile (see .forgejo/scripts/fetch-tailwind-bin.sh for the
+      # filename contract with deps/tailwind).
+      - name: Resolve tailwind version
+        id: tooling
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh resolve >> "$GITHUB_OUTPUT"
+
+      - name: Probe the runner cache service
+        id: cache_probe
+        continue-on-error: true
+        run: bash .forgejo/scripts/probe-cache-service.sh
+
+      # Exact key, no fallback: an older version's file would only bloat the
+      # builder image, since the filename (and so the cache key) changes with
+      # every tailwind bump. A poisoned or truncated entry self-heals: the
+      # provision step re-verifies the digest on every run and re-fetches on
+      # mismatch.
+      - name: Cache tailwind binary
+        uses: https://code.forgejo.org/actions/cache@v4
+        if: steps.cache_probe.outputs.cache_available == 'true'
+        continue-on-error: true
+        with:
+          path: .build-bin
+          key: tailwind-bin-${{ steps.tooling.outputs.arch }}-${{ steps.tooling.outputs.version }}
+
+      - name: Provision tailwind binary
+        env:
+          TAILWIND_LINUX_X64_SHA256: "08951af1ce3cd66e715ba647d1f624e63f374885738c5cb525f31518495bcda6"
+          TAILWIND_LINUX_ARM64_SHA256: "4f9cab2ed98f23b2eac59da9fa6066b97d8381acc6b7eb18b86a623d160aa488"
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh fetch
+
       - name: Generate image tag
         id: tag
         run: |

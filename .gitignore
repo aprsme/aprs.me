@@ -78,3 +78,9 @@ gleam@@compile.erl
 
 # Scratch dir; scripts/measure_test_suite.sh writes test_measurements.log here
 tmp/
+
+# CI-provisioned build tooling (.forgejo/scripts/fetch-tailwind-bin.sh):
+# binaries are cached here on the runner and copied into the Docker builder;
+# only the placeholder is tracked so the Dockerfile COPY always has a source.
+.build-bin/*
+!.build-bin/.keep

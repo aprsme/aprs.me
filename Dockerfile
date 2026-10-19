@@ -36,6 +36,19 @@ RUN mix compile
 # Copy assets and static files, then deploy assets
 COPY assets assets
 COPY priv priv
+
+# Pre-provisioned build tooling: CI caches the tailwind standalone binary in
+# .build-bin/ (.forgejo/scripts/fetch-tailwind-bin.sh) and this puts it at the
+# path deps/tailwind resolves by default. default_bin_path/1 builds the name
+# from system_target/1 — tailwind-linux-<arch>-<version>, WITHOUT the
+# "tailwindcss-" prefix that only exists in the release-asset URL — under
+# /app/_build/, with the version from config :tailwind in config/config.exs.
+# Present -> the package skips its GitHub download.
+# Absent (local builds off a cold cache) -> mix assets.deploy falls back to
+# downloading as before; the tracked .build-bin/.keep keeps this COPY valid.
+COPY .build-bin/ /app/_build/
+RUN chmod 0755 /app/_build/tailwind-* 2>/dev/null || true
+
 RUN mix assets.deploy
 
 # Copy release config and build release
