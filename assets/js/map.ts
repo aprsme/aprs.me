@@ -100,6 +100,14 @@ const LABEL_ROW_HEIGHT_PX = 15;
 // to it, so the rest pile up on the last row instead.
 const MAX_LABEL_ROWS = 6;
 
+// Minimum on-screen separation between two position markers of the tracked
+// station. Tracked-station markers never enter the cluster group — they
+// would collapse the whole track into one bubble — so positions closer
+// together than this are hidden instead, keeping the newest point per
+// neighborhood. The full track is still drawn by the trail layer/server
+// trail line; this only thins redundant markers.
+const TRACKED_MIN_SEPARATION_PX = 28;
+
 let MapAPRSMap = {
   mounted() {
     const self = this as unknown as LiveViewHookContext;
@@ -422,6 +430,12 @@ let MapAPRSMap = {
       self.markerLayer = L.layerGroup().addTo(self.map);
     }
 
+    // Tracked-station markers bypass the cluster group entirely — clustering
+    // one station's position history collapses its whole track into a
+    // numbered bubble. They live on a plain layer and are thinned by screen
+    // distance in declutterTrackedMarkers instead.
+    self.trackedMarkerLayer = L.layerGroup().addTo(self.map);
+
     // Create heat layer (hidden by default)
     try {
       if (L.heatLayer) {
@@ -668,6 +682,9 @@ let MapAPRSMap = {
       // Stations that shared a screen position at the old zoom may not at
       // the new one, and vice versa.
       self.scheduleLabelRestack();
+      // Zoom changes every marker's screen position, so the tracked-station
+      // declutter pass must re-run too.
+      self.scheduleTrackedDeclutter();
     };
     self.map!.on("zoomend", zoomEndHandler);
     self.mapEventHandlers!.set("zoomend", zoomEndHandler);
@@ -957,6 +974,15 @@ let MapAPRSMap = {
     self.handleEvent("clear_markers", () => {
       self.clearAllMarkers();
     });
+
+    // Track/untrack a station: its markers move between the cluster group
+    // and the dedicated unclustered layer.
+    self.handleEvent(
+      "set_tracked_callsign",
+      (data: { callsign?: string }) => {
+        self.setTrackedCallsign(data.callsign || "");
+      },
+    );
 
     // Update marker
     self.handleEvent("update_marker", (data: MarkerData) => {
@@ -1688,6 +1714,12 @@ let MapAPRSMap = {
         if (self.markerLayer && self.map.hasLayer(self.markerLayer)) {
           self.map.removeLayer(self.markerLayer);
         }
+        if (
+          self.trackedMarkerLayer &&
+          self.map.hasLayer(self.trackedMarkerLayer)
+        ) {
+          self.map.removeLayer(self.trackedMarkerLayer);
+        }
       } catch (error) {
         console.error("Error in show_heat_map handler:", error);
       }
@@ -1713,6 +1745,12 @@ let MapAPRSMap = {
         }
         if (self.markerLayer && !self.map.hasLayer(self.markerLayer)) {
           self.map.addLayer(self.markerLayer);
+        }
+        if (
+          self.trackedMarkerLayer &&
+          !self.map.hasLayer(self.trackedMarkerLayer)
+        ) {
+          self.map.addLayer(self.trackedMarkerLayer);
         }
       } catch (error) {
         console.error("Error in show_markers handler:", error);
@@ -2073,8 +2111,14 @@ let MapAPRSMap = {
       (marker as APRSMarker)._isHistorical = true;
     }
 
-    // Add to map and store reference
-    marker.addTo(self.markerLayer);
+    // Add to map and store reference. Tracked-station markers go to the
+    // unclustered layer so their positions never collapse into a bubble.
+    const isTracked =
+      self.trackedMarkerLayer !== undefined &&
+      self.isTrackedCallsign(data.callsign, data.callsign_group);
+    marker.addTo(
+      isTracked ? self.trackedMarkerLayer! : self.markerLayer,
+    );
     self.markers.set(data.id, marker);
 
     // Track eviction order for historical markers: when the cap trips we
@@ -2151,6 +2195,10 @@ let MapAPRSMap = {
       self.scheduleLabelRestack();
     }
 
+    if (isTracked) {
+      self.scheduleTrackedDeclutter();
+    }
+
     // Initialize trail for new marker - always add to trail for line drawing
     if (self.trailManager) {
       const isHistoricalDot =
@@ -2214,6 +2262,12 @@ let MapAPRSMap = {
           self.markerClusterGroup.removeLayer(marker);
         } else if (self.markerLayer && self.markerLayer.hasLayer(marker)) {
           self.markerLayer.removeLayer(marker);
+        }
+        if (
+          self.trackedMarkerLayer &&
+          self.trackedMarkerLayer.hasLayer(marker)
+        ) {
+          self.trackedMarkerLayer.removeLayer(marker);
         }
 
         self.markers!.delete(markerId);
@@ -2361,6 +2415,9 @@ let MapAPRSMap = {
       } else {
         // Remove only non-historical, non-current markers
         self.markerLayer!.removeLayer(marker);
+        if (self.trackedMarkerLayer) {
+          self.trackedMarkerLayer.removeLayer(marker);
+        }
       }
     });
 
@@ -2439,6 +2496,17 @@ let MapAPRSMap = {
         return; // Skip this marker, don't remove it
       }
 
+      // Tracked-station markers live outside the cluster group and must
+      // survive pans so the full track stays drawn.
+      if (
+        self.isTrackedCallsign(
+          markerState?.callsign,
+          markerState?.callsign_group,
+        )
+      ) {
+        return;
+      }
+
       const position = marker.getLatLng();
       const lat = position.lat;
       const lng = position.lng;
@@ -2482,6 +2550,159 @@ let MapAPRSMap = {
         }
       });
       self.rfPathLines = [];
+    }
+  },
+
+  // True when a marker's callsign or callsign_group belongs to the tracked
+  // station. Both fields are checked: for objects, callsign_group is the
+  // object name while callsign stays the sending station. Matching goes
+  // both directions across the SSID boundary — tracking "W5ISP" unclusters
+  // every "W5ISP-*" marker, and tracking "W5ISP-9" also unclusters markers
+  // whose callsign_group is the base "W5ISP" (which is how
+  // build_packet_data groups same-base SSIDs).
+  isTrackedCallsign(callsign: string | undefined | null, callsignGroup?: string | undefined | null) {
+    const self = this as unknown as LiveViewHookContext;
+    const tracked = self.trackedCallsign;
+    if (!tracked) return false;
+    const matches = (value: string | undefined | null) => {
+      if (!value) return false;
+      const cs = value.toUpperCase();
+      return (
+        cs === tracked ||
+        cs.startsWith(tracked + "-") ||
+        tracked.startsWith(cs + "-")
+      );
+    };
+    return matches(callsign) || matches(callsignGroup);
+  },
+
+  // Show or hide a marker without touching layer/OMS/trail bookkeeping.
+  // Hidden tracked markers keep their map position and trail contribution.
+  setMarkerHidden(marker: Marker, hidden: boolean) {
+    const el = marker.getElement ? marker.getElement() : null;
+    if (el) el.style.display = hidden ? "none" : "";
+  },
+
+  // Server tells us which station is being tracked; re-home its markers.
+  setTrackedCallsign(callsign: string) {
+    const self = this as unknown as LiveViewHookContext;
+    const normalized = callsign.trim().toUpperCase();
+    if (normalized === (self.trackedCallsign || "")) return;
+
+    self.trackedCallsign = normalized;
+
+    // Move every existing marker to the right layer. Markers returning to
+    // the cluster group must be unhidden first — a display:none element
+    // stays hidden inside a cluster too.
+    self.markers!.forEach((marker, id) => {
+      const state = self.markerStates!.get(String(id));
+      const tracked = self.isTrackedCallsign(
+        state?.callsign,
+        state?.callsign_group,
+      );
+      if (tracked) {
+        if (!self.trackedMarkerLayer!.hasLayer(marker)) {
+          self.markerLayer!.removeLayer(marker);
+          self.trackedMarkerLayer!.addLayer(marker);
+        }
+      } else if (
+        self.trackedMarkerLayer &&
+        self.trackedMarkerLayer.hasLayer(marker)
+      ) {
+        self.trackedMarkerLayer.removeLayer(marker);
+        self.setMarkerHidden(marker, false);
+        self.markerLayer!.addLayer(marker);
+      }
+    });
+
+    self.scheduleTrackedDeclutter();
+    self.scheduleLabelRestack();
+  },
+
+  // Coalesce declutter passes so a batch of marker adds costs one pass.
+  scheduleTrackedDeclutter() {
+    const self = this as unknown as LiveViewHookContext;
+    if (self.declutterScheduled) return;
+    self.declutterScheduled = true;
+    requestAnimationFrame(() => {
+      self.declutterScheduled = false;
+      if (!self.isDestroyed) self.declutterTrackedMarkers();
+    });
+  },
+
+  // Thin tracked-station markers that overlap on screen. Markers are
+  // hidden, never removed — trails, OMS state, and re-showing on zoom-out
+  // all keep working. Keep the newest position per neighborhood so the
+  // track head is always visible.
+  declutterTrackedMarkers() {
+    const self = this as unknown as LiveViewHookContext;
+    if (!self.map || !self.markers || !self.markerStates) return;
+    if (!self.trackedCallsign || !self.trackedMarkerLayer) return;
+
+    // Collect tracked markers with their screen positions and timestamps.
+    const candidates: {
+      marker: Marker;
+      x: number;
+      y: number;
+      ts: number;
+    }[] = [];
+    self.markers.forEach((marker, id) => {
+      const state = self.markerStates!.get(String(id));
+      if (!self.isTrackedCallsign(state?.callsign, state?.callsign_group)) {
+        return;
+      }
+      const pt = self.map!.latLngToLayerPoint(marker.getLatLng());
+      candidates.push({
+        marker,
+        x: pt.x,
+        y: pt.y,
+        ts: parseTimestamp(state?.timestamp),
+      });
+    });
+
+    if (candidates.length === 0) return;
+
+    // Newest first: the most recent position always survives.
+    candidates.sort((a, b) => b.ts - a.ts);
+
+    // Greedy minimum-distance thinning: keep a candidate unless a kept
+    // marker is already within TRACKED_MIN_SEPARATION_PX. A spatial grid
+    // bounds the neighbor checks to 3x3 cells.
+    const cell = TRACKED_MIN_SEPARATION_PX;
+    const kept: Record<string, { x: number; y: number }[]> = {};
+    const cellKey = (x: number, y: number) =>
+      `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+
+    for (const c of candidates) {
+      const cx = Math.floor(c.x / cell);
+      const cy = Math.floor(c.y / cell);
+      let hidden = false;
+      for (let gx = cx - 1; gx <= cx + 1 && !hidden; gx++) {
+        for (let gy = cy - 1; gy <= cy + 1 && !hidden; gy++) {
+          const list = kept[`${gx},${gy}`];
+          if (!list) continue;
+          for (const k of list) {
+            const dx = c.x - k.x;
+            const dy = c.y - k.y;
+            if (dx * dx + dy * dy < cell * cell) {
+              hidden = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hidden) {
+        self.setMarkerHidden(c.marker, true);
+      } else {
+        self.setMarkerHidden(c.marker, false);
+        const key = cellKey(c.x, c.y);
+        const list = kept[key];
+        if (list) {
+          list.push({ x: c.x, y: c.y });
+        } else {
+          kept[key] = [{ x: c.x, y: c.y }];
+        }
+      }
     }
   },
 
@@ -2603,6 +2824,12 @@ let MapAPRSMap = {
           self.markerClusterGroup.removeLayer(marker);
         } else if (self.markerLayer && self.markerLayer.hasLayer(marker)) {
           self.markerLayer.removeLayer(marker);
+        }
+        if (
+          self.trackedMarkerLayer &&
+          self.trackedMarkerLayer.hasLayer(marker)
+        ) {
+          self.trackedMarkerLayer.removeLayer(marker);
         }
 
         // Always clean up the tracking maps
@@ -2877,6 +3104,17 @@ let MapAPRSMap = {
         } catch (e) {
           console.debug("Error removing cluster group:", e);
         }
+      }
+    }
+    if (self.trackedMarkerLayer !== undefined) {
+      try {
+        self.trackedMarkerLayer.clearLayers();
+        if (self.map !== undefined && self.map.hasLayer(self.trackedMarkerLayer)) {
+          self.map.removeLayer(self.trackedMarkerLayer);
+        }
+        self.trackedMarkerLayer = undefined;
+      } catch (e) {
+        console.debug("Error removing tracked marker layer:", e);
       }
     }
     if (self.markers !== undefined) {

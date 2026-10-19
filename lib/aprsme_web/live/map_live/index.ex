@@ -279,6 +279,8 @@ defmodule AprsmeWeb.MapLive.Index do
           other_ssids: other_ssids
         )
 
+      socket = push_event(socket, "set_tracked_callsign", %{callsign: callsign})
+
       # Clearing tracking also clears the drawn trail line, matching
       # Events.handle_clear_tracking/1.
       socket =

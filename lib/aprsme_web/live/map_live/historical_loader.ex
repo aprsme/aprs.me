@@ -191,6 +191,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       # (default landing page) never receive any heat data.
       socket
       |> maybe_push_final_heat_map()
+      |> maybe_push_final_trail_line()
       |> finish_historical_loading()
     else
       # Adjust batch size if it would exceed the limit
@@ -250,6 +251,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
           socket
           |> assign(:loading_batch, batch_offset + 1)
           |> maybe_push_final_heat_map()
+          |> maybe_push_final_trail_line()
           |> update_loading_status(true)
 
         # Process any pending bounds update
@@ -352,7 +354,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     socket =
       if is_final_batch do
-        maybe_push_final_heat_map(socket)
+        socket
+        |> maybe_push_final_heat_map()
+        |> maybe_push_final_trail_line()
       else
         socket
       end
@@ -421,13 +425,48 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     end
   end
 
+  # Trail-line band (zooms 9-10): push marker batches to the client AND store
+  # them in historical_packets. The widened trail-line gate (bounds_updater and
+  # sync_trail_line_for_zoom) draws the tracked station's track from
+  # historical_packets, which before the band was widened was only populated
+  # by the heat-map clause at zoom <= 8 — at 9-10 the gate fired with nothing
+  # to draw from. After the final batch, re-send the trail line so a fresh
+  # load paints the full track instead of just the pre-load assigns.
+  defp handle_zoom_based_display(
+         %{assigns: %{map_zoom: zoom, tracked_callsign: tracked_callsign}} = socket,
+         historical_packets,
+         packet_data_list,
+         is_final_batch,
+         batch_offset
+       )
+       when zoom in 9..10 do
+    new_historical =
+      socket.assigns.historical_packets
+      |> add_packets_to_historical(historical_packets)
+      |> apply_memory_limit(@max_historical_packets)
+
+    socket =
+      socket
+      |> assign(:historical_packets, new_historical)
+      |> push_historical_batch(packet_data_list, batch_offset, is_final_batch)
+
+    if is_final_batch and tracked_callsign not in [nil, ""] do
+      DisplayManager.send_trail_line_for_tracked_callsign(socket)
+    else
+      socket
+    end
+  end
+
   # Handle high zoom (markers)
   defp handle_zoom_based_display(socket, _historical_packets, packet_data_list, is_final_batch, batch_offset) do
     Logger.debug(
       "HistoricalLoader: Pushing #{length(packet_data_list)} packets to client, batch #{batch_offset}, is_final: #{is_final_batch}"
     )
 
-    # Use LiveView's efficient push_event for incremental updates
+    push_historical_batch(socket, packet_data_list, batch_offset, is_final_batch)
+  end
+
+  defp push_historical_batch(socket, packet_data_list, batch_offset, is_final_batch) do
     LiveView.push_event(socket, "add_historical_packets_batch", %{
       packets: packet_data_list,
       batch: batch_offset,
@@ -437,13 +476,18 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
   defp add_packets_to_historical(existing_historical, new_packets) do
     Enum.reduce(new_packets, existing_historical, fn packet, acc ->
-      key = get_packet_key(packet)
-      Map.put(acc, key, packet)
+      case get_packet_key(packet) do
+        # Id-less packets (cursor-robustness path) can't be keyed; skip them
+        # rather than crashing the store — same contract as the cursor advance.
+        nil -> acc
+        key -> Map.put(acc, key, packet)
+      end
     end)
   end
 
-  defp get_packet_key(%{id: id}), do: to_string(id)
-  defp get_packet_key(%{"id" => id}), do: to_string(id)
+  defp get_packet_key(%{id: id}) when not is_nil(id), do: to_string(id)
+  defp get_packet_key(%{"id" => id}) when not is_nil(id), do: to_string(id)
+  defp get_packet_key(_packet), do: nil
 
   defp apply_memory_limit(packets, limit) when map_size(packets) > limit do
     SharedPacketUtils.prune_oldest_packets(packets, limit)
@@ -516,6 +560,15 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   end
 
   defp maybe_push_final_heat_map(socket), do: socket
+
+  # Trail-line band (zooms 9-10): the saturation and empty-drain exits skip
+  # handle_zoom_based_display, so re-send here too — mirrors the heat-map hook.
+  defp maybe_push_final_trail_line(%{assigns: %{map_zoom: zoom, tracked_callsign: tracked_callsign}} = socket)
+       when zoom in 9..10 and tracked_callsign not in [nil, ""] do
+    DisplayManager.send_trail_line_for_tracked_callsign(socket)
+  end
+
+  defp maybe_push_final_trail_line(socket), do: socket
 
   defp maybe_load_rf_path_stations(socket, batch_offset, historical_packets) do
     if socket.assigns.tracked_callsign != "" and batch_offset == 0 do

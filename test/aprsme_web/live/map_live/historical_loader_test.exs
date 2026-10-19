@@ -23,6 +23,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       pending_batch_tasks: [],
       pending_bounds: nil,
       tracked_callsign: "",
+      # Production mounts always set this; the 9-10 final-batch trail re-send
+      # reads it. Defaulting to now filters stub packets out of the trail.
+      packet_age_threshold: DateTime.utc_now(),
       historical_hours: "1",
       historical_loading: false,
       loading_batch: 0,
@@ -32,6 +35,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     }
 
     %Socket{assigns: Map.merge(defaults, assigns)}
+  end
+
+  defp pushed_event?(socket, event_name) do
+    push_events = get_in(socket.private, [:live_temp, :push_events]) || []
+    Enum.any?(push_events, fn [name, _data] -> name == event_name end)
   end
 
   describe "real Packets module path with seeded packets covers maybe_include_latest_packet" do
@@ -468,6 +476,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
           map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
           map_zoom: 10,
           tracked_callsign: "RFME-1",
+          # The 9-10 final-batch trail re-send reads this assign.
+          packet_age_threshold: now,
           historical_loading: true,
           loading_generation: 1
         })
@@ -516,6 +526,122 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       # Packet should be merged into historical_packets map.
       %{assigns: assigns} = result
       assert map_size(assigns.historical_packets) >= 1
+    end
+  end
+
+  describe "trail-line band (zooms 9-10)" do
+    test "zoom 10 stores historical packets while still pushing marker batches" do
+      now = DateTime.utc_now()
+
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+        [
+          %{
+            id: "band-1",
+            sender: "BAND-1",
+            base_callsign: "BAND",
+            ssid: "1",
+            lat: 33.5,
+            lon: -96.5,
+            has_position: true,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            received_at: now,
+            path: ""
+          }
+        ]
+      end)
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 1
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
+
+      # The widened trail-line gate draws from historical_packets, so the
+      # 9-10 band must store batches server-side (unlike zoom >= 11).
+      assert map_size(assigns.historical_packets) >= 1
+      assert pushed_event?(result, "add_historical_packets_batch")
+    end
+
+    test "final batch at zoom 10 with tracked callsign re-sends the trail line" do
+      now = DateTime.utc_now()
+
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+        [
+          %{
+            id: "trk-1",
+            sender: "TRK-1",
+            base_callsign: "TRK",
+            ssid: "1",
+            lat: 33.5,
+            lon: -96.5,
+            has_position: true,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            received_at: now,
+            path: ""
+          }
+        ]
+      end)
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          tracked_callsign: "TRK-1",
+          packet_age_threshold: now,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 1
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert pushed_event?(result, "show_trail_line")
+    end
+
+    test "zoom 11 and above keeps historical packets client-only" do
+      now = DateTime.utc_now()
+
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+        [
+          %{
+            id: "hi-1",
+            sender: "HI-1",
+            base_callsign: "HI",
+            ssid: "1",
+            lat: 33.5,
+            lon: -96.5,
+            has_position: true,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            received_at: now,
+            path: ""
+          }
+        ]
+      end)
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 12,
+          historical_loading: true,
+          loading_generation: 1,
+          total_batches: 1
+        })
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      %{assigns: assigns} = result
+
+      # Client trails take over at >= 11; nothing is stored server-side.
+      assert assigns.historical_packets == %{}
+      assert pushed_event?(result, "add_historical_packets_batch")
     end
   end
 

@@ -196,8 +196,20 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     end
 
     test "handles track_callsign event with empty callsign (clears tracking)", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/")
+      # Unique forwarded IP: an isolated rate-limit bucket, since a denied
+      # event silently skips the push assertions below (shared 127.0.0.1
+      # bucket is burned by the rate-limit test in this module).
+      conn = Plug.Conn.put_req_header(conn, "x-forwarded-for", "203.0.113.77")
+
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      assert render_hook(view, "track_callsign", %{"callsign" => "K5ABC"})
+
+      # Clearing the callsign form must tear the trail line down the same
+      # way the Clear button does (handle_clear_tracking), otherwise the
+      # server-drawn trail line survives at zoom 9-10.
       assert render_hook(view, "track_callsign", %{"callsign" => ""})
+      assert_push_event(view, "clear_trail_line", %{})
+      assert_push_event(view, "set_tracked_callsign", %{callsign: ""})
     end
 
     test "handles clear_tracking event", %{conn: conn} do

@@ -77,6 +77,10 @@ defmodule AprsmeWeb.MapLive.Events do
   def handle_map_ready(socket) do
     socket = assign(socket, map_ready: true)
 
+    # The client keeps tracked-station markers on a dedicated unclustered
+    # layer; it must know the tracked callsign before any markers arrive.
+    socket = push_event(socket, "set_tracked_callsign", %{callsign: socket.assigns.tracked_callsign || ""})
+
     default_center = UrlParams.default_center()
 
     socket =
@@ -161,6 +165,8 @@ defmodule AprsmeWeb.MapLive.Events do
             socket
             |> assign(tracked_callsign: "", other_ssids: [])
             |> update_url_with_current_state()
+            |> push_event("clear_trail_line", %{})
+            |> push_event("set_tracked_callsign", %{callsign: ""})
           else
             track_validated_callsign(normalized_callsign, socket)
           end
@@ -189,6 +195,7 @@ defmodule AprsmeWeb.MapLive.Events do
           tracked_callsign_latest_packet: latest_packet
         )
         |> zoom_to_latest_packet(latest_packet)
+        |> push_event("set_tracked_callsign", %{callsign: callsign})
 
       update_url_with_current_state(socket)
     else
@@ -202,6 +209,7 @@ defmodule AprsmeWeb.MapLive.Events do
       socket
       |> assign(tracked_callsign: "", overlay_callsign: "", other_ssids: [])
       |> push_event("clear_trail_line", %{})
+      |> push_event("set_tracked_callsign", %{callsign: ""})
       |> update_url_with_current_state()
 
     {:noreply, socket}
@@ -221,7 +229,7 @@ defmodule AprsmeWeb.MapLive.Events do
         send(self(), :cleanup_old_packets)
 
         socket =
-          if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom <= 8 do
+          if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom < 11 do
             DisplayManager.send_trail_line_for_tracked_callsign(socket)
           else
             socket
@@ -379,10 +387,33 @@ defmodule AprsmeWeb.MapLive.Events do
 
     socket = assign(socket, map_center: map_center, map_zoom: zoom)
 
-    if crossing_threshold do
-      DisplayManager.handle_zoom_threshold_crossing(socket, zoom)
-    else
-      socket
+    socket =
+      if crossing_threshold do
+        DisplayManager.handle_zoom_threshold_crossing(socket, zoom)
+      else
+        socket
+      end
+
+    sync_trail_line_for_zoom(socket, old_zoom, zoom)
+  end
+
+  # Zooms 9–10 sit between the heat-map cutoff (<= 8, where the trail line
+  # is already sent) and client-side trails (>= 11). With unclustered
+  # tracked markers the server trail line carries the full track in that
+  # band: send it on entry, clear it when client trails take over.
+  defp sync_trail_line_for_zoom(socket, old_zoom, zoom) do
+    cond do
+      socket.assigns.tracked_callsign == "" ->
+        socket
+
+      zoom > 8 and zoom < 11 and (old_zoom >= 11 or old_zoom <= 8) ->
+        DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      zoom >= 11 and old_zoom < 11 ->
+        push_event(socket, "clear_trail_line", %{})
+
+      true ->
+        socket
     end
   end
 

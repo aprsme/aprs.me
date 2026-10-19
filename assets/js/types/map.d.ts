@@ -44,6 +44,9 @@ export interface LiveViewHookContext {
   initializationTimeout?: ReturnType<typeof setTimeout>;
   labelRestackScheduled?: boolean;
   historicalEvictionQueue?: string[];
+  trackedCallsign?: string;
+  trackedMarkerLayer?: LayerGroup;
+  declutterScheduled?: boolean;
 }
 
 export interface MarkerData {
@@ -105,6 +108,7 @@ export interface MarkerState {
   is_most_recent_for_callsign?: boolean;
   callsign_group?: string;
   callsign?: string;
+  timestamp?: number | string;
 }
 
 export interface HeatMapPoint {

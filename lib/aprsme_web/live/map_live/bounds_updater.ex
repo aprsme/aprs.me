@@ -99,10 +99,11 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
     socket = HistoricalLoader.start_progressive_historical_loading(socket)
 
-    # If tracking a callsign and at low zoom, send trail line instead of letting
-    # historical loader send heat map
+    # Zooms 9-10 draw the tracked station's track from historical_packets.
+    # Send from already-loaded data now; for a fresh load HistoricalLoader
+    # stores those batches server-side and re-sends the trail on completion.
     socket =
-      if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom <= 8 do
+      if socket.assigns.tracked_callsign != "" and socket.assigns.map_zoom < 11 do
         DisplayManager.send_trail_line_for_tracked_callsign(socket)
       else
         socket
