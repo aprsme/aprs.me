@@ -84,6 +84,10 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
       user = Accounts.get_user_by_email(email)
       assert user.email == email
       refute user.confirmed_at
+
+      # Mail is sent off the request path; it still has to arrive.
+      assert_receive {:email, %Swoosh.Email{to: [{_, ^email}], subject: "Confirmation instructions"}}
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Check your inbox to confirm your account"
     end
 
     test "does not disclose duplicate email", %{conn: conn} do
@@ -100,6 +104,9 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
         |> follow_redirect(conn, ~p"/users/log_in")
 
       refute get_session(conn, :user_token)
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Check your inbox to confirm your account"
+      existing_email = user.email
+      refute_receive {:email, %Swoosh.Email{to: [{_, ^existing_email}]}}, 100
     end
 
     test "does not disclose duplicate callsign (case-insensitive)", %{conn: conn} do
@@ -136,7 +143,7 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
           |> render_submit()
           |> follow_redirect(conn, ~p"/users/log_in")
 
-        assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "If this email or callsign is already registered"
+        assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Check your inbox to confirm your account"
       end
 
       refused_email = unique_user_email()
@@ -150,7 +157,7 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
 
       # The refusal is indistinguishable from an accepted registration, and
       # no account (or confirmation mail) was created for it.
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "If this email or callsign is already registered"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Check your inbox to confirm your account"
       assert Phoenix.Flash.get(conn.assigns.flash, :error) == nil
       assert Accounts.get_user_by_email(refused_email) == nil
     end

@@ -133,6 +133,8 @@ interface ChartConfig {
   title: (labels: Record<string, string>) => string;
   yAxisLabel?: (labels: Record<string, string>) => string;
   yAxisOptions?: YAxisOptions;
+  // Decimals shown for non-integer values in the tooltip (default 1).
+  tooltipDecimals?: number;
 }
 
 const chartConfigs: Record<string, ChartConfig> = {
@@ -241,6 +243,8 @@ const chartConfigs: Record<string, ChartConfig> = {
     title: (labels) => labels.rain_title || "Rainfall (inches)",
     yAxisLabel: (labels) => labels.inches || "inches",
     yAxisOptions: { min: 0 },
+    // Rain is reported in hundredths of an inch: one decimal turns 0.03 into 0.0.
+    tooltipDecimals: 2,
   },
   luminosity: {
     type: "line",
@@ -341,7 +345,7 @@ function createChartHook(configKey: string): Hook {
                     const label = context.dataset.label || "";
                     const value = context.parsed.y;
                     if (value === null || value === undefined) return "";
-                    return `${label}: ${Number.isInteger(value) ? value : value.toFixed(1)}`;
+                    return `${label}: ${Number.isInteger(value) ? value : value.toFixed(config.tooltipDecimals ?? 1)}`;
                   },
                 },
               },

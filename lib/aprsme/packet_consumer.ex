@@ -39,7 +39,7 @@ defmodule Aprsme.PacketConsumer do
             max_batch_size: 1000,
             timer: nil,
             pipeline_batch_size: 100,
-            cluster_enabled: false,
+            cluster_active: false,
             test_env: false
 
   @type t :: %__MODULE__{
@@ -50,7 +50,7 @@ defmodule Aprsme.PacketConsumer do
           max_batch_size: pos_integer(),
           timer: reference() | nil,
           pipeline_batch_size: pos_integer(),
-          cluster_enabled: boolean(),
+          cluster_active: boolean(),
           test_env: boolean()
         }
 
@@ -75,8 +75,7 @@ defmodule Aprsme.PacketConsumer do
     max_batch_size = opts[:max_batch_size] || 1000
     pipeline_batch_size = opts[:pipeline_batch_size] || pipeline_config[:batch_size] || batch_size
 
-    cluster_enabled =
-      Keyword.get(opts, :cluster_enabled, Application.get_env(:aprsme, :cluster_enabled, false))
+    cluster_active = Keyword.get_lazy(opts, :cluster_active, &Aprsme.Cluster.active?/0)
 
     test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
     # Start a timer for batch processing. `:erlang.start_timer/3` tags the
@@ -96,7 +95,7 @@ defmodule Aprsme.PacketConsumer do
        max_batch_size: max_batch_size,
        timer: timer,
        pipeline_batch_size: pipeline_batch_size,
-       cluster_enabled: cluster_enabled,
+       cluster_active: cluster_active,
        test_env: test_env
      }, subscribe_to: subscribe_to}
   end
@@ -236,7 +235,7 @@ defmodule Aprsme.PacketConsumer do
 
   @spec process_batch(list(map()), t() | map()) :: :ok
   defp process_batch(packets, state) do
-    {chunk_size, cluster_enabled, test_env} = process_config(state)
+    {chunk_size, cluster_active, test_env} = process_config(state)
     # Monitor memory usage before processing (only this process)
     {:memory, memory_before} = Process.info(self(), :memory)
     start_time = System.monotonic_time(:millisecond)
@@ -246,7 +245,7 @@ defmodule Aprsme.PacketConsumer do
     {success_count, error_count} =
       packets
       |> Stream.chunk_every(chunk_size)
-      |> Stream.map(&process_chunk(&1, cluster_enabled, test_env))
+      |> Stream.map(&process_chunk(&1, cluster_active, test_env))
       |> Enum.reduce({0, 0}, fn {success, error}, {total_success, total_error} ->
         {total_success + success, total_error + error}
       end)
@@ -297,22 +296,22 @@ defmodule Aprsme.PacketConsumer do
     )
   end
 
-  defp process_config(%{pipeline_batch_size: chunk_size, cluster_enabled: cluster_enabled, test_env: test_env}) do
-    {chunk_size, cluster_enabled, test_env}
+  defp process_config(%{pipeline_batch_size: chunk_size, cluster_active: cluster_active, test_env: test_env}) do
+    {chunk_size, cluster_active, test_env}
   end
 
   defp process_config(state) do
     {
       Map.get(state, :batch_size, 100),
-      Application.get_env(:aprsme, :cluster_enabled, false),
+      Aprsme.Cluster.active?(),
       Application.get_env(:aprsme, :env) == :test
     }
   end
 
   @spec process_chunk(list(map()), boolean(), boolean()) :: {non_neg_integer(), non_neg_integer()}
-  defp process_chunk(packets, cluster_enabled, test_env) do
+  defp process_chunk(packets, cluster_active, test_env) do
     {rows, invalid_count} = classify_packets(packets)
-    insert_and_broadcast(rows, invalid_count, cluster_enabled, test_env)
+    insert_and_broadcast(rows, invalid_count, cluster_active, test_env)
   end
 
   # Prepare packets and split them into insertable rows and a count of rows that
@@ -355,38 +354,75 @@ defmodule Aprsme.PacketConsumer do
 
   @spec insert_and_broadcast(list({tuple(), map(), map()}), non_neg_integer(), boolean(), boolean()) ::
           {non_neg_integer(), non_neg_integer()}
-  defp insert_and_broadcast([], invalid_count, _cluster_enabled, _test_env), do: {0, invalid_count}
+  defp insert_and_broadcast([], invalid_count, _cluster_active, _test_env), do: {0, invalid_count}
 
-  defp insert_and_broadcast(rows, invalid_count, cluster_enabled, test_env) do
+  defp insert_and_broadcast(rows, invalid_count, cluster_active, test_env) do
     insert_attrs = Enum.map(rows, fn {_key, attrs, _bcast} -> attrs end)
 
     try do
       {inserted_count, inserted_rows} = Repo.insert_all(Aprsme.Packet, insert_attrs, @insert_opts)
 
-      _ = broadcast_inserted(rows, inserted_rows, cluster_enabled, test_env)
+      _ = broadcast_inserted(rows, inserted_rows, cluster_active, test_env)
 
       {inserted_count, invalid_count}
     rescue
       error ->
-        Logger.error("Batch insert failed: #{inspect(error)}, falling back to individual inserts")
+        if row_error?(error) do
+          Logger.error("Batch insert failed: #{inspect(error)}, falling back to individual inserts")
 
-        # Fall back to individual inserts so partial success is possible
-        {fallback_inserted, conflicts, fallback_bcasts} = insert_individually(rows)
+          # One bad row sank the statement; insert the rest one at a time so
+          # partial success is possible.
+          {fallback_inserted, conflicts, fallback_bcasts} = insert_individually(rows)
 
-        # Broadcast whatever was actually inserted
-        _ =
-          if fallback_bcasts != [] do
-            broadcast_packets_async(fallback_bcasts, cluster_enabled, test_env)
-          end
+          # Broadcast whatever was actually inserted
+          _ =
+            if fallback_bcasts != [] do
+              broadcast_packets_async(fallback_bcasts, cluster_active, test_env)
+            end
 
-        {fallback_inserted, invalid_count + length(rows) - fallback_inserted - conflicts}
+          {fallback_inserted, invalid_count + length(rows) - fallback_inserted - conflicts}
+        else
+          # The database, not a row, is the problem (connection lost, pool
+          # timeout, no partition for the day). Retrying row by row would send
+          # N more statements into the same failure, each logging its own
+          # error, so fail the chunk once.
+          Logger.error("Batch insert of #{length(rows)} packets failed, not retrying row by row: #{inspect(error)}")
+
+          {0, invalid_count + length(rows)}
+        end
     end
   end
+
+  @doc """
+  True when `error` is caused by the data of one or more rows (a value that
+  does not fit its column, a violated row constraint), so inserting the rows
+  individually can salvage the good ones. Anything else — connection loss,
+  queue timeouts, a missing partition, unknown failures — affects the whole
+  batch and is not worth retrying per row.
+  """
+  @spec row_error?(Exception.t()) :: boolean()
+  def row_error?(%Ecto.ChangeError{}), do: true
+  def row_error?(%ArgumentError{}), do: true
+  # A value Postgrex cannot encode for its parameter type (e.g. an integer out of range).
+  def row_error?(%DBConnection.EncodeError{}), do: true
+
+  def row_error?(%Postgrex.Error{postgres: %{pg_code: pg_code} = postgres}) when is_binary(pg_code) do
+    cond do
+      # "no partition of relation "packets" found for row" is reported as a
+      # check violation but is about the table layout, not the row.
+      pg_code == "23514" -> not (to_string(postgres[:message]) =~ "no partition")
+      String.starts_with?(pg_code, "22") -> true
+      pg_code in ["23502", "23503", "23505"] -> true
+      true -> false
+    end
+  end
+
+  def row_error?(_error), do: false
 
   # Broadcast only the rows PostgreSQL reported as inserted. Rows skipped by
   # `on_conflict: :nothing` are replays of an already stored packet and must not
   # be published as new packets.
-  defp broadcast_inserted(rows, inserted_rows, cluster_enabled, test_env) do
+  defp broadcast_inserted(rows, inserted_rows, cluster_active, test_env) do
     inserted_keys = MapSet.new(inserted_rows, &packet_key/1)
 
     bcasts =
@@ -395,7 +431,7 @@ defmodule Aprsme.PacketConsumer do
       end
 
     if bcasts != [] do
-      broadcast_packets_async(bcasts, cluster_enabled, test_env)
+      broadcast_packets_async(bcasts, cluster_active, test_env)
     end
   end
 
@@ -439,11 +475,11 @@ defmodule Aprsme.PacketConsumer do
   # Failures here were previously silent — the Task died, the broadcast never
   # reached subscribers, and there was no log trail. Rescue and log so
   # operational issues (PubSub down, serialization bugs) are observable.
-  defp broadcast_packets_async(bcasts, cluster_enabled, test_env) do
+  defp broadcast_packets_async(bcasts, cluster_active, test_env) do
     fun = fn ->
       Enum.each(bcasts, fn bcast ->
         try do
-          broadcast_single_packet(bcast, cluster_enabled)
+          broadcast_single_packet(bcast, cluster_active)
         rescue
           error ->
             Logger.error("Packet broadcast failed: #{inspect(error)}",
@@ -479,9 +515,9 @@ defmodule Aprsme.PacketConsumer do
 
   defp broadcast_single_packet(
          %{payload: packet, routing_callsign: routing_callsign, has_weather: has_weather?},
-         cluster_enabled
+         cluster_active
        ) do
-    if cluster_enabled do
+    if cluster_active do
       PacketDistributor.distribute_packet(packet)
     else
       Aprsme.SpatialPubSub.broadcast_packet(packet)
@@ -825,22 +861,29 @@ defmodule Aprsme.PacketConsumer do
       (Map.has_key?(ext_map, :position) && ext_map[:position][:longitude])
   end
 
+  defguardp valid_coordinates?(lat, lon)
+            when is_float(lat) and is_float(lon) and lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0
+
   # extract_position already ran to_float; lat/lon are floats or nil here.
-  # Round and store whatever we have; range validation happens in
-  # create_location_geometry/1 where it controls Geo.Point construction.
+  # This is the single place position validity is decided: a coordinate pair
+  # outside the globe (a corrupt Mic-E latitude decodes to 95.2, say) is stored
+  # as "no position" — never as `has_position: true` with no geometry, which
+  # would surface in position queries and broadcasts as a station without a
+  # place on the map.
   defp set_lat_lon(attrs, lat, lon) do
+    {lat, lon} = if valid_coordinates?(lat, lon), do: {round_coord(lat), round_coord(lon)}, else: {nil, nil}
+
     attrs
-    |> Map.put(:lat, round_coord(lat))
-    |> Map.put(:lon, round_coord(lon))
-    |> Map.put(:has_position, is_float(lat) and is_float(lon))
+    |> Map.put(:lat, lat)
+    |> Map.put(:lon, lon)
+    |> Map.put(:has_position, is_float(lat))
   end
 
   defp round_coord(n) when is_float(n), do: Float.round(n, 6)
   defp round_coord(_), do: nil
 
   # Must run AFTER encoding sanitization so the struct survives intact.
-  defp create_location_geometry(%{lat: lat, lon: lon} = attrs)
-       when is_float(lat) and is_float(lon) and lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0 do
+  defp create_location_geometry(%{lat: lat, lon: lon} = attrs) when valid_coordinates?(lat, lon) do
     Map.put(attrs, :location, %Geo.Point{coordinates: {lon, lat}, srid: 4326})
   end
 
@@ -871,9 +914,20 @@ defmodule Aprsme.PacketConsumer do
       :altitude
     ]
 
-    Enum.reduce(float_fields, attrs, fn field, acc ->
+    attrs =
+      Enum.reduce(float_fields, attrs, fn field, acc ->
+        case Map.get(acc, field) do
+          value when is_integer(value) -> Map.put(acc, field, value * 1.0)
+          _ -> acc
+        end
+      end)
+
+    # Integer columns reject floats outright (Ecto.ChangeError in insert_all).
+    # Parsers derive these from scaled values — an Ultimeter wind direction is
+    # `counts * 360 / 256`, a Mic-E course is arithmetic — so round them here.
+    Enum.reduce([:wind_direction, :course], attrs, fn field, acc ->
       case Map.get(acc, field) do
-        value when is_integer(value) -> Map.put(acc, field, value * 1.0)
+        value when is_float(value) -> Map.put(acc, field, round(value))
         _ -> acc
       end
     end)

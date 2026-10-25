@@ -5,13 +5,16 @@ defmodule Aprsme.ErrorNotifierTest do
 
   import Swoosh.TestAssertions
 
-  alias Aprsme.ErrorNotifier
+  alias ErrorTracker.Occurrence
+  alias ErrorTracker.Stacktrace
+  alias ErrorTracker.Stacktrace.Line
   alias Swoosh.Adapters.Test
 
   setup do
-    # Store original config
     original_env = Application.get_env(:aprsme, :env)
     original_mailer = Application.get_env(:aprsme, Aprsme.Mailer)
+
+    Application.put_env(:aprsme, Aprsme.Mailer, adapter: Test)
 
     on_exit(fn ->
       Application.put_env(:aprsme, :env, original_env)
@@ -21,155 +24,101 @@ defmodule Aprsme.ErrorNotifierTest do
     :ok
   end
 
-  describe "handle_error_occurrence/4" do
-    test "sends email for first occurrence of an error in production" do
-      # Set environment to production
+  # Emits the event ErrorTracker really emits for a never-before-seen error
+  # (ErrorTracker.Telemetry.new_error/2). The handler is attached at app boot,
+  # so this exercises the real subscription, not a direct function call.
+  defp emit_new_error(lines) do
+    occurrence = %Occurrence{
+      error_id: 123,
+      reason: "RuntimeError: Something went wrong",
+      context: %{"live_view.view" => "AprsmeWeb.MapLive.Index", "request.path" => "/map"},
+      stacktrace: %Stacktrace{lines: lines}
+    }
+
+    :telemetry.execute(
+      [:error_tracker, :error, :new],
+      %{system_time: System.system_time()},
+      %{error: %ErrorTracker.Error{id: 123}, occurrence: occurrence}
+    )
+  end
+
+  test "a new error in production sends one alert email" do
+    Application.put_env(:aprsme, :env, :prod)
+
+    emit_new_error([
+      %Line{
+        module: "Aprsme.SomeModule",
+        function: "some_function",
+        arity: 2,
+        file: "lib/aprsme/some_module.ex",
+        line: 42
+      }
+    ])
+
+    assert_email_sent(fn email ->
+      assert email.to == [{"", "graham@mcintire.me"}]
+      assert email.subject =~ "Something went wrong"
+      assert email.subject =~ "lib/aprsme/some_module.ex"
+      assert email.subject =~ "42"
+      assert email.html_body =~ "RuntimeError: Something went wrong"
+      assert email.html_body =~ "Aprsme.SomeModule.some_function"
+      assert email.html_body =~ "https://aprs.me/errors/123"
+    end)
+  end
+
+  test "an occurrence of an already-known error sends nothing" do
+    Application.put_env(:aprsme, :env, :prod)
+
+    # ErrorTracker emits only [:occurrence, :new] for repeats; the notifier
+    # must not react to it.
+    :telemetry.execute(
+      [:error_tracker, :occurrence, :new],
+      %{system_time: System.system_time()},
+      %{occurrence: %Occurrence{error_id: 123, reason: "boom", context: %{}}, muted: false}
+    )
+
+    assert_no_email_sent()
+  end
+
+  test "no email outside production" do
+    for env <- [:dev, :test] do
+      Application.put_env(:aprsme, :env, env)
+      emit_new_error([])
+    end
+
+    assert_no_email_sent()
+  end
+
+  test "missing stacktrace lines are tolerated" do
+    Application.put_env(:aprsme, :env, :prod)
+
+    emit_new_error([])
+
+    assert_email_sent(fn email ->
+      assert email.subject =~ "unknown_file"
+      assert email.html_body =~ "Unknown location"
+    end)
+  end
+
+  describe "driven by the real ErrorTracker" do
+    setup do
+      original = Application.get_env(:error_tracker, :enabled)
+      Application.put_env(:error_tracker, :enabled, true)
+      on_exit(fn -> Application.put_env(:error_tracker, :enabled, original) end)
+      :ok
+    end
+
+    test "a new error emails once; the same error again emails nothing more" do
       Application.put_env(:aprsme, :env, :prod)
-      Application.put_env(:aprsme, Aprsme.Mailer, adapter: Test)
 
-      occurrence_data = %{
-        error_id: "test-error-123",
-        reason: "RuntimeError: Something went wrong",
-        occurrence_count: 1,
-        stacktrace: %{
-          lines: [
-            %{
-              module: "Aprsme.SomeModule",
-              function: "some_function/2",
-              file: "lib/aprsme/some_module.ex",
-              line: 42
-            }
-          ]
-        },
-        context: %{
-          "live_view.view" => "AprsmeWeb.MapLive.Index",
-          "request.path" => "/map"
-        }
-      }
+      exception = %RuntimeError{message: "notifier-integration-#{System.unique_integer([:positive])}"}
+      stacktrace = [{Aprsme.SomeModule, :some_function, 2, [file: ~c"lib/aprsme/some_module.ex", line: 42]}]
 
-      measurements = %{}
-      metadata = %{occurrence: occurrence_data}
+      ErrorTracker.report(exception, stacktrace)
+      assert_email_sent(fn email -> assert email.subject =~ "notifier-integration" end)
 
-      ErrorNotifier.handle_error_occurrence(
-        [:error_tracker, :occurrence, :created],
-        measurements,
-        metadata,
-        nil
-      )
-
-      assert_email_sent(fn email ->
-        assert email.to == [{"", "graham@mcintire.me"}]
-        assert email.subject =~ "Something went wrong"
-        assert email.subject =~ "lib/aprsme/some_module.ex"
-        assert email.subject =~ "42"
-        assert email.html_body =~ "test-error-123"
-        assert email.html_body =~ "RuntimeError: Something went wrong"
-        assert email.html_body =~ "Aprsme.SomeModule.some_function/2"
-        assert email.html_body =~ "https://aprs.me/dev/error-tracker/errors/test-error-123"
-      end)
-    end
-
-    test "does not send email for subsequent occurrences" do
-      Application.put_env(:aprsme, :env, :prod)
-      Application.put_env(:aprsme, Aprsme.Mailer, adapter: Test)
-
-      occurrence_data = %{
-        error_id: "test-error-123",
-        reason: "RuntimeError: Something went wrong",
-        occurrence_count: 5,
-        stacktrace: %{lines: []},
-        context: %{}
-      }
-
-      measurements = %{}
-      metadata = %{occurrence: occurrence_data}
-
-      ErrorNotifier.handle_error_occurrence(
-        [:error_tracker, :occurrence, :created],
-        measurements,
-        metadata,
-        nil
-      )
-
+      ErrorTracker.report(exception, stacktrace)
       assert_no_email_sent()
-    end
-
-    test "does not send email in development environment" do
-      Application.put_env(:aprsme, :env, :dev)
-      Application.put_env(:aprsme, Aprsme.Mailer, adapter: Test)
-
-      occurrence_data = %{
-        error_id: "test-error-123",
-        reason: "RuntimeError: Something went wrong",
-        occurrence_count: 1,
-        stacktrace: %{lines: []},
-        context: %{}
-      }
-
-      measurements = %{}
-      metadata = %{occurrence: occurrence_data}
-
-      ErrorNotifier.handle_error_occurrence(
-        [:error_tracker, :occurrence, :created],
-        measurements,
-        metadata,
-        nil
-      )
-
-      assert_no_email_sent()
-    end
-
-    test "does not send email in test environment" do
-      Application.put_env(:aprsme, :env, :test)
-      Application.put_env(:aprsme, Aprsme.Mailer, adapter: Test)
-
-      occurrence_data = %{
-        error_id: "test-error-123",
-        reason: "RuntimeError: Something went wrong",
-        occurrence_count: 1,
-        stacktrace: %{lines: []},
-        context: %{}
-      }
-
-      measurements = %{}
-      metadata = %{occurrence: occurrence_data}
-
-      ErrorNotifier.handle_error_occurrence(
-        [:error_tracker, :occurrence, :created],
-        measurements,
-        metadata,
-        nil
-      )
-
-      assert_no_email_sent()
-    end
-
-    test "handles missing stacktrace gracefully" do
-      Application.put_env(:aprsme, :env, :prod)
-      Application.put_env(:aprsme, Mailer, adapter: Test)
-
-      occurrence_data = %{
-        error_id: "test-error-123",
-        reason: "RuntimeError: Something went wrong",
-        occurrence_count: 1,
-        stacktrace: %{lines: []},
-        context: %{}
-      }
-
-      measurements = %{}
-      metadata = %{occurrence: occurrence_data}
-
-      ErrorNotifier.handle_error_occurrence(
-        [:error_tracker, :occurrence, :created],
-        measurements,
-        metadata,
-        nil
-      )
-
-      assert_email_sent(fn email ->
-        assert email.subject =~ "unknown_file"
-        assert email.html_body =~ "Unknown location"
-      end)
     end
   end
 end

@@ -83,6 +83,41 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
     end
   end
 
+  describe "an unchanged weather report" do
+    test "is added to the history again when it arrives later", %{conn: conn} do
+      now = DateTime.utc_now()
+
+      wx = fn minutes_ago ->
+        packet_fixture(%{
+          sender: "WXSAME-1",
+          base_callsign: "WXSAME",
+          ssid: "1",
+          id: "7b2e1d5f-aaaa-4bbb-8ccc-ddddeeeeffff",
+          received_at: DateTime.shift(now, minute: -minutes_ago),
+          has_weather: true,
+          # Same text, so the same packet id every time.
+          raw_packet: "WXSAME-1>APRS:!3300.00N/09600.00W_090/005t072",
+          temperature: 72.0,
+          humidity: 50
+        })
+      end
+
+      first = wx.(20)
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXSAME-1", on_error: :warn)
+      assert length(:sys.get_state(lv.pid).socket.assigns.weather_history) == 1
+
+      second = wx.(10)
+      assert first.id == second.id
+
+      send(lv.pid, {:weather_packet, %{sender: "WXSAME-1", received_at: second.received_at, temperature: 72.0}})
+      _ = render(lv)
+
+      history = :sys.get_state(lv.pid).socket.assigns.weather_history
+      assert length(history) == 2
+      assert Enum.map(history, & &1.received_at) == [second.received_at, first.received_at]
+    end
+  end
+
   describe "dew point" do
     test "uses the Fahrenheit approximation on °F data", %{conn: conn} do
       # 72.5°F at 55% RH → 72.5 - (100-55)*9/25 = 56.3°F. The Celsius form

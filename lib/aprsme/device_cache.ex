@@ -44,6 +44,21 @@ defmodule Aprsme.DeviceCache do
     end
   end
 
+  @doc """
+  Stores `devices` as the lookup catalogue, ranked most specific first.
+
+  `lookup_device/1` returns the first match, so the order is the precedence: an
+  exact identifier beats any wildcard pattern, and among wildcard patterns the
+  one with the longest literal prefix wins (`APK0??` over `APK???`). Without it
+  a model-specific entry loses to whichever generic pattern the table happened
+  to list first.
+  """
+  @spec put_devices([struct()]) :: :ok
+  def put_devices(devices) when is_list(devices) do
+    _ = Cache.put(@cache_name, :all_devices, rank_devices(devices))
+    :ok
+  end
+
   # Server callbacks
 
   @impl true
@@ -110,8 +125,7 @@ defmodule Aprsme.DeviceCache do
         :ok
 
       devices ->
-        _ = Cache.put(@cache_name, :all_devices, devices)
-        :ok
+        put_devices(devices)
     end
   end
 
@@ -138,11 +152,33 @@ defmodule Aprsme.DeviceCache do
     end)
   end
 
-  # Patterns containing `?` wildcards route through regex; everything else is
-  # compared verbatim. The old `*` branch was dead code — it did the same
-  # exact-match compare as the fallback — so it's gone.
+  # Exact identifiers sort before wildcard patterns; wildcards sort by how much
+  # of the identifier they pin down (longest literal prefix first). Stable, so
+  # equally specific entries keep the table's order.
+  defp rank_devices(devices) do
+    Enum.sort_by(devices, fn device ->
+      pattern = device.identifier
+
+      if wildcard?(pattern), do: {1, -literal_prefix_length(pattern)}, else: {0, 0}
+    end)
+  end
+
+  # `?` matches one character anywhere. `*` matches the rest of the identifier
+  # but only as a trailing marker (`APTT*`); elsewhere it is a literal, as in
+  # the Mic-E entries `*9` and `*v`.
+  defp wildcard?(pattern), do: String.contains?(pattern, "?") or trailing_star?(pattern)
+
+  defp trailing_star?(pattern), do: byte_size(pattern) > 1 and String.ends_with?(pattern, "*")
+
+  defp literal_prefix_length(pattern) do
+    case :binary.match(pattern, ["?", "*"]) do
+      {position, _length} -> position
+      :nomatch -> byte_size(pattern)
+    end
+  end
+
   defp pattern_matches?(pattern, identifier) do
-    if String.contains?(pattern, "?") do
+    if wildcard?(pattern) do
       matches_wildcard_pattern?(pattern, identifier)
     else
       pattern == identifier
@@ -158,15 +194,17 @@ defmodule Aprsme.DeviceCache do
     end
   end
 
-  # Converts a pattern with ? wildcards to a regex string (for caching)
+  # Converts a wildcard pattern to a regex string (for caching): `?` becomes
+  # `.`, a trailing `*` becomes `.*`, everything else is matched literally.
   defp wildcard_pattern_to_regex_string(pattern) when is_binary(pattern) do
-    # Replace ? with a placeholder, escape all regex metacharacters except the placeholder,
-    # then replace placeholder with .
-    pattern
-    |> String.replace("?", "__WILDCARD__")
-    # Escape all regex metacharacters
-    |> String.replace(~r/([\\.\+\*\?\[\^\]\$\(\)\{\}=!<>\|:\-])/, "\\\\\\1")
-    |> String.replace("__WILDCARD__", ".")
-    |> then(fn s -> "^" <> s <> "$" end)
+    {body, tail} =
+      if trailing_star?(pattern), do: {binary_part(pattern, 0, byte_size(pattern) - 1), ".*"}, else: {pattern, ""}
+
+    escaped =
+      body
+      |> String.split("?")
+      |> Enum.map_join(".", &Regex.escape/1)
+
+    "^" <> escaped <> tail <> "$"
   end
 end

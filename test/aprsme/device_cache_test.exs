@@ -40,7 +40,7 @@ defmodule Aprsme.DeviceCacheTest do
         %Aprsme.Devices{identifier: "EXACT", vendor: "Test", model: "Exact"}
       ]
 
-      Aprsme.Cache.put(:device_cache, :all_devices, devices)
+      DeviceCache.put_devices(devices)
 
       on_exit(fn -> Aprsme.Cache.put(:device_cache, :all_devices, []) end)
       :ok
@@ -54,21 +54,50 @@ defmodule Aprsme.DeviceCacheTest do
       assert DeviceCache.lookup_device("DOES-NOT-EXIST") == nil
     end
 
-    test "prefers exact match when both wildcard and exact apply" do
-      # Both EXACT (literal) and APS??? would not both apply here; just verify
-      # that exact-string hits don't get confused with wildcard entries.
-      assert %{identifier: "EXACT"} = DeviceCache.lookup_device("EXACT")
-    end
-
     test "? wildcards match a single character" do
-      # APSK21 matches APS??? (three wildcards after APS)
-      assert %{identifier: _} = DeviceCache.lookup_device("APSK21")
+      assert %{identifier: "APS???"} = DeviceCache.lookup_device("APSK22")
     end
 
     test "wildcard pattern does not match if length mismatches" do
       # APS??? requires exactly 3 trailing chars; "APSXX" has only 2 and
       # shouldn't match the wildcard entry (nor is there any other entry).
       assert DeviceCache.lookup_device("APSXX") == nil
+    end
+  end
+
+  describe "precedence" do
+    setup do
+      # Listed generic-first on purpose: the catalogue order must not decide.
+      DeviceCache.put_devices([
+        %Aprsme.Devices{identifier: "APK???", vendor: "Kenwood", model: "generic"},
+        %Aprsme.Devices{identifier: "APK0??", vendor: "Kenwood", model: "narrower"},
+        %Aprsme.Devices{identifier: "APK005", vendor: "Kenwood", model: "exact"},
+        %Aprsme.Devices{identifier: "APTT*", vendor: "Byonics", model: "TinyTrak"},
+        %Aprsme.Devices{identifier: "APT*", vendor: "Other", model: "broad"},
+        %Aprsme.Devices{identifier: "*9", vendor: "Mic-E", model: "literal star"}
+      ])
+
+      on_exit(fn -> Aprsme.Cache.put(:device_cache, :all_devices, []) end)
+      :ok
+    end
+
+    test "an exact identifier beats every wildcard that also matches" do
+      assert %{model: "exact"} = DeviceCache.lookup_device("APK005")
+    end
+
+    test "the wildcard with the longest literal prefix wins" do
+      assert %{model: "narrower"} = DeviceCache.lookup_device("APK012")
+      assert %{model: "generic"} = DeviceCache.lookup_device("APK112")
+    end
+
+    test "a trailing * matches whatever follows, preferring the more specific prefix" do
+      assert %{model: "TinyTrak"} = DeviceCache.lookup_device("APTT4")
+      assert %{model: "broad"} = DeviceCache.lookup_device("APTX9")
+    end
+
+    test "a * that is not trailing is a literal" do
+      assert %{model: "literal star"} = DeviceCache.lookup_device("*9")
+      assert DeviceCache.lookup_device("ANY9") == nil
     end
   end
 

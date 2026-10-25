@@ -6,6 +6,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
 
   alias Aprsme.Accounts
   alias Aprsme.Accounts.User
+  alias Phoenix.Socket.Broadcast
 
   # Every control the settings page renders. The three forms share one page, so
   # these ids also have to stay unique across it.
@@ -152,8 +153,26 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
         })
         |> render_submit()
 
-      assert result =~ "A link to confirm your email"
+      assert result =~ "a link to confirm your email change has been sent"
       assert Accounts.get_user_by_email(user.email)
+    end
+
+    test "gives the same answer for an address another account already uses", %{conn: conn, user: user} do
+      other = user_fixture()
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      result =
+        lv
+        |> form("#email_form", %{
+          "current_password" => valid_user_password(),
+          "user" => %{"email" => other.email}
+        })
+        |> render_submit()
+
+      assert result =~ "a link to confirm your email change has been sent"
+      refute result =~ "taken"
+      assert Accounts.get_user_by_email(user.email)
+      assert Accounts.get_user_by_email(other.email).id == other.id
     end
 
     test "renders errors with invalid data (phx-change)", %{conn: conn} do
@@ -246,6 +265,46 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
                "Password updated successfully"
 
       assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!", {198, 51, 100, 22})
+    end
+
+    test "disconnects the live sockets of the user's other sessions", %{conn: conn, user: user} do
+      other_token = Accounts.generate_user_session_token(user)
+      AprsmeWeb.Endpoint.subscribe("users_sessions:#{Base.url_encode64(other_token)}")
+
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      lv
+      |> form("#password_form", %{
+        "current_password" => valid_user_password(),
+        "user" => %{
+          "email" => user.email,
+          "password" => "New valid password1!",
+          "password_confirmation" => "New valid password1!"
+        }
+      })
+      |> render_submit()
+
+      assert_receive %Broadcast{event: "disconnect"}
+    end
+
+    test "does not disconnect other sessions when the password is not changed", %{conn: conn, user: user} do
+      other_token = Accounts.generate_user_session_token(user)
+      AprsmeWeb.Endpoint.subscribe("users_sessions:#{Base.url_encode64(other_token)}")
+
+      {:ok, lv, _html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      lv
+      |> form("#password_form", %{
+        "current_password" => "wrong password",
+        "user" => %{
+          "email" => user.email,
+          "password" => "New valid password1!",
+          "password_confirmation" => "New valid password1!"
+        }
+      })
+      |> render_submit()
+
+      refute_receive %Broadcast{event: "disconnect"}, 100
     end
 
     test "renders errors with invalid data (phx-change)", %{conn: conn} do

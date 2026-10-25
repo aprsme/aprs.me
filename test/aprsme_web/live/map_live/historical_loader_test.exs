@@ -910,6 +910,69 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
     end
   end
 
+  describe "low-zoom final batch while a callsign is tracked" do
+    defp tracked_low_zoom_socket(historical) do
+      %{
+        map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+        map_zoom: 6,
+        tracked_callsign: "TRK-1",
+        packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -1),
+        historical_loading: true,
+        loading_generation: 1,
+        total_batches: 1,
+        historical_packets: historical
+      }
+      |> build_socket()
+      |> then(&%{&1 | private: %{live_temp: %{}}})
+    end
+
+    defp tracked_packet(id, lat) do
+      %{id: id, sender: "TRK-1", lat: lat, lon: -96.5, has_position: true, received_at: DateTime.utc_now()}
+    end
+
+    test "shows the tracked trail line, not the heat map, when the empty-batch exit ends loading" do
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
+
+      result =
+        HistoricalLoader.load_historical_batch(
+          tracked_low_zoom_socket(%{"1" => tracked_packet("1", 33.1), "2" => tracked_packet("2", 33.2)}),
+          0,
+          nil
+        )
+
+      refute result.assigns.historical_loading
+      assert pushed_event?(result, "show_trail_line")
+      refute pushed_event?(result, "show_heat_map")
+    end
+
+    test "shows the tracked trail line, not the heat map, when the final batch carries packets" do
+      now = DateTime.utc_now()
+
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+        [
+          %{
+            id: "3",
+            sender: "TRK-1",
+            base_callsign: "TRK",
+            ssid: "1",
+            lat: 33.3,
+            lon: -96.5,
+            has_position: true,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            received_at: now,
+            path: ""
+          }
+        ]
+      end)
+
+      result = HistoricalLoader.load_historical_batch(tracked_low_zoom_socket(%{}), 0, nil)
+
+      assert pushed_event?(result, "show_trail_line")
+      refute pushed_event?(result, "show_heat_map")
+    end
+  end
+
   describe "heat map push on loading-finished exits at low zoom" do
     defp with_push_capture(socket), do: %{socket | private: %{live_temp: %{}}}
 

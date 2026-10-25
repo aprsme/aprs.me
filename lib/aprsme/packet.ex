@@ -438,11 +438,43 @@ defmodule Aprsme.Packet do
     end
   end
 
+  # Peet Bros Ultimeter reports name their readings after the instrument; the
+  # table stores them under the canonical weather columns. The mapping is by
+  # key presence, so a weather map that already uses canonical keys is untouched.
+  #
+  # Only fields 1-5 of the packet are mapped (peak wind, direction, outside
+  # temperature, barometer). The `aprs` parser decodes a 12-field layout, but
+  # APRS101's Ultimeter 2000 packet has 13 fields whose 6th-8th are barometer
+  # delta and correction; past field 5 the parser's names (outdoor_humidity,
+  # rain_today, wind_average) do not line up with APRS101, so those values are
+  # not stored rather than stored under the wrong column.
+  @ultimeter_fields %{
+    outdoor_temperature: :temperature,
+    barometer: :pressure,
+    wind_peak: :wind_gust
+  }
+
   defp process_map_weather_data(attrs, weather) do
-    weather = Map.drop(weather, [:raw_weather_data, "raw_weather_data"])
+    weather =
+      weather
+      |> Map.drop([:raw_weather_data, "raw_weather_data"])
+      |> rename_ultimeter_fields()
+      # A weather map reports "not measured" as nil (e.g. `timestamp: nil` on a
+      # positioned weather packet). Merging that would erase the value the
+      # packet itself already carries.
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
 
     # Only merge weather data, don't override data_type
     Map.merge(attrs, weather)
+  end
+
+  defp rename_ultimeter_fields(weather) do
+    Enum.reduce(@ultimeter_fields, weather, fn {ultimeter_key, field}, acc ->
+      case Map.pop(acc, ultimeter_key) do
+        {nil, acc} -> acc
+        {value, acc} -> Map.put_new(acc, field, value)
+      end
+    end)
   end
 
   # Helper to put a value only if it's not nil

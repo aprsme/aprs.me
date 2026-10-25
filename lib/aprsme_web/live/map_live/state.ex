@@ -99,7 +99,7 @@ defmodule AprsmeWeb.MapLive.State do
     # a nil batcher_pid.
     batcher_pid =
       if connected?(socket) do
-        {:ok, pid} = PacketBatcher.start_link(self())
+        {:ok, pid} = PacketBatcher.start(self())
         Process.monitor(pid)
         pid
       end
@@ -122,6 +122,7 @@ defmodule AprsmeWeb.MapLive.State do
       packet_age_threshold: packet_age_threshold,
       slideover_open: slideover_open,
       buffer_timer: nil,
+      low_zoom_refresh_timer: nil,
       batcher_pid: batcher_pid,
       station_popup_open: false,
       initial_bounds_loaded: false,

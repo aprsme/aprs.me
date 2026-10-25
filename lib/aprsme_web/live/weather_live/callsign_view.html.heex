@@ -275,7 +275,7 @@
               ></canvas>
             </div>
           <% end %>
-          <%= if Enum.any?(@weather_history, &(not is_nil(Map.get(&1, :luminosity, nil)))) do %>
+          <%= if Enum.any?(@weather_history, &(not is_nil(get_in(&1.data || %{}, ["luminosity"])))) do %>
             <div
               id="luminosity-chart"
               phx-hook="ChartJSLuminosityChart"

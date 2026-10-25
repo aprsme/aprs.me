@@ -28,7 +28,6 @@ defmodule Aprsme.Application do
           Aprsme.Repo,
           # Start the PubSub system
           pubsub_config(),
-          Aprsme.DeploymentNotifier,
           # Start Redis-based rate limiter and caches (only if Redis is available)
           # Start circuit breaker
           Aprsme.CircuitBreaker,
@@ -127,25 +126,19 @@ defmodule Aprsme.Application do
   end
 
   defp maybe_add_cluster_components(children) do
-    if Application.get_env(:aprsme, :cluster_enabled, false) do
-      topologies = Application.get_env(:libcluster, :topologies, [])
+    if Aprsme.Cluster.active?() do
+      topologies = Application.get_env(:libcluster, :topologies)
 
-      # Packet receiver for distributed packets on non-leader nodes
-      cluster_children =
-        if topologies == [] do
-          []
-        else
-          [
-            {Cluster.Supervisor, [topologies, [name: Aprsme.ClusterSupervisor]]},
-            Aprsme.DynamicSupervisor,
-            Aprsme.Cluster.LeaderElection,
-            Aprsme.Cluster.ConnectionManager,
-            Aprsme.Cluster.PacketDistributor,
-            Aprsme.ConnectionMonitor
-          ]
-        end
-
-      children ++ cluster_children
+      children ++
+        [
+          {Cluster.Supervisor, [topologies, [name: Aprsme.ClusterSupervisor]]},
+          Aprsme.DynamicSupervisor,
+          Aprsme.Cluster.LeaderElection,
+          Aprsme.Cluster.ConnectionManager,
+          # Packet receiver for distributed packets on non-leader nodes
+          Aprsme.Cluster.PacketDistributor,
+          Aprsme.ConnectionMonitor
+        ]
     else
       children
     end
@@ -158,8 +151,7 @@ defmodule Aprsme.Application do
     # cluster_enabled with no libcluster topologies means no cluster components
     # were started — fall back to the standalone supervisor so APRS-IS
     # connectivity isn't silently dropped.
-    cluster_active =
-      cluster_enabled and Application.get_env(:libcluster, :topologies, []) != []
+    cluster_active = Aprsme.Cluster.active?()
 
     if cluster_enabled and not cluster_active do
       Logger.warning(

@@ -591,14 +591,16 @@ defmodule Aprsme.Packets do
     base_callsign = Callsign.extract_base(callsign)
     one_hour_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
 
-    query =
+    # DISTINCT ON forces `ORDER BY sender` first, so applying `limit` there keeps
+    # the first ten senders alphabetically, not the ten heard most recently.
+    # Pick each sender's latest packet in the subquery, then rank by recency.
+    latest =
       from p in Packet,
         where: p.base_callsign == ^base_callsign,
         where: p.received_at >= ^one_hour_ago,
         where: p.sender != ^callsign,
-        distinct: p.sender,
+        distinct: [asc: p.sender],
         order_by: [desc: p.received_at],
-        limit: 10,
         select: %{
           sender: p.sender,
           ssid: p.ssid,
@@ -607,6 +609,12 @@ defmodule Aprsme.Packets do
           symbol_table_id: p.symbol_table_id,
           symbol_code: p.symbol_code
         }
+
+    query =
+      from l in subquery(latest),
+        order_by: [desc: l.received_at, asc: l.sender],
+        limit: 10,
+        select: l
 
     query
     |> Repo.all()

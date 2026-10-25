@@ -18,8 +18,7 @@ defmodule Aprsme.PacketConsumerPool do
     batch_size = config[:batch_size] || 100
     batch_timeout = config[:batch_timeout] || 1000
 
-    cluster_enabled =
-      Keyword.get(opts, :cluster_enabled, Application.get_env(:aprsme, :cluster_enabled, false))
+    cluster_active = Keyword.get_lazy(opts, :cluster_active, &Aprsme.Cluster.active?/0)
 
     test_env = Keyword.get(opts, :test_env, Application.get_env(:aprsme, :env) == :test)
 
@@ -40,7 +39,7 @@ defmodule Aprsme.PacketConsumerPool do
                  batch_timeout: batch_timeout,
                  pipeline_batch_size: batch_size,
                  packet_pipeline: config,
-                 cluster_enabled: cluster_enabled,
+                 cluster_active: cluster_active,
                  test_env: test_env,
                  max_demand: max_demand_per_consumer,
                  subscribe_to: [{Aprsme.PacketProducer, max_demand: max_demand_per_consumer}]

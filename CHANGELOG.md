@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Map: zooming in past level 11 no longer throws in Leaflet's `zoomend` (the trail layer is now a `FeatureGroup`), which had cancelled `moveend` and tripped the error boundary
+- Map: a tracked station keeps its trail line at zoom <= 8 after the history load; Locate, `set_location` and URL navigation apply the same zoom-band transitions as a user zoom (loading history for the destination viewport, and `set_location` now updates the URL); live packets refresh the heat map and tracked trail line below zoom 11; clearing or changing the tracked callsign reloads history; `?trail=N` reaches the client on load; `remove_marker` resolves callsign keys; popup links are URL-encoded; a crashed packet batcher no longer takes the map down
+- Ingestion: Ultimeter (`$ULTW`) weather is stored for the fields that agree between the `aprs` parser and APRS101 (peak wind, direction, temperature, barometer; the rest are not stored because the parser's 12-field layout differs from APRS101's 13); weather no longer erases a packet's own timestamp; out-of-range positions are stored as "no position"; only row-specific insert errors fall back to row-by-row inserts; device identification prefers exact matches and supports trailing `*`; the APRS-IS line buffer is cleared on disconnect; oversized-line rejections are stored as bad packets
+- Storage: partition creation, drop and default-partition cleanup run independently, and concurrent drops are idempotent; "other SSIDs" returns the ten most recently heard
+- Fan-out: antimeridian viewports whose edges share a grid cell cover the whole range; a failed viewport registration is retried on the next viewport update; draining nodes still serve map views; packet delivery keys off `Aprsme.Cluster.active?/0`
+- Station pages: "heard directly" credits the first real digipeater, not a WIDE alias; repeated identical beacons are distinct rows/samples; `/packets` shows the real symbol and links the full sender; weather shows luminosity charts and sensible precision; relative times stay localized; bad-packets refresh cannot be starved; `/status` packets/sec is the last completed second, excludes `#` lines, and uptime restarts on reconnect
+- Accounts: `/dashboard` and `/errors` get the CSP nonce and re-check admin on every live connection; client IP behind Cloudflare uses `CF-Connecting-IP` over HTTP (WebSockets, which never see that header, resolve to the address next to the edge); email change and registration do not reveal registered addresses; digit-prefix callsigns register; changing or resetting a password disconnects other live sessions; a failed login keeps the email
+- API: `/api/v1/callsign/:callsign` accepts every valid APRS identifier (CWOP, tactical); the docs describe the real responses; mobile callsign subscribe has no history gap
+- German/Spanish/French translations: wrong `fuzzy` guesses ("Log in" -> "Anmelde-ID:", "First Heard" -> "last heard", imperial units hard-coded into the weather labels) corrected and the fuzzy flags removed
+- Error alert emails now send (ErrorNotifier listens to `[:error_tracker, :error, :new]`)
+
+### Removed
+- `Aprsme.DeploymentNotifier` and the `aprsme_mobile_buffer_overflow_total` metric: nothing emitted or consumed them
+
 ### Changed
 - Forgejo CI now runs on the newest published Elixir/OTP pair
   (`hexpm/elixir:1.20.4-erlang-29.0.6-debian-trixie-20260824-slim`) instead of the

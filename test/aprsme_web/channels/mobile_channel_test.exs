@@ -485,6 +485,14 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
+  defp drain_traced_calls(acc) do
+    receive do
+      {:trace, _pid, :call, {mod, fun, _args}} -> drain_traced_calls([{mod, fun} | acc])
+    after
+      0 -> Enum.reverse(acc)
+    end
+  end
+
   describe "subscribe_callsign" do
     test "subscribes to callsign successfully", %{socket: socket} do
       ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
@@ -492,6 +500,27 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :ok, %{callsign: callsign, message: message}
       assert callsign == "W5ISP-9"
       assert message == "Subscribed to callsign updates"
+    end
+
+    test "the live subscription exists before history is loaded, so no packet falls in the gap", %{socket: socket} do
+      # Trace the channel process: SpatialPubSub registration must happen before
+      # the history query, not after it.
+      # Patterns only attach to loaded modules.
+      Code.ensure_loaded!(Aprsme.Packets)
+      Code.ensure_loaded!(Aprsme.SpatialPubSub)
+      :erlang.trace_pattern({Aprsme.SpatialPubSub, :register_unbounded, 1}, true, [:local])
+      :erlang.trace_pattern({Aprsme.Packets, :get_callsign_history, 3}, true, [:local])
+      :erlang.trace(socket.channel_pid, true, [:call, {:tracer, self()}])
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
+      assert_reply ref, :ok, %{callsign: "W5ISP-9"}
+
+      :erlang.trace(socket.channel_pid, false, [:call])
+
+      # Messages from one traced process arrive in the order the calls happened.
+      order = drain_traced_calls([])
+
+      assert order == [{Aprsme.SpatialPubSub, :register_unbounded}, {Aprsme.Packets, :get_callsign_history}]
     end
 
     test "subscribes with custom hours_back", %{socket: socket} do

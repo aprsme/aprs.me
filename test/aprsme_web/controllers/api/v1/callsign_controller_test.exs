@@ -46,11 +46,35 @@ defmodule AprsmeWeb.Api.V1.CallsignControllerTest do
       assert body["data"]["callsign"] == "K5ABC-1"
     end
 
-    test "rejects a callsign that's too long (over 12 chars)", %{conn: conn} do
-      # 13 chars
-      long_callsign = "N0CALLN0CALLN"
+    test "rejects an identifier longer than the 20 bytes the app treats as valid", %{conn: conn} do
+      long_callsign = String.duplicate("N0CALL", 4)
+      assert byte_size(long_callsign) == 24
+
       conn = get(conn, ~p"/api/v1/callsign/#{long_callsign}")
       assert conn.status == 400
+    end
+
+    test "looks up a CWOP weather station, which is not an amateur callsign", %{conn: conn} do
+      packet_fixture(%{sender: "CW1234"})
+
+      conn = get(conn, ~p"/api/v1/callsign/CW1234")
+      assert conn.status == 200
+      assert json_response(conn, 200)["data"]["callsign"] == "CW1234"
+    end
+
+    test "looks up a tactical identifier", %{conn: conn} do
+      packet_fixture(%{sender: "EOC-1"})
+
+      conn = get(conn, ~p"/api/v1/callsign/eoc-1")
+      assert conn.status == 200
+      assert json_response(conn, 200)["data"]["callsign"] == "EOC-1"
+    end
+
+    test "the 400 body carries the documented error code", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/callsign/bad@call")
+
+      assert %{"error" => %{"message" => "Invalid callsign format", "code" => "generic_error"}} =
+               json_response(conn, 400)
     end
   end
 end

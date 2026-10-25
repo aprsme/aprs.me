@@ -72,6 +72,25 @@ defmodule AprsmeWeb.UserResetPasswordLiveTest do
       assert {:ok, _} = Accounts.authenticate_user(user.email, "New valid password1!", {198, 51, 100, 21})
     end
 
+    test "disconnects live sockets opened with the old credentials", %{conn: conn, token: token, user: user} do
+      session_token = Accounts.generate_user_session_token(user)
+      AprsmeWeb.Endpoint.subscribe("users_sessions:#{Base.url_encode64(session_token)}")
+
+      {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}", on_error: :warn)
+
+      lv
+      |> form("#reset_password_form",
+        user: %{
+          "password" => "New valid password1!",
+          "password_confirmation" => "New valid password1!"
+        }
+      )
+      |> render_submit()
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "disconnect"}
+      refute Accounts.get_user_by_session_token(session_token)
+    end
+
     test "does not reset password on invalid data", %{conn: conn, token: token} do
       {:ok, lv, _html} = live(conn, ~p"/users/reset_password/#{token}", on_error: :warn)
 

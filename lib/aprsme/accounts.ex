@@ -217,8 +217,12 @@ defmodule Aprsme.Accounts do
   """
   def apply_user_email(user, password, attrs, client_ip) do
     verify_current_password(user, client_ip, fn ->
+      # validate_email: false skips the pre-insert uniqueness lookup. Surfacing
+      # "has already been taken" here would tell any logged-in user whether an
+      # arbitrary address has an account; the unique index still guards the
+      # eventual update in update_user_email/2.
       user
-      |> User.email_changeset(attrs)
+      |> User.email_changeset(attrs, validate_email: false)
       |> User.validate_current_password(password)
       |> Ecto.Changeset.apply_action(:update)
     end)
@@ -265,10 +269,46 @@ defmodule Aprsme.Accounts do
   """
   def deliver_user_update_email_instructions(%User{} = user, current_email, update_email_url_fun)
       when is_function(update_email_url_fun, 1) do
+    url = mint_update_email_url(user, current_email, update_email_url_fun)
+    UserNotifier.deliver_update_email_instructions(user, url)
+  end
+
+  @doc """
+  Starts an email change for `applied_user` (the user with the requested new
+  address applied, see `apply_user_email/4`).
+
+  Always returns `:ok`, whether or not another account already uses the new
+  address, so the settings form cannot be used to probe which addresses are
+  registered. A confirmation link is minted and mailed only when the address is
+  free; the mail goes out from an unlinked task so delivery latency never shows
+  in the response, and a failed delivery is logged since there is no caller to
+  report it to.
+  """
+  def request_user_email_change(%User{} = applied_user, current_email, update_email_url_fun)
+      when is_function(update_email_url_fun, 1) do
+    case get_user_by_email(applied_user.email) do
+      nil ->
+        url = mint_update_email_url(applied_user, current_email, update_email_url_fun)
+        _ = Task.start(fn -> deliver_update_email(applied_user, url) end)
+        :ok
+
+      %User{} ->
+        :ok
+    end
+  end
+
+  defp mint_update_email_url(user, current_email, update_email_url_fun) do
     {encoded_token, user_token} = UserToken.build_email_token(user, "change:#{current_email}")
 
     Repo.insert!(user_token)
-    UserNotifier.deliver_update_email_instructions(user, update_email_url_fun.(encoded_token))
+    update_email_url_fun.(encoded_token)
+  end
+
+  defp deliver_update_email(user, url) do
+    case UserNotifier.deliver_update_email_instructions(user, url) do
+      {:ok, _} -> :ok
+      {:error, reason} -> Logger.error("email-change mail delivery failed user_id=#{user.id} reason=#{inspect(reason)}")
+    end
   end
 
   @doc """
@@ -420,6 +460,21 @@ defmodule Aprsme.Accounts do
   end
 
   @doc """
+  Lists the raw session tokens of `user`, one per logged-in browser.
+
+  Read this *before* a credential change that revokes sessions
+  (`update_user_password/4`, `reset_user_password/2` both delete every token),
+  then pass the result to `AprsmeWeb.UserAuth.disconnect_sessions/2` once the
+  change succeeds: the revoked tokens are what name the live sockets to close.
+  """
+  def list_user_session_tokens(%User{} = user) do
+    user
+    |> UserToken.user_and_contexts_query(["session"])
+    |> select([t], t.token)
+    |> Repo.all()
+  end
+
+  @doc """
   Deletes the signed token with the given context.
   """
   def delete_user_session_token(token) do
@@ -488,12 +543,39 @@ defmodule Aprsme.Accounts do
     UserNotifier.deliver_confirmation_instructions(user, url)
   end
 
-  ## Reset password
-
   def deliver_user_confirmation_instructions(%User{confirmed_at: confirmed_at} = _user, _confirmation_url_fun)
       when not is_nil(confirmed_at) do
     {:error, :already_confirmed}
   end
+
+  @doc """
+  Mints a confirmation token for `user` and mails it from an unlinked task.
+
+  Registration calls this rather than `deliver_user_confirmation_instructions/2`:
+  a registration for a taken address returns without sending anything, so a
+  synchronous send would make mail latency the difference between "new account"
+  and "already registered". A failed delivery is logged, since no caller is left
+  to report it to.
+  """
+  def start_user_confirmation(%User{confirmed_at: nil} = user, confirmation_url_fun)
+      when is_function(confirmation_url_fun, 1) do
+    url = mint_confirmation_url(user, confirmation_url_fun)
+
+    _ =
+      Task.start(fn ->
+        case UserNotifier.deliver_confirmation_instructions(user, url) do
+          {:ok, _} ->
+            :ok
+
+          {:error, reason} ->
+            Logger.error("confirmation mail delivery failed user_id=#{user.id} reason=#{inspect(reason)}")
+        end
+      end)
+
+    :ok
+  end
+
+  ## Reset password
 
   # Replaces any outstanding confirmation token instead of adding to it. Only
   # the token's hash is stored, so an outstanding token cannot be handed out a

@@ -116,6 +116,52 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
     end
   end
 
+  describe "symbol and sender columns" do
+    # The broadcast payload is the flattened packet: the symbol is at the top
+    # level (:data_extended is dropped before broadcast).
+    defp live_packet(id, attrs) do
+      Map.merge(
+        %{
+          id: id,
+          sender: "W5ABC-9",
+          base_callsign: "W5ABC",
+          ssid: "9",
+          data_type: "position",
+          path: "WIDE1-1",
+          received_at: DateTime.utc_now()
+        },
+        attrs
+      )
+    end
+
+    test "shows the packet's actual symbol table and code", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets", on_error: :warn)
+
+      push_packet(view, live_packet("sym-1", %{symbol_table_id: "\\", symbol_code: "k"}))
+      push_packet(view, live_packet("sym-2", %{sender: "W5ABC-1", ssid: "1", symbol_table_id: "/", symbol_code: "["}))
+
+      assert view |> element("#packets-sym-1 td:nth-child(5) span") |> render() |> strip_tags() == "\\k"
+      assert view |> element("#packets-sym-2 td:nth-child(5) span") |> render() |> strip_tags() == "/["
+    end
+
+    test "an overlay character is shown as the table", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets", on_error: :warn)
+
+      push_packet(view, live_packet("sym-3", %{symbol_table_id: "D", symbol_code: "#"}))
+
+      assert view |> element("#packets-sym-3 td:nth-child(5) span") |> render() |> strip_tags() == "D#"
+    end
+
+    test "the sender links to the packets of that exact sender, SSID included", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets", on_error: :warn)
+
+      push_packet(view, live_packet("lnk-1", %{symbol_table_id: "/", symbol_code: ">"}))
+
+      assert view |> element(~s|#packets-lnk-1 td:nth-child(1) a[href="/packets/W5ABC-9"]|) |> has_element?()
+      assert view |> element(~s|#packets-lnk-1 td:nth-child(3) a[href="/packets/W5ABC"]|) |> has_element?()
+    end
+  end
+
   describe "page rendering" do
     test "renders one page heading, a table caption, and a polite status region", %{conn: conn} do
       {:ok, _view, html} = live(conn, ~p"/packets", on_error: :warn)

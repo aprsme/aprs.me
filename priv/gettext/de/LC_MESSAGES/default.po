@@ -811,7 +811,7 @@ msgstr "Startseite"
 #: lib/aprsme_web/live/map_live/index.ex:1086
 #: lib/aprsme_web/live/map_live/index.ex:1089
 #: lib/aprsme_web/live/map_live/index.ex:1092
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "1 Hour"
 msgid_plural "%{count} Hours"
 msgstr[0] "1 Stunde"
@@ -843,7 +843,7 @@ msgid "Navigation"
 msgstr "Navigation"
 
 #: lib/aprsme_web/live/map_live/index.ex:980
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Search Callsign"
 msgstr "Rufzeichen suchen"
 
@@ -853,19 +853,19 @@ msgid "Trail Duration"
 msgstr "Spur-Dauer"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:37
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Dew Point (%{unit})"
-msgstr "Taupunkt (°F)"
+msgstr "Taupunkt (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:35
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Temperature & Dew Point (%{unit})"
-msgstr "Temperatur & Taupunkt (°F)"
+msgstr "Temperatur & Taupunkt (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:36
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Temperature (%{unit})"
-msgstr "Temperatur (°F)"
+msgstr "Temperatur (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:42
 #, elixir-autogen, elixir-format
@@ -873,14 +873,14 @@ msgid "Wind (%{unit})"
 msgstr ""
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:44
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Wind Gust (%{unit})"
-msgstr "Windböe (mph)"
+msgstr "Windböe (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:43
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Wind Speed (%{unit})"
-msgstr "Windgeschwindigkeit (mph)"
+msgstr "Windgeschwindigkeit (%{unit})"
 
 #: lib/aprsme_web/live/map_live/index.ex:849
 #, elixir-autogen, elixir-format
@@ -893,9 +893,9 @@ msgid "Clear"
 msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:122
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Comment"
-msgstr "Rohkommentar"
+msgstr "Kommentar"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:158
 #, elixir-autogen, elixir-format
@@ -904,9 +904,9 @@ msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:469
 #: lib/aprsme_web/live/info_live/show.html.heex:565
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "First Heard"
-msgstr "Zuletzt gehört"
+msgstr "Zuerst gehört"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:152
 #, elixir-autogen, elixir-format
@@ -925,9 +925,9 @@ msgstr ""
 
 #: lib/aprsme_web/components/core_components.ex:784
 #: lib/aprsme_web/components/core_components.ex:818
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Log in"
-msgstr "Anmelde-ID:"
+msgstr "Anmelden"
 
 #: lib/aprsme_web/components/core_components.ex:773
 #: lib/aprsme_web/components/core_components.ex:807
@@ -947,14 +947,14 @@ msgid "Never"
 msgstr ""
 
 #: lib/aprsme_web/live/status_live/index.ex:252
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "No packets stored"
-msgstr "Keine Pakete"
+msgstr "Keine Pakete gespeichert"
 
 #: lib/aprsme_web/live/status_live/index.ex:238
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Oldest Packet:"
-msgstr "Gespeicherte Pakete:"
+msgstr "Ältestes Paket:"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:161
 #, elixir-autogen, elixir-format
@@ -968,9 +968,9 @@ msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:475
 #: lib/aprsme_web/live/info_live/show.html.heex:571
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Packets"
-msgstr "Pakete/Min:"
+msgstr "Pakete"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:140
 #, elixir-autogen, elixir-format
@@ -1156,3 +1156,8 @@ msgstr "Erfolg!"
 #, elixir-autogen, elixir-format
 msgid "We can't find the internet"
 msgstr "Keine Internetverbindung"
+
+#: lib/aprsme_web/live/user_registration_live.ex
+#, elixir-autogen, elixir-format
+msgid "Check your inbox to confirm your account. If you already have an account, log in or reset your password instead."
+msgstr "Prüfen Sie Ihren Posteingang, um Ihr Konto zu bestätigen. Wenn Sie bereits ein Konto haben, melden Sie sich an oder setzen Sie stattdessen Ihr Passwort zurück."

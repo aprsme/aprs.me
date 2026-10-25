@@ -91,10 +91,11 @@ defmodule AprsmeWeb.MapLive.NavigationTest do
 
   describe "update_and_zoom_to_location/4" do
     test "sets map_center and map_zoom assigns, and pushes a zoom event" do
-      socket = %Socket{assigns: %{__changed__: %{}}}
+      socket = %Socket{assigns: %{__changed__: %{}, map_zoom: 8, tracked_callsign: ""}}
       result = Navigation.update_and_zoom_to_location(socket, 30.5, -95.0, 8)
       assert result.assigns.map_center == %{lat: 30.5, lng: -95.0}
       assert result.assigns.map_zoom == 8
+      assert [["zoom_to_location", %{lat: 30.5, lng: -95.0, zoom: 8}]] = result.private.live_temp.push_events
     end
   end
 

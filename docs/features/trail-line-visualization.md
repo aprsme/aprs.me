@@ -2,7 +2,9 @@
 
 ## Overview
 
-When tracking a specific callsign, the map displays a trail line (polyline) connecting all position points chronologically at zoom levels ≤ 8, instead of showing a heat map.
+When tracking a specific callsign, the map displays a trail line (polyline) connecting all position points chronologically at zoom levels ≤ 8, instead of showing a heat map. This holds after a history load finishes too (`DisplayManager.low_zoom_display/1` is the single rule: trail line while tracking, heat map otherwise), and the line extends with the tracked station's live packets (redrawn at most once every 5 seconds below zoom 11).
+
+Every zoom change goes through `DisplayManager.apply_zoom_change/3` — a user zoom, Locate / `set_location`, and URL navigation alike — so crossing the heat-map cutoff or the client-trail zoom always switches the display.
 
 ## User Experience
 

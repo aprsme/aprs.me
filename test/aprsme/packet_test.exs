@@ -611,4 +611,44 @@ defmodule Aprsme.PacketTest do
       assert result[:comment] == "From a struct"
     end
   end
+
+  describe "extract_additional_data/2 with a positioned weather report" do
+    test "keeps the packet's own timestamp when the weather map reports none" do
+      raw = "CALL>APRS:@092345z4903.50N/07201.75W_180/010g015t068r000p000h50b10132"
+      {:ok, parsed} = Aprs.parse(raw)
+
+      # The parser's weather sub-map carries `timestamp: nil`; the report's
+      # real timestamp lives beside it.
+      assert parsed.data_extended.weather.timestamp == nil
+      assert parsed.data_extended.timestamp
+
+      result = Packet.extract_additional_data(Map.put(parsed, :raw_packet, raw), raw)
+
+      assert result[:timestamp] == parsed.data_extended.timestamp
+      assert result[:temperature] == 68
+    end
+
+    test "maps Ultimeter readings onto the stored weather columns" do
+      weather = %{
+        outdoor_temperature: 71.8,
+        outdoor_humidity: 50.0,
+        barometer: 1084.3,
+        wind_average: 2.0,
+        wind_peak: 3.0,
+        rain_today: 0.05,
+        indoor_temperature: 51.2,
+        wind_direction: nil
+      }
+
+      result =
+        Packet.extract_additional_data(%{sender: "ULT-1", data_extended: %{weather: weather}}, "ULT-1>APRS:x")
+
+      assert %{temperature: 71.8, pressure: 1084.3, wind_gust: 3.0} = result
+      assert result.has_weather
+
+      # Parser fields past the 5th disagree with APRS101's layout: not stored.
+      for field <- [:humidity, :wind_speed, :rain_since_midnight], do: refute(Map.has_key?(result, field))
+      refute Map.has_key?(result, :wind_direction)
+    end
+  end
 end

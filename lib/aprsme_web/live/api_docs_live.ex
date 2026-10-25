@@ -103,19 +103,8 @@ defmodule AprsmeWeb.ApiDocsLive do
     alias Aprsme.Packets
     alias AprsmeWeb.TimeUtils
 
-    # Validate callsign format (same as controller)
-    callsign_regex = ~r/^[A-Z0-9]{1,3}[0-9][A-Z]{1,4}(-[0-9]{1,2})?$/
-
-    if not String.match?(callsign, callsign_regex) or String.length(callsign) > 12 do
-      response = %{
-        "error" => %{
-          "message" => "Invalid callsign format",
-          "code" => "bad_request"
-        }
-      }
-
-      {:ok, Jason.encode!(response, pretty: true)}
-    else
+    # Same rule as the controller: whatever the app treats as a valid station.
+    if Aprsme.Callsign.valid?(callsign) do
       # Get packet data (same logic as controller)
       thirty_days_ago = TimeUtils.days_ago(30)
 
@@ -168,6 +157,15 @@ defmodule AprsmeWeb.ApiDocsLive do
           response = %{"data" => packet_data}
           {:ok, Jason.encode!(response, pretty: true)}
       end
+    else
+      response = %{
+        "error" => %{
+          "message" => "Invalid callsign format",
+          "code" => "generic_error"
+        }
+      }
+
+      {:ok, Jason.encode!(response, pretty: true)}
     end
   rescue
     error ->
@@ -340,7 +338,7 @@ defmodule AprsmeWeb.ApiDocsLive do
   defp callsign_error_json, do: ~s|{
   "error": {
     "message": "Invalid callsign format",
-    "code": "bad_request"
+    "code": "generic_error"
   }
 }|
 
@@ -517,7 +515,8 @@ defmodule AprsmeWeb.ApiDocsLive do
                       <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">string</td>
                       <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Yes</td>
                       <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
-                        Amateur radio callsign with optional SSID (e.g., N0CALL or N0CALL-9)
+                        Station identifier with optional SSID (e.g., N0CALL or N0CALL-9). CWOP weather stations
+                        and tactical names are accepted too.
                       </td>
                     </tr>
                   </tbody>
@@ -541,7 +540,7 @@ defmodule AprsmeWeb.ApiDocsLive do
                 <pre><code><%= raw highlight_json(callsign_success_json()) %></code></pre>
               </div>
 
-              <h4 class="text-md font-medium mb-2">Not Found Response (404)</h4>
+              <h4 class="text-md font-medium mb-2">No Packets Found (200 OK)</h4>
               <div class="bg-gray-900 text-gray-100 dark:bg-gray-950 p-4 rounded-lg overflow-x-auto mb-4">
                 <pre><code><%= raw highlight_json(callsign_not_found_json()) %></code></pre>
               </div>
@@ -798,7 +797,8 @@ defmodule AprsmeWeb.ApiDocsLive do
                   <tr>
                     <td class="whitespace-nowrap px-3 py-4 text-sm font-mono text-green-600 dark:text-green-400">200 OK</td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
-                      Request successful, packet data returned
+                      Request successful, packet data returned. A callsign with no recent packets also returns 200,
+                      with <code>"data": null</code>
                     </td>
                   </tr>
                   <tr>
@@ -807,14 +807,6 @@ defmodule AprsmeWeb.ApiDocsLive do
                     </td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
                       Invalid callsign format or malformed request
-                    </td>
-                  </tr>
-                  <tr>
-                    <td class="whitespace-nowrap px-3 py-4 text-sm font-mono text-red-600 dark:text-red-400">
-                      404 Not Found
-                    </td>
-                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
-                      No packets found for the specified callsign
                     </td>
                   </tr>
                   <tr>

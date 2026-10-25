@@ -2,8 +2,9 @@ defmodule Aprsme.ErrorNotifier do
   @moduledoc """
   Sends email notifications when errors occur in production.
 
-  Integrates with ErrorTracker to send emails only for the first occurrence
-  of each unique error (based on error signature).
+  Subscribes to ErrorTracker's `[:error, :new]` event, which ErrorTracker emits
+  exactly once per unique error (grouped by its own fingerprint), so later
+  occurrences of a known error never produce another email.
   """
 
   import Swoosh.Email
@@ -13,21 +14,20 @@ defmodule Aprsme.ErrorNotifier do
   require Logger
 
   @doc """
-  Attaches telemetry handler for error occurrences.
+  Attaches the telemetry handler for newly seen errors.
   Called during application startup.
   """
   def attach do
     :telemetry.attach(
       "aprsme-error-email-notifier",
-      [:error_tracker, :occurrence, :created],
+      [:error_tracker, :error, :new],
       &__MODULE__.handle_error_occurrence/4,
       nil
     )
   end
 
   @doc """
-  Telemetry handler for error occurrences.
-  Sends email if this is the first occurrence and we're in production.
+  Telemetry handler for new errors. Sends one email per new error in production.
   """
   def handle_error_occurrence(_event, _measurements, metadata, _config) do
     # Deliver off the emitting process: SMTP latency must not block the caller,
@@ -72,18 +72,13 @@ defmodule Aprsme.ErrorNotifier do
   end
 
   defp maybe_send_error_email(occurrence) do
-    # Only send email for first occurrence in production
-    if should_send_email?(occurrence) do
+    if production?() do
       send_error_email(occurrence)
     end
   rescue
     error ->
       Logger.error("Failed to send error notification email: #{Exception.message(error)}")
       {:error, error}
-  end
-
-  defp should_send_email?(occurrence) do
-    occurrence.occurrence_count == 1 && production?()
   end
 
   defp production? do
@@ -134,7 +129,7 @@ defmodule Aprsme.ErrorNotifier do
     view = context["live_view.view"] || "Unknown view"
     path = context["request.path"] || "Unknown path"
 
-    error_url = "https://aprs.me/dev/error-tracker/errors/#{occurrence.error_id}"
+    error_url = "https://aprs.me/errors/#{occurrence.error_id}"
 
     # Escape all user-controlled fields to prevent XSS
     escaped_error_id = occurrence.error_id |> HTML.html_escape() |> HTML.safe_to_string()

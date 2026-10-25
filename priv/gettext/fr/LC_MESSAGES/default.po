@@ -853,19 +853,19 @@ msgid "Trail Duration"
 msgstr "Durée de la trace"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:37
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Dew Point (%{unit})"
-msgstr "Point de rosée (°F)"
+msgstr "Point de rosée (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:35
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Temperature & Dew Point (%{unit})"
-msgstr "Température et point de rosée (°F)"
+msgstr "Température et point de rosée (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:36
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Temperature (%{unit})"
-msgstr "Température (°F)"
+msgstr "Température (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:42
 #, elixir-autogen, elixir-format
@@ -873,14 +873,14 @@ msgid "Wind (%{unit})"
 msgstr ""
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:44
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Wind Gust (%{unit})"
-msgstr "Rafale de vent (mph)"
+msgstr "Rafale de vent (%{unit})"
 
 #: lib/aprsme_web/live/weather_live/callsign_view.ex:43
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Wind Speed (%{unit})"
-msgstr "Vitesse du vent (mph)"
+msgstr "Vitesse du vent (%{unit})"
 
 #: lib/aprsme_web/live/map_live/index.ex:849
 #, elixir-autogen, elixir-format
@@ -893,9 +893,9 @@ msgid "Clear"
 msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:122
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Comment"
-msgstr "Commentaire brut"
+msgstr "Commentaire"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:158
 #, elixir-autogen, elixir-format
@@ -904,9 +904,9 @@ msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:469
 #: lib/aprsme_web/live/info_live/show.html.heex:565
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "First Heard"
-msgstr "Dernière écoute"
+msgstr "Première écoute"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:152
 #, elixir-autogen, elixir-format
@@ -925,9 +925,9 @@ msgstr ""
 
 #: lib/aprsme_web/components/core_components.ex:784
 #: lib/aprsme_web/components/core_components.ex:818
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Log in"
-msgstr "ID de connexion :"
+msgstr "Se connecter"
 
 #: lib/aprsme_web/components/core_components.ex:773
 #: lib/aprsme_web/components/core_components.ex:807
@@ -947,14 +947,14 @@ msgid "Never"
 msgstr ""
 
 #: lib/aprsme_web/live/status_live/index.ex:252
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "No packets stored"
-msgstr "Aucun paquet"
+msgstr "Aucun paquet stocké"
 
 #: lib/aprsme_web/live/status_live/index.ex:238
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Oldest Packet:"
-msgstr "Paquets stockés :"
+msgstr "Paquet le plus ancien :"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:161
 #, elixir-autogen, elixir-format
@@ -968,9 +968,9 @@ msgstr ""
 
 #: lib/aprsme_web/live/info_live/show.html.heex:475
 #: lib/aprsme_web/live/info_live/show.html.heex:571
-#, elixir-autogen, elixir-format, fuzzy
+#, elixir-autogen, elixir-format
 msgid "Packets"
-msgstr "Paquets/Min :"
+msgstr "Paquets"
 
 #: lib/aprsme_web/live/info_live/show.html.heex:140
 #, elixir-autogen, elixir-format
@@ -1156,3 +1156,8 @@ msgstr "Succès !"
 #, elixir-autogen, elixir-format
 msgid "We can't find the internet"
 msgstr "Impossible de trouver internet"
+
+#: lib/aprsme_web/live/user_registration_live.ex
+#, elixir-autogen, elixir-format
+msgid "Check your inbox to confirm your account. If you already have an account, log in or reset your password instead."
+msgstr "Consultez votre boîte de réception pour confirmer votre compte. Si vous avez déjà un compte, connectez-vous ou réinitialisez votre mot de passe."

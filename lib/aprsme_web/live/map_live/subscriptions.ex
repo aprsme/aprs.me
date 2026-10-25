@@ -4,8 +4,8 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   Extracted from Index to reduce module size.
   """
 
-  import Phoenix.Component, only: [assign: 2, assign: 3]
-  import Phoenix.LiveView, only: [connected?: 1, push_event: 3, put_flash: 3]
+  import Phoenix.Component, only: [assign: 2]
+  import Phoenix.LiveView, only: [connected?: 1, put_flash: 3]
 
   alias Phoenix.LiveView.Socket
   alias Phoenix.PubSub
@@ -56,10 +56,19 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
     end
   end
 
+  # Registers a view that SpatialPubSub does not know: either its initial
+  # registration failed (see do_setup/3) or SpatialPubSub restarted and lost it.
+  # The topic is derived from the client id, so in the restart case this process
+  # is already subscribed; unsubscribing first keeps the subscription single
+  # instead of delivering every packet twice.
   defp re_register_viewport(client_id, map_bounds) do
     case Aprsme.SpatialPubSub.register_viewport(client_id, map_bounds) do
-      {:ok, _topic} -> :ok
-      {:error, reason} -> Logger.warning("Spatial re-register failed: #{inspect(reason)}")
+      {:ok, spatial_topic} ->
+        :ok = PubSub.unsubscribe(Aprsme.PubSub, spatial_topic)
+        PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+
+      {:error, reason} ->
+        Logger.warning("Spatial re-register failed: #{inspect(reason)}")
     end
   end
 
@@ -68,41 +77,50 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   defp do_setup(socket, _initial_bounds, false), do: socket
 
   defp do_setup(socket, initial_bounds, true) do
-    # Check if we should accept new connections
-    if Application.get_env(:aprsme, :cluster_enabled, false) and
-         not Aprsme.ConnectionMonitor.accepting_connections?() do
-      socket
-      |> put_flash(:info, "This server is currently at capacity. Please try again in a moment.")
-      |> push_event("redirect_to_least_loaded", %{})
-      |> assign(:connection_draining, true)
-    else
-      # Generate a unique client ID for this LiveView instance
-      client_id = "liveview_#{System.unique_integer([:positive])}"
+    cluster? = Application.get_env(:aprsme, :cluster_enabled, false)
 
-      # Register with connection monitor
-      _ =
-        if Application.get_env(:aprsme, :cluster_enabled, false) do
-          _ = Aprsme.ConnectionMonitor.register_connection()
-          # Subscribe to drain events for this node
-          PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
-        end
+    # A draining node still serves the views that land on it: the user sees the
+    # notice, and the map works. (There is no client-side redirect to somewhere
+    # less loaded, and with a single replica it would come straight back here.)
+    draining? = cluster? and not Aprsme.ConnectionMonitor.accepting_connections?()
 
-      cleanup_timer = Process.send_after(self(), :cleanup_old_packets, 60_000)
+    socket =
+      if draining? do
+        put_flash(socket, :info, "This server is currently at capacity. Please try again in a moment.")
+      else
+        socket
+      end
 
-      # Register the actual initial viewport.
-      socket =
-        case Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds) do
-          {:ok, spatial_topic} ->
-            :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
-            assign(socket, :spatial_client_id, client_id)
+    # Generate a unique client ID for this LiveView instance
+    client_id = "liveview_#{System.unique_integer([:positive])}"
 
-          {:error, reason} ->
-            Logger.warning("Spatial registration failed: #{inspect(reason)}")
-            socket
-        end
+    # Draining views are not counted against the node, and unregister_connection
+    # in teardown mirrors that.
+    _ =
+      if cluster? and not draining? do
+        _ = Aprsme.ConnectionMonitor.register_connection()
+        # Subscribe to drain events for this node
+        PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
+      end
 
-      assign(socket, connection_draining: false, cleanup_timer: cleanup_timer)
+    cleanup_timer = Process.send_after(self(), :cleanup_old_packets, 60_000)
+
+    # The client id is assigned even when registration fails: update_viewport/2
+    # retries registration (and the topic subscription) on the next viewport
+    # change instead of leaving the view without live packets for good.
+    case Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds) do
+      {:ok, spatial_topic} ->
+        :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+
+      {:error, reason} ->
+        Logger.warning("Spatial registration failed: #{inspect(reason)}")
     end
+
+    assign(socket,
+      spatial_client_id: client_id,
+      connection_draining: draining?,
+      cleanup_timer: cleanup_timer
+    )
   end
 
   defp _teardown_connection_monitor(socket) do
@@ -122,6 +140,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
 
   defp _teardown_all_timers(socket) do
     _ = cancel_if_exists(socket.assigns[:buffer_timer])
+    _ = cancel_if_exists(socket.assigns[:low_zoom_refresh_timer])
     _ = cancel_if_exists(socket.assigns[:bounds_update_timer])
     _ = cancel_if_exists(socket.assigns[:hover_end_timer])
     _ = cancel_if_exists(socket.assigns[:cleanup_timer])

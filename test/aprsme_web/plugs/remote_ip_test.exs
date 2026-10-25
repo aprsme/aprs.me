@@ -209,6 +209,76 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
     end
   end
 
+  describe "CDN hops" do
+    # ingress = 10.0.0.0/8 (ours); CDN = 103.21.244.0/22 (shared with every CDN customer)
+    @opts [trusted_proxies: ["10.0.0.0/8"], cdn_proxies: ["103.21.244.0/22"]]
+
+    defp via_ingress(conn), do: %{conn | remote_ip: {10, 0, 0, 1}}
+
+    test "a request relayed from inside the CDN ranges uses CF-Connecting-IP, not a forged XFF entry", %{conn: conn} do
+      # Worker-style: the request originates from a CDN address, so the CDN
+      # (not the client) appended 103.21.244.7 and the client chose "forged".
+      conn =
+        conn
+        |> via_ingress()
+        |> put_req_header("x-forwarded-for", "203.0.113.9, 103.21.244.7")
+        |> put_req_header("cf-connecting-ip", "198.51.100.4")
+        |> RemoteIp.call(RemoteIp.init(@opts))
+
+      assert conn.remote_ip == {198, 51, 100, 4}
+    end
+
+    test "the ingress hop is skipped before the CDN hop is recognised", %{conn: conn} do
+      conn =
+        conn
+        |> via_ingress()
+        |> put_req_header("x-forwarded-for", "203.0.113.9, 103.21.244.7, 10.0.0.2")
+        |> put_req_header("cf-connecting-ip", "198.51.100.4")
+        |> RemoteIp.call(RemoteIp.init(@opts))
+
+      assert conn.remote_ip == {198, 51, 100, 4}
+    end
+
+    test "without a usable CF-Connecting-IP the CDN hop is skipped, never used as the client", %{conn: conn} do
+      opts = RemoteIp.init(@opts)
+
+      missing =
+        conn |> via_ingress() |> put_req_header("x-forwarded-for", "203.0.113.9, 103.21.244.7") |> RemoteIp.call(opts)
+
+      invalid =
+        conn
+        |> via_ingress()
+        |> put_req_header("x-forwarded-for", "203.0.113.9, 103.21.244.7")
+        |> put_req_header("cf-connecting-ip", "not-an-ip")
+        |> RemoteIp.call(opts)
+
+      # `missing` is also what a WebSocket upgrade looks like: only x-* headers
+      # reach it. The walk continues to the address next to the edge — never the shared
+      # edge address, which would pool every CDN user into one rate-limit key.
+      assert missing.remote_ip == {203, 0, 113, 9}
+      assert invalid.remote_ip == {203, 0, 113, 9}
+    end
+
+    test "a client behind the CDN with an honest XFF chain still resolves to that client", %{conn: conn} do
+      conn =
+        conn
+        |> via_ingress()
+        |> put_req_header("x-forwarded-for", "203.0.113.50")
+        |> RemoteIp.call(RemoteIp.init(@opts))
+
+      assert conn.remote_ip == {203, 0, 113, 50}
+    end
+
+    test "a CDN-address peer is trusted to forward headers", %{conn: conn} do
+      conn =
+        %{conn | remote_ip: {103, 21, 244, 7}}
+        |> put_req_header("x-forwarded-for", "203.0.113.50")
+        |> RemoteIp.call(RemoteIp.init(@opts))
+
+      assert conn.remote_ip == {203, 0, 113, 50}
+    end
+  end
+
   describe "trusted_peer?/1" do
     # Reads config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ["127.0.0.0/8", "::1/128"]
     # from config/test.exs.

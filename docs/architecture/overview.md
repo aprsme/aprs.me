@@ -84,7 +84,7 @@ Rather than broadcasting every packet to every client, `SpatialPubSub` maintains
 APRS symbols are rendered client-side from sprite sheets. `AprsSymbol` provides server-side symbol table lookups for info pages.
 
 ### Clustering
-Optional multi-node deployment via `libcluster`. Uses leader election to designate the node that maintains the APRS-IS connection. Packets are relayed to other nodes via `PacketDistributor`.
+Optional multi-node deployment via `libcluster`. "Clustered" means `cluster_enabled` **and** libcluster topologies configured (`Aprsme.Cluster.active?/0`); with the flag set but no topologies the node runs standalone and delivers packets locally. Uses leader election to designate the node that maintains the APRS-IS connection. Packets are relayed to other nodes via `PacketDistributor`.
 
 ### Lazy Asset Loading
 The map bundle (Leaflet + plugins) and chart bundle (Chart.js) are loaded on-demand only for pages that need them, keeping initial page load small.

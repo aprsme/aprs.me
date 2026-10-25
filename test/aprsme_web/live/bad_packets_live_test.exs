@@ -104,4 +104,48 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       assert Process.alive?(index_live.pid)
     end
   end
+
+  describe "refresh under a steady stream of notifications" do
+    defp refresh_timer(view), do: :sys.get_state(view.pid).socket.assigns.refresh_timer
+
+    test "a pending refresh is not pushed back by later notifications", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      send(view.pid, {:postgres_notify, %{event: "INSERT"}})
+      pending = refresh_timer(view)
+      assert is_reference(pending)
+
+      # A malformed line a second keeps arriving; each used to cancel and
+      # re-arm the 2 s timer, so it never fired.
+      for _ <- 1..5 do
+        send(view.pid, {:postgres_notify, %{event: "INSERT"}})
+        assert refresh_timer(view) == pending
+      end
+    end
+
+    test "the refresh runs, and the next notification schedules a new one", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      send(view.pid, {:postgres_notify, %{event: "INSERT"}})
+      first = refresh_timer(view)
+      send(view.pid, :do_refresh)
+      _ = render(view)
+      assert refresh_timer(view) == nil
+
+      send(view.pid, {:postgres_notify, %{event: "INSERT"}})
+      second = refresh_timer(view)
+      assert is_reference(second) and second != first
+    end
+
+    test "a manual refresh is not re-armed by notifications either", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      _ = render_hook(view, "refresh", %{})
+      pending = refresh_timer(view)
+      assert is_reference(pending)
+
+      send(view.pid, {:postgres_notify, %{event: "INSERT"}})
+      assert refresh_timer(view) == pending
+    end
+  end
 end

@@ -9,7 +9,10 @@ defmodule AprsmeWeb.Router do
   alias AprsmeWeb.Plugs.IPGeolocation
   alias AprsmeWeb.Plugs.RateLimiter
 
-  @doc false
+  @doc """
+  Extra LiveView session data for the public pages: the IP geolocation the
+  `IPGeolocation` plug stored in the cookie session.
+  """
   def regular_pages_session(conn) do
     %{"ip_geolocation" => Plug.Conn.get_session(conn, :ip_geolocation)}
   end
@@ -79,8 +82,18 @@ defmodule AprsmeWeb.Router do
 
   scope "/", AprsmeWeb do
     pipe_through [:browser, :require_authenticated_user, :require_admin_user]
-    live_dashboard "/dashboard", metrics: AprsmeWeb.Telemetry
-    error_tracker_dashboard("/errors")
+    # The HTTP pipeline only guards the first render. Every live (re)connection
+    # runs on_mount again, so a logged-out or demoted admin loses the socket.
+    # style-src is 'unsafe-inline' (no style nonce), so only scripts need one.
+    live_dashboard "/dashboard",
+      metrics: AprsmeWeb.Telemetry,
+      csp_nonce_assign_key: %{script: :csp_nonce},
+      on_mount: [{AprsmeWeb.UserAuth, :ensure_admin}]
+
+    error_tracker_dashboard("/errors",
+      csp_nonce_assign_key: %{script: :csp_nonce},
+      on_mount: [{AprsmeWeb.UserAuth, :ensure_admin}]
+    )
   end
 
   scope "/", AprsmeWeb do

@@ -272,7 +272,7 @@ defmodule Aprsme.Is do
       uptime_seconds: if(connected, do: DateTime.diff(DateTime.utc_now(), state.connected_at), else: 0),
       login_id: state.login_params.user_id,
       filter: state.login_params.filter,
-      packet_stats: state.packet_stats,
+      packet_stats: current_packet_stats(state.packet_stats),
       stored_packet_count: stored_packet_count,
       oldest_packet_timestamp: oldest_packet_timestamp
     }
@@ -442,6 +442,8 @@ defmodule Aprsme.Is do
              reset_failure(%{
                state
                | socket: socket,
+                 # Uptime is the age of *this* connection, not of the process.
+                 connected_at: DateTime.utc_now(),
                  timer: timer,
                  timer_token: timer_token,
                  keepalive_timer: keepalive_timer,
@@ -481,15 +483,22 @@ defmodule Aprsme.Is do
       Enum.reduce(complete_lines, 0, fn line, count ->
         trimmed = String.trim(line)
 
-        if trimmed == "" do
-          count
-        else
-          dispatch(trimmed)
-          count + 1
+        cond do
+          trimmed == "" ->
+            count
+
+          # Server comments and keepalives (`# aprsc ...`) are not packets.
+          String.starts_with?(trimmed, "#") ->
+            dispatch(trimmed)
+            count
+
+          true ->
+            dispatch(trimmed)
+            count + 1
         end
       end)
 
-    packet_stats = update_packet_stats(state.packet_stats, current_time, packet_count)
+    packet_stats = PacketStats.record(state.packet_stats, current_time, packet_count)
 
     cond do
       # Incomplete line exceeded the APRS maximum: a malformed frame from a
@@ -534,9 +543,13 @@ defmodule Aprsme.Is do
 
     schedule_reconnect(5000)
 
+    # `buffer` holds the unterminated tail of a line from the connection being
+    # torn down. Keeping it would glue that fragment onto the first line the next
+    # connection sends, corrupting a packet (or mis-framing the login reply).
     track_failure(%{
       state
       | socket: nil,
+        buffer: "",
         timer: nil,
         timer_token: nil,
         keepalive_timer: nil,
@@ -648,8 +661,11 @@ defmodule Aprsme.Is do
         handle_malformed(message, %{message: "Invalid packet format", type: "ParseError"})
 
       {:error, error} ->
-        Logger.debug("PARSE ERROR: " <> to_string(error))
-        handle_malformed(message, %{message: error, type: "ParseError"})
+        # The parser reports some rejections as atoms (:packet_too_large);
+        # BadPacket stores text.
+        error_text = if is_binary(error), do: error, else: inspect(error)
+        Logger.debug("PARSE ERROR: " <> error_text)
+        handle_malformed(message, %{message: error_text, type: "ParseError"})
     end
   end
 
@@ -681,38 +697,16 @@ defmodule Aprsme.Is do
     ArgumentError -> :ok
   end
 
-  @spec update_packet_stats(PacketStats.t(), integer(), non_neg_integer()) :: PacketStats.t()
-  defp update_packet_stats(stats, _current_time, 0), do: stats
-
-  defp update_packet_stats(stats, current_time, packet_count) do
-    new_total = stats.total_packets + packet_count
-
-    # Check if we need to reset the per-second counter
-    if current_time - stats.last_second_timestamp >= 1 do
-      %PacketStats{
-        total_packets: new_total,
-        last_packet_at: DateTime.utc_now(),
-        packets_per_second: packet_count,
-        last_second_count: packet_count,
-        last_second_timestamp: current_time
-      }
-    else
-      new_second_count = stats.last_second_count + packet_count
-
-      %{
-        stats
-        | total_packets: new_total,
-          last_packet_at: DateTime.utc_now(),
-          packets_per_second: new_second_count,
-          last_second_count: new_second_count
-      }
-    end
-  end
-
   @spec server_to_string(String.t() | charlist() | any()) :: String.t()
   defp server_to_string(server) when is_list(server), do: List.to_string(server)
   defp server_to_string(server) when is_binary(server), do: server
   defp server_to_string(server), do: to_string(server)
+
+  # Counters only move when packets arrive, so a stalled feed would keep showing
+  # its last busy second. Settle the rate against the clock at read time.
+  defp current_packet_stats(stats) do
+    %{stats | packets_per_second: PacketStats.per_second(stats, System.system_time(:second))}
+  end
 
   @spec default_packet_stats() :: PacketStats.t()
   defp default_packet_stats do

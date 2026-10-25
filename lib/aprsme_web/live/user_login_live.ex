@@ -109,7 +109,10 @@ defmodule AprsmeWeb.UserLoginLive do
   end
 
   def mount(_params, _session, socket) do
-    changeset = Accounts.change_user_registration(%User{})
+    # UserSessionController puts the submitted address in the flash on a failed
+    # login, so the form comes back with the email already filled in.
+    email = Phoenix.Flash.get(socket.assigns.flash, :email)
+    changeset = Accounts.change_user_registration(%User{email: email})
 
     {:ok, assign(socket, page_title: gettext("Log in"), changeset: changeset), temporary_assigns: [changeset: nil]}
   end

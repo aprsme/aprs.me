@@ -15,8 +15,7 @@ defmodule Aprsme.Cluster.PacketDistributor do
   end
 
   def distribute_packet(packet) do
-    cluster_enabled = Application.get_env(:aprsme, :cluster_enabled, false)
-    maybe_broadcast(cluster_enabled and LeaderElection.leader_cached?(), packet)
+    maybe_broadcast(Aprsme.Cluster.active?() and LeaderElection.leader_cached?(), packet)
   end
 
   # Only the leader broadcasts; non-leader clustered nodes and non-clustered

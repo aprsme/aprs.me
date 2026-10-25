@@ -36,24 +36,34 @@ function startTimer(this: TimeAgoHookContext) {
     const nowMs = Date.now();
     const diffSeconds = Math.max(0, Math.floor((nowMs - timestampMs) / 1000));
 
-    if (diffSeconds < 60) {
-      this.el.textContent = `${diffSeconds} second${diffSeconds !== 1 ? "s" : ""} ago`;
-    } else if (diffSeconds < 3600) {
-      const minutes = Math.floor(diffSeconds / 60);
-      this.el.textContent = `${minutes} minute${minutes !== 1 ? "s" : ""} ago`;
-    } else if (diffSeconds < 86400) {
-      const hours = Math.floor(diffSeconds / 3600);
-      this.el.textContent = `${hours} hour${hours !== 1 ? "s" : ""} ago`;
-    } else {
-      const days = Math.floor(diffSeconds / 86400);
-      this.el.textContent = `${days} day${days !== 1 ? "s" : ""} ago`;
-    }
+    this.el.textContent = formatTimeAgo(diffSeconds);
 
     const nextDelay = getNextUpdateDelay(diffSeconds);
     this.timer = setTimeout(updateTimeAgo, nextDelay);
   };
 
   updateTimeAgo();
+}
+
+// The server renders these times through gettext in the page's locale; format
+// the refreshed text in the same locale (the layout sets <html lang>) rather
+// than overwriting it with English.
+function formatTimeAgo(diffSeconds: number): string {
+  const formatter = new Intl.RelativeTimeFormat(
+    document.documentElement.lang || "en",
+    { numeric: "always" },
+  );
+
+  if (diffSeconds < 60) {
+    return formatter.format(-diffSeconds, "second");
+  }
+  if (diffSeconds < 3600) {
+    return formatter.format(-Math.floor(diffSeconds / 60), "minute");
+  }
+  if (diffSeconds < 86400) {
+    return formatter.format(-Math.floor(diffSeconds / 3600), "hour");
+  }
+  return formatter.format(-Math.floor(diffSeconds / 86400), "day");
 }
 
 function stopTimer(this: TimeAgoHookContext) {

@@ -239,6 +239,40 @@ defmodule Aprsme.AccountsTest do
       assert {:error, %Ecto.Changeset{}} =
                Accounts.apply_user_email(user, valid_user_password(), %{email: user.email}, unique_ip())
     end
+
+    test "does not reveal that the requested address belongs to another account" do
+      user = user_fixture()
+      other = user_fixture()
+
+      assert {:ok, applied} =
+               Accounts.apply_user_email(user, valid_user_password(), %{email: other.email}, unique_ip())
+
+      assert applied.email == other.email
+    end
+  end
+
+  describe "request_user_email_change/3" do
+    test "mints a token and mails the new address when it is free" do
+      user = user_fixture()
+      new_email = "free+#{System.unique_integer([:positive])}@example.com"
+      applied = %{user | email: new_email}
+
+      assert :ok = Accounts.request_user_email_change(applied, user.email, &"/confirm/#{&1}")
+
+      assert Repo.get_by(UserToken, user_id: user.id, context: "change:#{user.email}")
+      assert_receive {:email, %Swoosh.Email{to: [{_, ^new_email}]}}
+    end
+
+    test "reports :ok but mints nothing and mails nobody when the address is taken" do
+      user = user_fixture()
+      other = user_fixture()
+      applied = %{user | email: other.email}
+
+      assert :ok = Accounts.request_user_email_change(applied, user.email, &"/confirm/#{&1}")
+
+      refute Repo.get_by(UserToken, user_id: user.id, context: "change:#{user.email}")
+      refute_receive {:email, _}, 100
+    end
   end
 
   describe "deliver_user_update_email_instructions/3" do

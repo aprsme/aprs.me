@@ -63,11 +63,12 @@ defmodule AprsmeWeb.BadPacketsLive.Index do
      )}
   end
 
-  defp debounce_refresh(socket) do
-    _ = cancel_timer(socket.assigns.refresh_timer)
-    timer_ref = Process.send_after(self(), :do_refresh, @debounce_ms)
-    assign(socket, refresh_timer: timer_ref)
-  end
+  # Coalesce a burst of notifications into one refresh. A refresh already
+  # pending is left alone: cancelling and re-arming on every notification would
+  # let a steady trickle (each gap shorter than @debounce_ms) postpone the
+  # refresh forever, leaving the list stale and a manual refresh's spinner up.
+  defp debounce_refresh(%{assigns: %{refresh_timer: nil}} = socket), do: do_debounced_refresh(socket)
+  defp debounce_refresh(socket), do: socket
 
   defp do_debounced_refresh(socket) do
     timer_ref = Process.send_after(self(), :do_refresh, @debounce_ms)

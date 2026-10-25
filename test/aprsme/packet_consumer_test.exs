@@ -166,6 +166,160 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "Peet Bros Ultimeter weather" do
+    @ultimeter "CALL>APRS,TCPIP*:$ULTW0031003702CE00692A5B020001F402580123030000050020"
+
+    # Is.dispatch stamps received_at at second precision before queueing.
+    defp event(parsed, raw_packet) do
+      parsed
+      |> Map.put(:raw_packet, raw_packet)
+      |> Map.put(:received_at, DateTime.truncate(parsed.received_at, :second))
+    end
+
+    defp run_events(events) do
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
+    end
+
+    test "is stored with an integer wind direction and the readings under their schema fields" do
+      raw_packet = String.replace(@ultimeter, "CALL>", "ULTWX-1>")
+      {:ok, parsed} = Aprs.parse(raw_packet)
+
+      # The parser reports wind direction as a float (77.34...) and names the
+      # readings after the Ultimeter fields.
+      assert is_float(parsed.data_extended.weather.wind_direction)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          run_events([event(parsed, raw_packet)])
+        end)
+
+      refute log =~ "falling back to individual inserts"
+
+      packet = Repo.one!(from p in Packet, where: p.sender == "ULTWX-1")
+      assert packet.wind_direction == 77
+      assert packet.temperature == 71.8
+      assert packet.pressure == 1084.3
+      assert packet.wind_gust == 3.0447188408
+      assert packet.has_weather
+
+      # Fields past the 5th are laid out differently by the parser and by
+      # APRS101, so they are not stored under humidity / wind speed / rain.
+      assert is_nil(packet.humidity)
+      assert is_nil(packet.wind_speed)
+      assert is_nil(packet.rain_since_midnight)
+    end
+
+    test "does not push the rest of its batch onto row-by-row inserts" do
+      ult_raw = String.replace(@ultimeter, "CALL>", "ULTWX-2>")
+      {:ok, ult} = Aprs.parse(ult_raw)
+
+      plain_raw = "PLAIN-1>APRS,TCPIP*:!3240.46N/09657.49W-test"
+      {:ok, plain} = Aprs.parse(plain_raw)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          run_events([event(ult, ult_raw), event(plain, plain_raw)])
+        end)
+
+      refute log =~ "falling back"
+      assert Repo.aggregate(from(p in Packet, where: p.sender in ["ULTWX-2", "PLAIN-1"]), :count) == 2
+    end
+  end
+
+  describe "row_error?/1" do
+    test "data errors in a row are worth retrying row by row" do
+      assert PacketConsumer.row_error?(%Ecto.ChangeError{message: "value does not match type :float"})
+      assert PacketConsumer.row_error?(%ArgumentError{message: ":utc_datetime expects microseconds to be empty"})
+      assert PacketConsumer.row_error?(%DBConnection.EncodeError{message: "expected an integer in range"})
+      assert PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "22P02", message: "invalid input syntax"}})
+      assert PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "23502", message: "null value"}})
+
+      assert PacketConsumer.row_error?(%Postgrex.Error{
+               postgres: %{pg_code: "23514", message: "violates check constraint"}
+             })
+    end
+
+    test "batch-wide failures are not" do
+      refute PacketConsumer.row_error?(%DBConnection.ConnectionError{message: "connection not available"})
+
+      refute PacketConsumer.row_error?(%Postgrex.Error{
+               postgres: %{pg_code: "23514", message: ~s(no partition of relation "packets" found for row)}
+             })
+
+      refute PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "57014", message: "canceling statement"}})
+      refute PacketConsumer.row_error?(%RuntimeError{message: "boom"})
+    end
+
+    test "a row that cannot be dumped does not stop the rest of its batch from being stored" do
+      good_raw = "GOODROW-1>APRS,TCPIP*:!3240.46N/09657.49W-good"
+      {:ok, good} = Aprs.parse(good_raw)
+
+      bad = %{
+        sender: "BADROW-1",
+        base_callsign: "BADROW",
+        ssid: "1",
+        destination: "APRS",
+        path: "TCPIP*",
+        data_type: "position",
+        temperature: "not a number",
+        raw_packet: "BADROW-1>APRS:bad"
+      }
+
+      events = [
+        bad,
+        good |> Map.put(:raw_packet, good_raw) |> Map.put(:received_at, DateTime.truncate(good.received_at, :second))
+      ]
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        state = %{batch: [], batch_length: 0, batch_size: 2, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+        {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
+      end)
+
+      assert Repo.exists?(from p in Packet, where: p.sender == "GOODROW-1")
+      refute Repo.exists?(from p in Packet, where: p.sender == "BADROW-1")
+    end
+  end
+
+  describe "clustering enabled without topologies" do
+    setup do
+      enabled = Application.get_env(:aprsme, :cluster_enabled)
+      topologies = Application.get_env(:libcluster, :topologies)
+      Application.put_env(:aprsme, :cluster_enabled, true)
+      Application.put_env(:libcluster, :topologies, [])
+
+      on_exit(fn ->
+        Application.put_env(:aprsme, :cluster_enabled, enabled)
+        if topologies, do: Application.put_env(:libcluster, :topologies, topologies)
+      end)
+
+      :ok
+    end
+
+    test "inserted packets still reach live viewport subscribers" do
+      # No cluster components run in this configuration, so routing through the
+      # packet distributor would drop the packet.
+      client = "consumer-cluster-#{System.unique_integer([:positive])}"
+      {:ok, topic} = SpatialPubSub.register_viewport(client, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0})
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      raw = "LIVECL-1>APRS,TCPIP*:!3240.46N/09657.49W-live"
+      {:ok, parsed} = Aprs.parse(raw)
+
+      packet =
+        parsed
+        |> Map.put(:raw_packet, raw)
+        |> Map.put(:received_at, DateTime.truncate(parsed.received_at, :second))
+
+      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      {:noreply, [], _} = PacketConsumer.handle_events([packet], nil, state)
+
+      assert_receive {:spatial_packet, %{sender: "LIVECL-1"}}, 2_000
+
+      SpatialPubSub.unregister_client(client)
+    end
+  end
+
   describe "item/object detection" do
     # Detection reads the top-level `information_field` parser attr. It is no
     # longer copied into `data`, so this is the only source available before the
@@ -890,7 +1044,7 @@ defmodule Aprsme.PacketConsumerTest do
       # Give more time for async processing and broadcasts
 
       # Valid packets (with valid sender) should be inserted
-      # Note: VALID2 has invalid coordinates but valid sender, so it's still inserted
+      # Note: VALID2 has invalid coordinates but valid sender, so it's still inserted (positionless)
       packets = Repo.all(Packet)
 
       # Should have 3 packets: VALID1, VALID2 (with nil location), and VALID3
@@ -900,11 +1054,13 @@ defmodule Aprsme.PacketConsumerTest do
       senders = packets |> Enum.map(& &1.sender) |> Enum.sort()
       assert senders == ["VALID1", "VALID2", "VALID3"]
 
-      # Check that VALID2 has no location due to invalid coordinates
+      # VALID2's coordinates are off the globe: it is stored as a packet with
+      # no position at all, not as `has_position: true` without a geometry.
       valid2_packet = Enum.find(packets, &(&1.sender == "VALID2"))
       assert valid2_packet.location == nil
-      # Invalid latitude stored
-      assert Decimal.equal?(valid2_packet.lat, Decimal.new("91.0"))
+      assert valid2_packet.lat == nil
+      assert valid2_packet.lon == nil
+      refute valid2_packet.has_position
 
       # Check that VALID1 and VALID3 have valid locations
       valid_location_packets = Enum.filter(packets, &(&1.sender in ["VALID1", "VALID3"]))

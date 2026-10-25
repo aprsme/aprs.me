@@ -3,6 +3,7 @@ defmodule AprsmeWeb.UserResetPasswordLive do
   use AprsmeWeb, :live_view
 
   alias Aprsme.Accounts
+  alias AprsmeWeb.UserAuth
 
   def render(assigns) do
     ~H"""
@@ -146,8 +147,14 @@ defmodule AprsmeWeb.UserResetPasswordLive do
   # Do not log in the user after reset password to avoid a
   # leaked token giving the user access to the account.
   def handle_event("reset_password", %{"user" => user_params}, socket) do
+    session_tokens = Accounts.list_user_session_tokens(socket.assigns.user)
+
     case Accounts.reset_user_password(socket.assigns.user, user_params) do
       {:ok, _} ->
+        # A reset is how a stolen session gets evicted: close the sockets, not
+        # just the tokens behind them.
+        :ok = UserAuth.disconnect_sessions(session_tokens)
+
         {:noreply,
          socket
          |> put_flash(:info, "Password reset successfully.")

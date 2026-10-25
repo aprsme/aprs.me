@@ -188,13 +188,6 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
     Event.build(
       :aprsme_mobile_event_metrics,
       [
-        counter(
-          [:aprsme, :mobile, :buffer_overflow, :total],
-          event_name: [:aprsme, :mobile, :buffer_overflow],
-          measurement: :dropped,
-          description: "Packets dropped from mobile channel per-socket queue"
-        ),
-
         # The deny path logs at :debug only (a looping client would mint log
         # lines at frame rate), so this counter is the prod-visible signal for
         # rate-limit denials. :op is a fixed set of handler names — bounded

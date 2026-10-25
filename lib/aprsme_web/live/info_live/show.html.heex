@@ -112,7 +112,7 @@
               <%= if @packet.altitude do %>
                 <div>
                   <dt class="text-xs font-medium text-gray-500 dark:text-gray-400">{gettext("Altitude")}</dt>
-                  <dd class="mt-1 text-sm font-semibold">{@packet.altitude} ft</dd>
+                  <dd class="mt-1 text-sm font-semibold">{round(@packet.altitude)} ft</dd>
                 </div>
               <% end %>
               <%= if @packet.course do %>

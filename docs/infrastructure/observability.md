@@ -27,7 +27,7 @@ Configuration: `error_tracker` hex package.
 ### Error Handling
 
 - `Aprsme.ErrorHandler` — Application error handling
-- `Aprsme.ErrorNotifier` — Telemetry-based error notification
+- `Aprsme.ErrorNotifier` — Emails one alert per *new* error, from ErrorTracker's `[:error_tracker, :error, :new]` event (production only)
 
 ## Logging
 
@@ -61,7 +61,3 @@ Configuration: `error_tracker` hex package.
 
 - `Aprsme.SignalHandler` — OS signal handling (SIGTERM, SIGINT)
 - `Aprsme.ShutdownHandler` — Graceful shutdown coordination
-
-## Deployment Notifications
-
-`Aprsme.DeploymentNotifier` — Notifies external systems of deploy events.

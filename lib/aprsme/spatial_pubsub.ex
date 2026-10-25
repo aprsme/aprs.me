@@ -346,8 +346,12 @@ defmodule Aprsme.SpatialPubSub do
 
     lat_cells = max_lat_cell - min_lat_cell
 
+    # Wrap is decided on the coordinates, the same predicate point_in_bounds?/3
+    # uses. Comparing cell indices instead misses a viewport whose edges
+    # share one cell (west -100.2, east -100.3): that is the whole globe
+    # minus a 0.1 degree sliver, not a single cell.
     lon_cells =
-      if min_lon_cell > max_lon_cell do
+      if west > east do
         max_positive = floor(180.0 / @grid_size)
         min_negative = floor(-180.0 / @grid_size)
         max_positive - min_lon_cell + (max_lon_cell - min_negative)
@@ -466,20 +470,29 @@ defmodule Aprsme.SpatialPubSub do
     min_lon_cell = floor(w / @grid_size)
     max_lon_cell = floor(e / @grid_size)
 
-    lon_cells =
-      if min_lon_cell > max_lon_cell do
-        max_positive = floor(180.0 / @grid_size)
-        min_negative = floor(-180.0 / @grid_size)
-        Enum.to_list(min_lon_cell..max_positive) ++ Enum.to_list(min_negative..max_lon_cell)
-      else
-        Enum.to_list(min_lon_cell..max_lon_cell)
-      end
+    lon_cells = lon_cells(w, e, min_lon_cell, max_lon_cell)
 
     for lat_cell <- min_lat_cell..max_lat_cell,
         lon_cell <- lon_cells do
       {lat_cell, lon_cell}
     end
   end
+
+  # `w > e` means the viewport crosses the antimeridian (see point_in_bounds?/3).
+  # When both edges fall in the same cell the two halves overlap in that cell,
+  # so the result is simply every longitude cell.
+  defp lon_cells(west, east, min_cell, max_cell) when west > east do
+    max_positive = floor(180.0 / @grid_size)
+    min_negative = floor(-180.0 / @grid_size)
+
+    if min_cell == max_cell do
+      Enum.to_list(min_negative..max_positive)
+    else
+      Enum.to_list(min_cell..max_positive) ++ Enum.to_list(min_negative..max_cell)
+    end
+  end
+
+  defp lon_cells(_west, _east, min_cell, max_cell), do: Enum.to_list(min_cell..max_cell)
 
   defp topics_for_location(state, lat, lon) do
     spatial_matches = find_clients_for_location(state, lat, lon)

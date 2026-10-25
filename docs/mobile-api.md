@@ -306,6 +306,8 @@ Search for callsigns matching a pattern.
 
 Subscribe to live updates for a specific callsign or pattern. When subscribed, you'll receive historical packets for that callsign, followed by real-time updates.
 
+The live subscription is established *before* the history is queried, so no packet falls between the two. A packet that arrives while the history loads can therefore appear in both: deduplicate by packet `id`.
+
 **Event:** `subscribe_callsign`
 
 **Payload:**

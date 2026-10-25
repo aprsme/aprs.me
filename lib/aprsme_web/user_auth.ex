@@ -98,6 +98,29 @@ defmodule AprsmeWeb.UserAuth do
   end
 
   @doc """
+  Disconnects the live sockets of the given (now revoked) session tokens.
+
+  Deleting a token only stops *new* mounts from authenticating; sockets that
+  are already connected keep their `current_user` until they reconnect. Call
+  this after a password change or reset, with the tokens read before the change
+  (`Accounts.list_user_session_tokens/1`).
+
+  `:except` is a `live_socket_id` to leave alone — the browser performing a
+  password change is about to be navigated away by its own form POST, and
+  closing its socket first would race that submit.
+  """
+  @spec disconnect_sessions([binary()], keyword()) :: :ok
+  def disconnect_sessions(tokens, opts \\ []) when is_list(tokens) do
+    except = Keyword.get(opts, :except)
+
+    for token <- tokens, id = live_socket_id(token), id != except do
+      _ = AprsmeWeb.Endpoint.broadcast(id, "disconnect", %{})
+    end
+
+    :ok
+  end
+
+  @doc """
   Authenticates the user by looking into the session
   and remember me token.
   """
@@ -298,8 +321,10 @@ defmodule AprsmeWeb.UserAuth do
   defp put_token_in_session(conn, token) do
     conn
     |> put_session(:user_token, token)
-    |> put_session(:live_socket_id, "users_sessions:#{Base.url_encode64(token)}")
+    |> put_session(:live_socket_id, live_socket_id(token))
   end
+
+  defp live_socket_id(token), do: "users_sessions:#{Base.url_encode64(token)}"
 
   @spec maybe_store_return_to(Plug.Conn.t()) :: Plug.Conn.t()
   defp maybe_store_return_to(%{method: "GET"} = conn) do

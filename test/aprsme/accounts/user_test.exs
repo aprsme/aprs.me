@@ -12,7 +12,7 @@ defmodule Aprsme.Accounts.UserTest do
     end
 
     test "validates callsign format" do
-      invalid_callsigns = ["123", "TOOLONGCALLSIGN", "NO SPACES", "nodigit"]
+      invalid_callsigns = ["123", "12345", "W5", "ABC", "TOOLONGCALLSIGN", "NO SPACES", "nodigit"]
 
       for callsign <- invalid_callsigns do
         changeset =
@@ -42,7 +42,7 @@ defmodule Aprsme.Accounts.UserTest do
     end
 
     test "accepts valid callsigns" do
-      valid_callsigns = ["K1ABC", "W2XYZ", "AA3BB", "KG4AAA", "N7PQR", "VE3ABC"]
+      valid_callsigns = ["K1ABC", "W2XYZ", "AA3BB", "KG4AAA", "N7PQR", "VE3ABC", "2E0ABC", "4X1AB", "9V1XX", "3DA0RS"]
 
       for callsign <- valid_callsigns do
         changeset =

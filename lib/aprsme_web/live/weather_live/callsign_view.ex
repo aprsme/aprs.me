@@ -175,11 +175,13 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
       end
 
     new_rows = get_weather_history(socket.assigns.callsign, cutoff, end_time)
-    known_ids = MapSet.new(Enum.map(current_history, & &1.id))
+    # `id` hashes the packet text, so an unchanged report repeats it; a sample
+    # is identified by (id, received_at), the packets table's own unique key.
+    known_samples = MapSet.new(current_history, &{&1.id, &1.received_at})
 
     weather_history =
       new_rows
-      |> Enum.reject(fn row -> MapSet.member?(known_ids, row.id) end)
+      |> Enum.reject(fn row -> MapSet.member?(known_samples, {row.id, row.received_at}) end)
       |> Enum.concat(current_history)
       |> Enum.take(500)
 
@@ -278,8 +280,10 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
         pressure: format_sample_value(sample.pressure, na),
         wind_direction: format_sample_value(sample.wind_direction, na),
         wind_speed: format_sample_value(sample.wind_speed, na),
-        rain_1h: format_sample_value(sample.rain_1h, na),
-        rain_24h: format_sample_value(sample.rain_24h, na),
+        # Rain is reported in hundredths of an inch, so one decimal would show
+        # 0.03 as 0.0.
+        rain_1h: format_sample_value(sample.rain_1h, na, 2),
+        rain_24h: format_sample_value(sample.rain_24h, na, 2),
         luminosity: format_sample_value(sample.luminosity, na)
       }
     end)
@@ -292,11 +296,15 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     end
   end
 
-  defp format_sample_value(value, _na) when is_float(value), do: value |> Float.round(1) |> Float.to_string()
-  defp format_sample_value(value, _na) when is_integer(value), do: Integer.to_string(value)
-  defp format_sample_value("", na), do: na
-  defp format_sample_value(value, _na) when is_binary(value), do: value
-  defp format_sample_value(_value, na), do: na
+  defp format_sample_value(value, na, decimals \\ 1)
+
+  defp format_sample_value(value, _na, decimals) when is_float(value),
+    do: value |> Float.round(decimals) |> Float.to_string()
+
+  defp format_sample_value(value, _na, _decimals) when is_integer(value), do: Integer.to_string(value)
+  defp format_sample_value("", na, _decimals), do: na
+  defp format_sample_value(value, _na, _decimals) when is_binary(value), do: value
+  defp format_sample_value(_value, na, _decimals), do: na
 
   # Weather formatters mapping (runtime function to avoid compile-time dependency)
   defp weather_formatters do
@@ -343,7 +351,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
         case Float.parse(value) do
           {num_value, _} ->
             {converted_value, unit} = formatter.(num_value, locale)
-            "#{converted_value}#{separator}#{unit}"
+            "#{round_for(converted_value, key)}#{separator}#{unit}"
 
           :error ->
             nil
@@ -358,10 +366,19 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     case weather_formatters()[key] do
       {formatter, separator} ->
         {converted_value, unit} = formatter.(value, locale)
-        "#{converted_value}#{separator}#{unit}"
+        "#{round_for(converted_value, key)}#{separator}#{unit}"
 
       nil ->
         "#{value}"
     end
   end
+
+  # A unit conversion leaves a float tail (72 °F -> 22.22222222222222 °C).
+  # Temperature and wind read to a tenth; rain to a hundredth, since it is
+  # reported in hundredths of an inch.
+  defp round_for(value, key) when is_float(value), do: Float.round(value, precision(key))
+  defp round_for(value, _key), do: value
+
+  defp precision(key) when key in [:rain_1h, :rain_24h, :rain_since_midnight], do: 2
+  defp precision(_key), do: 1
 end

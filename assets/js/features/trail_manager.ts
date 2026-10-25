@@ -68,7 +68,9 @@ export class TrailManager {
   private lastHoveredPath?: string;
   private isDestroyed: boolean = false;
   private positionKeys: Map<string, Set<string>> = new Map(); // callsign -> Set<"lat,lng,ts">
-  private usedColors: Set<string> = new Set();
+  // Reference-counted: the fallback in assignTrailColor hands out a colour that
+  // another trail already owns, so a colour is free only when no trail holds it.
+  private usedColors: Map<string, number> = new Map();
 
   constructor(
     trailLayer: LayerGroup,
@@ -387,8 +389,7 @@ export class TrailManager {
     // First priority: pick a color not used by any existing trail
     for (const color of this.colorPalette) {
       if (!this.usedColors.has(color)) {
-        this.usedColors.add(color);
-        return color;
+        return this.holdColor(color);
       }
     }
 
@@ -398,12 +399,26 @@ export class TrailManager {
       const nearbyColors = this.getNearbyTrailColors(baseCallsign, center);
       for (const color of this.colorPalette) {
         if (!nearbyColors.has(color)) {
-          return color;
+          return this.holdColor(color);
         }
       }
     }
 
-    return this.colorPalette[0];
+    return this.holdColor(this.colorPalette[0]);
+  }
+
+  private holdColor(color: string): string {
+    this.usedColors.set(color, (this.usedColors.get(color) ?? 0) + 1);
+    return color;
+  }
+
+  private releaseColor(color: string) {
+    const holders = (this.usedColors.get(color) ?? 0) - 1;
+    if (holders > 0) {
+      this.usedColors.set(color, holders);
+    } else {
+      this.usedColors.delete(color);
+    }
   }
 
   private updateTrailVisualization(
@@ -504,7 +519,6 @@ export class TrailManager {
 
           // Attach hover handlers for RF path visualization
           if (this.onTrailHover && this.onTrailHoverEnd) {
-            const positions = trailState.positions;
             const hoverCb = this.onTrailHover;
             const hoverEndCb = this.onTrailHoverEnd;
 
@@ -512,7 +526,8 @@ export class TrailManager {
               const nearest = this.findNearestPositionWithPath(
                 e.latlng.lat,
                 e.latlng.lng,
-                positions,
+                // Read at event time: live appends replace trailState.positions.
+                trailState.positions,
               );
               if (!nearest) return;
 
@@ -639,7 +654,7 @@ export class TrailManager {
         trailState.dots.forEach((dot) => this.trailLayer.removeLayer(dot));
       }
       this.trails.delete(baseCallsign);
-      if (trailState.color) this.usedColors.delete(trailState.color);
+      if (trailState.color) this.releaseColor(trailState.color);
       this.positionKeys.delete(baseCallsign);
     }
   }

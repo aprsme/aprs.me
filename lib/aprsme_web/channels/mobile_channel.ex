@@ -215,10 +215,7 @@ defmodule AprsmeWeb.MobileChannel do
           # Max 1 week
           hours_back = min(hours_back, 168)
 
-          # Load historical packets for this callsign
-          socket = load_callsign_history(socket, callsign, hours_back)
-
-          track_callsign(socket, callsign)
+          subscribe_then_load_history(socket, callsign, hours_back)
 
         {:error, reason} ->
           emit_payload_rejected("subscribe_callsign_#{reason}", %{length: byte_size(callsign)})
@@ -365,6 +362,21 @@ defmodule AprsmeWeb.MobileChannel do
 
       {:error, reason} ->
         {:reply, {:error, %{message: "Failed to subscribe: #{reason}"}}, socket}
+    end
+  end
+
+  # Subscribe first, then load history. The other order leaves a window (the
+  # whole history query) in which a packet from the callsign is neither in the
+  # history nor delivered live. Packets that arrive while the history loads
+  # queue in this process and go out after it; a packet can appear in both,
+  # which clients drop by id.
+  defp subscribe_then_load_history(socket, callsign, hours_back) do
+    case track_callsign(socket, callsign) do
+      {:reply, {:ok, _} = reply, socket} ->
+        {:reply, reply, load_callsign_history(socket, callsign, hours_back)}
+
+      failure ->
+        failure
     end
   end
 

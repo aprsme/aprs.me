@@ -218,6 +218,22 @@ defmodule AprsmeWeb.MapLive.Index do
           assign(socket, packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -hours))
         end
 
+      # A zoom that arrives through the URL (back/forward, a link) is as real a
+      # zoom as one the user makes on the map, and the client's own
+      # update_map_state report of it finds map_zoom already current. Apply its
+      # display transition here. Self-issued patches have map_zoom assigned
+      # already, so they see no change and skip this.
+      socket =
+        if socket.assigns.map_ready and map_zoom != previous_map_zoom do
+          # The transition can start a history load: point it at the destination
+          # viewport, not the one being left.
+          socket
+          |> assign(map_bounds: State.initial_bounds(map_center, map_zoom))
+          |> DisplayManager.apply_zoom_change(previous_map_zoom, map_zoom)
+        else
+          socket
+        end
+
       # If map is ready, update the client-side map and trail duration
       socket =
         maybe_push_map_update(
@@ -289,6 +305,9 @@ defmodule AprsmeWeb.MapLive.Index do
         else
           socket
         end
+
+      # What the history should contain depends on who is tracked.
+      socket = DisplayManager.reload_historical_packets(socket)
 
       # With no explicit coordinates in the URL, center on the tracked
       # station's latest packet — the same behavior mount applies.
@@ -397,13 +416,16 @@ defmodule AprsmeWeb.MapLive.Index do
       |> remove_markers_if_needed(removal_ids)
       |> assign(:last_update_at, DateTime.utc_now())
       |> update_display_for_batch(marker_data_list)
+      |> DisplayManager.track_live_low_zoom(packets)
 
     {:noreply, socket}
   end
 
+  def handle_info(:low_zoom_refresh, socket), do: {:noreply, DisplayManager.refresh_low_zoom(socket)}
+
   def handle_info({:DOWN, _ref, :process, pid, _reason}, socket) when pid == socket.assigns.batcher_pid do
     # PacketBatcher crashed — restart it
-    {:ok, new_pid} = PacketBatcher.start_link(self())
+    {:ok, new_pid} = PacketBatcher.start(self())
     Process.monitor(new_pid)
     {:noreply, assign(socket, :batcher_pid, new_pid)}
   end

@@ -63,12 +63,15 @@ defmodule Aprsme.Accounts.User do
     |> maybe_validate_unique_email(opts)
   end
 
+  # ITU amateur callsign shape: a prefix of one or two letters, or a digit
+  # followed by one or two letters (2E0ABC, 4X1AB, 9V1XX, 3DA0RS), then the
+  # district digit(s) and a one-to-three letter suffix.
+  @callsign_format ~r/^(?:[A-Z]{1,2}|[0-9][A-Z]{1,2})[0-9]{1,2}[A-Z]{1,3}$/i
+
   defp validate_callsign(changeset, opts) do
     changeset
     |> validate_required([:callsign])
-    |> validate_format(:callsign, ~r/^[A-Z]{1,2}[0-9]{1,2}[A-Z]{1,3}$/i,
-      message: "must be a valid amateur radio callsign"
-    )
+    |> validate_format(:callsign, @callsign_format, message: "must be a valid amateur radio callsign")
     |> update_change(:callsign, &String.upcase/1)
     |> validate_length(:callsign, min: 3, max: 10)
     |> unique_constraint(:callsign, name: :users_callsign_lower_index)

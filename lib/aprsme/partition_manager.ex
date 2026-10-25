@@ -37,6 +37,10 @@ defmodule Aprsme.PartitionManager do
   end
 
   # Ensures partitions exist for today through today + @future_days days.
+  # Each date is attempted on its own: a date that cannot be created (for
+  # instance when rows already sitting in packets_default overlap its range,
+  # which Postgres refuses) is logged and skipped, so it cannot also keep the
+  # later dates from being created.
   # Returns {:ok, list_of_created_partition_names}.
   @spec ensure_partitions_exist() :: {:ok, [String.t()]}
   defp ensure_partitions_exist do
@@ -48,15 +52,19 @@ defmodule Aprsme.PartitionManager do
           date = Date.add(today, offset)
           name = partition_name(date)
 
-          if partition_exists?(name) do
-            acc
-          else
-            _ = create_partition_with_lock(date)
-            [name | acc]
-          end
+          if partition_exists?(name) or create_partition_safely(date) == :error, do: acc, else: [name | acc]
       end
 
     {:ok, Enum.reverse(created)}
+  end
+
+  defp create_partition_safely(%Date{} = date) do
+    _ = create_partition_with_lock(date)
+    :ok
+  rescue
+    error ->
+      Logger.error("Failed to create partition #{partition_name(date)}: #{inspect(error)}")
+      :error
   end
 
   defp create_partition_with_lock(%Date{} = date) do
@@ -135,8 +143,13 @@ defmodule Aprsme.PartitionManager do
     {:noreply, state}
   end
 
+  # The three steps are independent. Retention (dropping expired partitions,
+  # trimming packets_default) is what keeps the database from filling up, so a
+  # failure creating tomorrow's partition must never be allowed to skip it.
   defp manage_partitions do
-    try do
+    retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+
+    guarded("Partition creation", fn ->
       case ensure_partitions_exist() do
         {:ok, []} ->
           :ok
@@ -144,9 +157,9 @@ defmodule Aprsme.PartitionManager do
         {:ok, created} ->
           Logger.info("Created #{length(created)} partition(s): #{Enum.join(created, ", ")}")
       end
+    end)
 
-      retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-
+    guarded("Partition drop", fn ->
       case drop_old_partitions(retention_days) do
         {:ok, []} ->
           :ok
@@ -154,14 +167,11 @@ defmodule Aprsme.PartitionManager do
         {:ok, dropped} ->
           Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
       end
+    end)
 
-      clean_default_partition(retention_days)
-    rescue
-      error ->
-        Logger.error("Partition management failed: #{inspect(error)}")
-    end
+    guarded("Default partition cleanup", fn -> clean_default_partition(retention_days) end)
 
-    # Separately guarded rather than folded into the try/rescue above: the fold
+    # Separately guarded rather than folded into the steps above: the fold
     # keeps the delta log small (and get_packet_count() cheap), so it must run
     # even when partition creation/dropping failed — but it must not escape
     # either. Connection-level failures come back as {:error, _} from non-bang
@@ -170,12 +180,14 @@ defmodule Aprsme.PartitionManager do
     # Process.send_after/3 reschedule in handle_info/2, so the GenServer would
     # restart, tick immediately from init/1, and crash-loop through the
     # supervisor's max_restarts.
-    try do
-      roll_up_packet_counter()
-    rescue
-      error ->
-        Logger.error("Packet counter rollup failed: #{inspect(error)}")
-    end
+    guarded("Packet counter rollup", &roll_up_packet_counter/0)
+  end
+
+  defp guarded(step, fun) do
+    fun.()
+  rescue
+    error ->
+      Logger.error("#{step} failed: #{inspect(error)}")
   end
 
   defp partition_exists?(name) do
@@ -206,7 +218,16 @@ defmodule Aprsme.PartitionManager do
     name
   end
 
-  defp drop_partition(name) do
+  @doc """
+  Drops the daily partition `name` (`packets_YYYYMMDD`) under a per-partition
+  advisory lock, after copying protected-callsign packets to the archive and
+  adjusting the packet counter. Returns `name`.
+
+  Idempotent: a partition that does not exist — typically because another node
+  dropped it while this one waited for the lock — is skipped, not an error.
+  """
+  @spec drop_partition(String.t()) :: String.t()
+  def drop_partition(name) do
     # Validate partition name to prevent SQL injection
     validate_partition_name!(name)
 
@@ -214,24 +235,34 @@ defmodule Aprsme.PartitionManager do
     lock_key = :erlang.phash2("drop:#{name}")
 
     retry_with_backoff(fn ->
-      Repo.transaction(fn ->
-        _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
-        preserve_protected_packets(name)
-        partition_count = exact_partition_row_count(name)
-
-        # Append-only adjustment: a DROP TABLE of a partition removes rows
-        # without firing the row/statement DELETE triggers, so the count is
-        # corrected explicitly. Writing a delta instead of updating the
-        # single counter row keeps this transaction from blocking concurrent
-        # packet writers for its whole (retry-wrapped) duration.
-        _ = Repo.query!("INSERT INTO packet_counter_deltas (delta) VALUES ($1)", [-partition_count])
-
-        _ = Repo.query!("DROP TABLE IF EXISTS #{quoted_name}")
-      end)
+      Repo.transaction(fn -> drop_partition_locked(name, quoted_name, lock_key) end)
     end)
 
     Logger.debug("Dropped partition #{name}")
     name
+  end
+
+  defp drop_partition_locked(name, quoted_name, lock_key) do
+    _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
+
+    # Another node may have dropped it while we waited for the lock. The steps
+    # below read the table, so on a missing relation they would raise and be
+    # reported as a maintenance failure for a drop that succeeded.
+    if partition_exists?(name), do: drop_partition_rows(name, quoted_name)
+  end
+
+  defp drop_partition_rows(name, quoted_name) do
+    preserve_protected_packets(name)
+    partition_count = exact_partition_row_count(name)
+
+    # Append-only adjustment: a DROP TABLE of a partition removes rows
+    # without firing the row/statement DELETE triggers, so the count is
+    # corrected explicitly. Writing a delta instead of updating the
+    # single counter row keeps this transaction from blocking concurrent
+    # packet writers for its whole (retry-wrapped) duration.
+    _ = Repo.query!("INSERT INTO packet_counter_deltas (delta) VALUES ($1)", [-partition_count])
+
+    _ = Repo.query!("DROP TABLE #{quoted_name}")
   end
 
   # The default partition catches rows whose received_at falls outside every

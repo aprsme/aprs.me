@@ -47,7 +47,9 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
   @doc false
   def call(conn, _opts) do
     nonce = generate_nonce()
-    conn = put_private(conn, :csp_nonce, nonce)
+    # The assign is for the admin dashboards (LiveDashboard, ErrorTracker),
+    # which take their nonce from a conn assign rather than conn.private.
+    conn = conn |> put_private(:csp_nonce, nonce) |> assign(:csp_nonce, nonce)
 
     csp = build_csp(nonce)
 

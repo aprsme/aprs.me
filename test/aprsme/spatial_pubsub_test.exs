@@ -390,6 +390,20 @@ defmodule Aprsme.SpatialPubSubTest do
       assert length(longitudes) == 22
     end
 
+    test "an antimeridian viewport whose edges share one cell still covers the far longitudes", %{client: client} do
+      # west -100.2 > east -100.3: everything except a 0.1 degree sliver, even
+      # though both edges floor to the same longitude cell.
+      assert {:ok, _topic} =
+               SpatialPubSub.register_viewport(client, %{north: 40.0, south: 39.0, east: -100.3, west: -100.2})
+
+      longitudes = client |> cells_for() |> Enum.map(fn {_lat, lon} -> lon end) |> Enum.uniq() |> Enum.sort()
+
+      assert 30 in longitudes
+      assert Enum.min(longitudes) == -180
+      assert Enum.max(longitudes) == 180
+      assert length(longitudes) == 361
+    end
+
     test "a whole-globe canonical viewport is accepted at the cell cap", %{client: client} do
       assert {:ok, _topic} =
                SpatialPubSub.register_viewport(client, %{north: 90.0, south: -90.0, east: 180.0, west: -180.0})

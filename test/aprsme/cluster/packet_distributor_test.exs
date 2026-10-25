@@ -9,6 +9,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
   @test_packet %{raw: "TEST>APRS:test packet", sender: "TEST"}
 
   setup do
+    original_topologies = Application.get_env(:libcluster, :topologies)
     # Ensure cluster_enabled is false initially
     Application.put_env(:aprsme, :cluster_enabled, false)
 
@@ -37,6 +38,7 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
 
       # Reset cluster_enabled to false
       Application.put_env(:aprsme, :cluster_enabled, false)
+      Application.put_env(:libcluster, :topologies, original_topologies)
     end)
 
     :ok
@@ -52,8 +54,9 @@ defmodule Aprsme.Cluster.PacketDistributorTest do
       refute_receive {:distributed_packet, _}, 10
     end
 
-    test "distributes packet when cluster is enabled and node is leader" do
+    test "distributes packet when cluster is active and node is leader" do
       Application.put_env(:aprsme, :cluster_enabled, true)
+      Application.put_env(:libcluster, :topologies, k8s: [strategy: Cluster.Strategy.Epmd, config: [hosts: []]])
 
       Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:packets")
 

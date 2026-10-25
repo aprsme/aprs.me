@@ -611,6 +611,9 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  # BUSY-5 first (1 min ago), then BUSY-1 (11 min), -2 (12 min), ... by age.
+  defp freshest_first, do: Enum.map([5 | Enum.to_list(1..4) ++ Enum.to_list(6..15)], &"BUSY-#{&1}")
+
   describe "get_other_ssids/2" do
     test "returns other SSIDs for a base callsign" do
       now = DateTime.utc_now()
@@ -650,6 +653,33 @@ defmodule Aprsme.PacketsTest do
       assert "AE5PL-1" in callsigns
       assert "AE5PL-15" in callsigns
       refute "AE5PL" in callsigns
+    end
+
+    test "returns the ten most recently heard SSIDs, newest first, not the first ten alphabetically" do
+      now = DateTime.utc_now()
+
+      # -1 .. -15, each heard a minute apart; -5 is the freshest.
+      for ssid <- 1..15 do
+        minutes_ago = if ssid == 5, do: 1, else: 10 + ssid
+
+        PacketsFixtures.packet_fixture(%{
+          sender: "BUSY-#{ssid}",
+          base_callsign: "BUSY",
+          ssid: "#{ssid}",
+          received_at: DateTime.shift(now, minute: -minutes_ago)
+        })
+      end
+
+      results = Packets.get_other_ssids("BUSY")
+      callsigns = Enum.map(results, & &1.callsign)
+
+      assert length(callsigns) == 10
+      assert hd(callsigns) == "BUSY-5"
+      # Alphabetically "BUSY-9" > "BUSY-15", yet it is among the freshest;
+      # the oldest (-15, -14, ...) are the ones cut.
+      assert "BUSY-9" in callsigns
+      refute "BUSY-15" in callsigns
+      assert callsigns == Enum.sort_by(callsigns, &Enum.find_index(freshest_first(), fn s -> s == &1 end))
     end
 
     test "returns other SSIDs when querying from an SSID variant" do

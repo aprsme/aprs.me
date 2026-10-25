@@ -5,6 +5,7 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
   use AprsmeWeb, :controller
 
   alias Aprsme.ApiMetrics
+  alias Aprsme.Callsign
   alias Aprsme.ErrorHandler
   alias Aprsme.Packets
   alias Aprsme.PlausibleAnalytics
@@ -16,15 +17,17 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
   Get the most recent packet for a given callsign.
 
   ## Parameters
-    * `callsign` - The callsign to search for, with optional SSID (e.g., "N0CALL" or "N0CALL-9")
+    * `callsign` - The station to search for, with optional SSID (e.g. "N0CALL" or
+      "N0CALL-9"). Any identifier `Aprsme.Callsign.valid?/1` accepts is looked up,
+      so CWOP weather stations and tactical names work as well as amateur callsigns.
 
   ## Returns
     * 200 - Success with packet data
-    * 404 - No packets found for the callsign
-    * 400 - Invalid callsign format
+    * 200 - No packets found for the callsign: `{"data": null, "message": ...}`
+    * 400 - Invalid callsign format: `{"error": {"message": ..., "code": "generic_error"}}`
   """
   def show(conn, %{"callsign" => callsign}) do
-    PlausibleAnalytics.track(conn, "api_callsign_lookup", %{callsign: String.upcase(String.trim(callsign))})
+    PlausibleAnalytics.track(conn, "api_callsign_lookup", %{callsign: Callsign.normalize(callsign)})
     ApiMetrics.track(%{}, "api_callsign_lookup")
 
     with {:ok, normalized_callsign} <- validate_callsign(callsign),
@@ -49,21 +52,12 @@ defmodule AprsmeWeb.Api.V1.CallsignController do
   end
 
   defp validate_callsign(callsign) when is_binary(callsign) do
-    normalized = callsign |> String.trim() |> String.upcase()
-    check_callsign_format(validate_callsign_format(normalized), normalized)
+    normalized = Callsign.normalize(callsign)
+    check_callsign_format(Callsign.valid?(normalized), normalized)
   end
 
   defp check_callsign_format(true, normalized), do: {:ok, normalized}
   defp check_callsign_format(false, _normalized), do: {:error, :invalid_callsign}
-
-  defp validate_callsign_format(callsign) do
-    # Basic callsign validation
-    # Matches patterns like: N0CALL, N0CALL-9, W1ABC-15, etc.
-    # This is a simplified regex - a full implementation might be more comprehensive
-    callsign_regex = ~r/^[A-Z0-9]{1,3}[0-9][A-Z]{1,4}(-[0-9]{1,2})?$/
-
-    String.match?(callsign, callsign_regex) and String.length(callsign) <= 12
-  end
 
   defp get_latest_packet(callsign) do
     # Get the most recent packet for this callsign regardless of age or type

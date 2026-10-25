@@ -245,7 +245,8 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
           lat: Decimal.new("33.0"),
           lon: Decimal.new("-96.5"),
           has_position: true,
-          altitude: 300.5,
+          # A Mic-E altitude is metres * 3.28084, so it arrives with a long tail.
+          altitude: 1082.6771653543307,
           course: 90,
           speed: 25.0,
           comment: "Some comment text",
@@ -256,7 +257,8 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       {:ok, _lv, html} = live(conn, ~p"/info/RICH1", on_error: :warn)
       assert html =~ "RICH1"
       assert html =~ "Some comment text"
-      assert html =~ "300.5 ft"
+      assert html =~ "1083 ft"
+      refute html =~ "1082.67"
       # `speed` is stored in knots, as `Aprs.parse/1` reports it. `LocaleHook`
       # only assigns a locale in :prod, so outside it the metric branch runs:
       # 25 kn -> 46.3 km/h (it used to be rendered as a bare "25.0 MPH").

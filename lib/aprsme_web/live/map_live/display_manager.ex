@@ -3,6 +3,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   Handles heat maps, markers, and zoom threshold display logic.
   """
 
+  import Phoenix.Component, only: [assign: 3]
+
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.PacketUtils
@@ -20,22 +22,151 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   """
   @spec handle_zoom_threshold_crossing(Socket.t(), integer()) :: Socket.t()
   def handle_zoom_threshold_crossing(socket, zoom) do
-    tracked_callsign = socket.assigns.tracked_callsign || ""
-
     if zoom <= @heat_map_max_zoom do
       # Switching to low zoom mode
       socket = LiveView.push_event(socket, "clear_all_markers", %{})
 
-      # If tracking a callsign, show trail line; otherwise show heat map
-      if tracked_callsign == "" do
-        send_heat_map_for_current_bounds(socket)
-      else
-        send_trail_line_for_tracked_callsign(socket)
-      end
+      low_zoom_display(socket)
     else
       # Switching to markers
       trigger_marker_display(socket)
     end
+  end
+
+  @doc """
+  Apply every display change a move from `old_zoom` to `new_zoom` implies:
+  the heat-map/marker switch at the cutoff, and the tracked trail line in the
+  9-10 band.
+
+  This is the single place that decides what a zoom change does, whatever
+  caused it — the user zooming (the client's `update_map_state`), Locate, a
+  `set_location`, or URL navigation. The caller assigns `map_zoom`; run this
+  with the zoom from *before* that change so a crossing is still visible.
+  """
+  @spec apply_zoom_change(Socket.t(), integer(), integer()) :: Socket.t()
+  def apply_zoom_change(socket, old_zoom, new_zoom) do
+    socket =
+      if crossing_zoom_threshold?(old_zoom, new_zoom) do
+        handle_zoom_threshold_crossing(socket, new_zoom)
+      else
+        socket
+      end
+
+    sync_trail_line_for_zoom(socket, old_zoom, new_zoom)
+  end
+
+  # Zooms 9-10 sit between the heat-map cutoff (<= 8, where the trail line
+  # is already sent) and client-side trails (>= 11). With unclustered
+  # tracked markers the server trail line carries the full track in that
+  # band: send it on entry, clear it when client trails take over.
+  defp sync_trail_line_for_zoom(socket, old_zoom, zoom) do
+    cond do
+      socket.assigns.tracked_callsign == "" ->
+        socket
+
+      zoom > @heat_map_max_zoom and zoom < 11 and (old_zoom >= 11 or old_zoom <= @heat_map_max_zoom) ->
+        send_trail_line_for_tracked_callsign(socket)
+
+      zoom >= 11 and old_zoom < 11 ->
+        LiveView.push_event(socket, "clear_trail_line", %{})
+
+      true ->
+        socket
+    end
+  end
+
+  @doc """
+  What the map shows at heat-map zooms (<= 8): the tracked station's trail line
+  while a callsign is tracked, the heat map otherwise. Heat-map mode must not
+  paint over a followed station's track.
+  """
+  @spec low_zoom_display(Socket.t()) :: Socket.t()
+  def low_zoom_display(socket) do
+    if (socket.assigns.tracked_callsign || "") == "" do
+      send_heat_map_for_current_bounds(socket)
+    else
+      send_trail_line_for_tracked_callsign(socket)
+    end
+  end
+
+  # At most one low-zoom refresh per view per interval, however many packets
+  # arrive: the heat-map query and the trail line are rebuilt from the whole
+  # stored set, so doing it per batch would cost far more than it shows.
+  @low_zoom_refresh_ms 5_000
+
+  @doc """
+  Called for each batch of live packets. Below the client-trail zoom the map
+  draws the heat map (<= 8, untracked) or the tracked trail line (< 11,
+  tracked) from server-side data; the live packets must reach that data and
+  schedule one coalesced redraw, or the display only changes when the user
+  pans.
+  """
+  @spec track_live_low_zoom(Socket.t(), [map()]) :: Socket.t()
+  def track_live_low_zoom(%{assigns: %{map_zoom: zoom}} = socket, packets) when zoom < 11 do
+    tracked = socket.assigns.tracked_callsign || ""
+    tracked_packets = tracked_live_packets(packets, tracked)
+
+    cond do
+      tracked_packets != [] ->
+        socket |> HistoricalLoader.store_historical(tracked_packets) |> schedule_low_zoom_refresh()
+
+      tracked == "" and zoom <= @heat_map_max_zoom and packets != [] ->
+        schedule_low_zoom_refresh(socket)
+
+      true ->
+        socket
+    end
+  end
+
+  def track_live_low_zoom(socket, _packets), do: socket
+
+  @doc """
+  Redraw the low-zoom display; the `:low_zoom_refresh` timer calls this.
+  """
+  @spec refresh_low_zoom(Socket.t()) :: Socket.t()
+  def refresh_low_zoom(socket) do
+    socket = assign(socket, :low_zoom_refresh_timer, nil)
+    zoom = socket.assigns.map_zoom
+
+    cond do
+      zoom <= @heat_map_max_zoom -> low_zoom_display(socket)
+      zoom < 11 and (socket.assigns.tracked_callsign || "") != "" -> send_trail_line_for_tracked_callsign(socket)
+      true -> socket
+    end
+  end
+
+  defp schedule_low_zoom_refresh(socket) do
+    if socket.assigns[:low_zoom_refresh_timer] do
+      socket
+    else
+      timer = Process.send_after(self(), :low_zoom_refresh, @low_zoom_refresh_ms)
+      assign(socket, :low_zoom_refresh_timer, timer)
+    end
+  end
+
+  defp tracked_live_packets(_packets, ""), do: []
+
+  defp tracked_live_packets(packets, tracked) do
+    Enum.filter(packets, fn packet ->
+      case PacketUtils.get_packet_field(packet, :sender) do
+        sender when is_binary(sender) -> String.upcase(sender) == tracked
+        _ -> false
+      end
+    end)
+  end
+
+  @doc """
+  Reload historical data for the current viewport. Used when something other
+  than the viewport changed what the history should contain (the tracked
+  callsign). A no-op until the client map is ready.
+  """
+  @spec reload_historical_packets(Socket.t()) :: Socket.t()
+  def reload_historical_packets(socket) do
+    if socket.assigns[:map_ready] do
+      send(self(), :reload_historical_packets)
+    end
+
+    socket
   end
 
   @doc """

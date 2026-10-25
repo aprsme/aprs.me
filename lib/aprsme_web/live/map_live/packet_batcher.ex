@@ -28,10 +28,25 @@ defmodule AprsmeWeb.MapLive.PacketBatcher do
         }
 
   @doc """
-  Start the packet batcher for a LiveView process.
+  Start the packet batcher for a LiveView process, linked to the caller.
+
+  A linked batcher that crashes takes its caller down with it. The map
+  LiveView needs to survive and restart its batcher, so it uses `start/1`.
   """
   def start_link(parent_pid) do
     GenServer.start_link(__MODULE__, parent_pid)
+  end
+
+  @doc """
+  Start the packet batcher for a LiveView process without linking it.
+
+  The batcher monitors `parent_pid` and stops when it exits, so it cannot
+  outlive the LiveView; in the other direction the LiveView monitors the
+  returned pid and restarts the batcher on `:DOWN` instead of crashing.
+  """
+  @spec start(pid()) :: GenServer.on_start()
+  def start(parent_pid) do
+    GenServer.start(__MODULE__, parent_pid)
   end
 
   @doc """

@@ -158,7 +158,12 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
       |> then(fn p -> if is_struct(p), do: Map.from_struct(p), else: p end)
       |> Map.new(fn {k, v} -> {to_string(k), v} end)
 
-    normalized["id"] || stable_packet_key(normalized)
+    case normalized["id"] do
+      nil -> stable_packet_key(normalized)
+      # `id` is a hash of the raw packet text, so a station repeating the same
+      # beacon stores many rows with one id; the unique key is (id, received_at).
+      id -> "#{id}-#{get_timestamp_microseconds(normalized)}"
+    end
   end
 
   defp stable_packet_key(packet) do

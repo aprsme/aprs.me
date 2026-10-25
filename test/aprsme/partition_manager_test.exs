@@ -112,6 +112,77 @@ defmodule Aprsme.PartitionManagerTest do
     end
   end
 
+  describe "drop_partition/1" do
+    test "dropping a partition that no longer exists is a no-op, not a failure" do
+      # What the second of two nodes sees: the first dropped the table while this
+      # one waited for the advisory lock. The steps after the lock read the table
+      # and would raise undefined_table without the recheck.
+      assert PartitionManager.drop_partition("packets_19990101") == "packets_19990101"
+    end
+
+    test "drops an existing partition" do
+      name = create_partition!(Date.add(Date.utc_today(), -40))
+      assert partition_exists?(name)
+
+      PartitionManager.drop_partition(name)
+
+      refute partition_exists?(name)
+    end
+  end
+
+  describe "when a partition cannot be created" do
+    setup do
+      # A row sitting in packets_default inside today's range makes Postgres
+      # refuse to create today's partition (default partition conflict).
+      today = Date.utc_today()
+
+      Repo.insert!(%Packet{
+        sender: "STRAY-1",
+        base_callsign: "STRAY",
+        ssid: "1",
+        data_type: "position",
+        destination: "APRS",
+        received_at: DateTime.new!(today, ~T[12:00:00], "Etc/UTC")
+      })
+
+      :ok
+    end
+
+    test "later dates are still created" do
+      ExUnit.CaptureLog.capture_log(&manage_partitions!/0)
+
+      refute partition_exists?(name_for(Date.utc_today()))
+      assert partition_exists?(name_for(Date.add(Date.utc_today(), 1)))
+      assert partition_exists?(name_for(Date.add(Date.utc_today(), 2)))
+    end
+
+    test "expired partitions are still dropped and the default partition is still trimmed" do
+      old_name = create_partition!(Date.add(Date.utc_today(), -30))
+      expired = DateTime.new!(Date.add(Date.utc_today(), -30), ~T[12:00:00], "Etc/UTC")
+
+      # The old partition owns its day, so an expired stray can only sit in the
+      # default partition if it belongs to a day that has no partition.
+      expired_stray = DateTime.shift(expired, day: -5)
+
+      Repo.insert!(%Packet{
+        sender: "EXPIRED-1",
+        base_callsign: "EXPIRED",
+        ssid: "1",
+        data_type: "position",
+        destination: "APRS",
+        received_at: expired_stray
+      })
+
+      log = ExUnit.CaptureLog.capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      assert log =~ "Failed to create partition"
+      refute partition_exists?(old_name)
+
+      assert %{rows: [[0]]} =
+               Repo.query!("SELECT count(*) FROM packets_default WHERE sender = 'EXPIRED-1'")
+    end
+  end
+
   describe "init/1" do
     test "returns :ok state without scheduling in :test env" do
       original = Application.get_env(:aprsme, :env)

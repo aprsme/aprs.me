@@ -41,10 +41,14 @@ end
 
 if config_env() == :prod do
   # RemoteIp: trust the Cloudflare edge and the immediate ingress-nginx proxy
-  # peers so forwarded client headers are respected. TRUSTED_PROXY_CIDRS is a
-  # comma-separated list of additional CIDRs — set it to the narrowly scoped
-  # ingress-nginx pod network (the app's immediate TCP peer). Without it, the
-  # shared ingress proxy IP would become the rate-limit key for every client.
+  # peers so forwarded client headers are respected. Cloudflare ranges are
+  # `cdn_proxies`: a request can originate from inside them (e.g. a Worker) with
+  # arbitrary headers, so the client behind such a hop comes from
+  # CF-Connecting-IP, never from further left in X-Forwarded-For.
+  # TRUSTED_PROXY_CIDRS is a comma-separated list of additional CIDRs — set it
+  # to the narrowly scoped ingress-nginx pod network (the app's immediate TCP
+  # peer). Without it, the shared ingress proxy IP would become the rate-limit
+  # key for every client.
   cloudflare_cidrs = [
     "173.245.48.0/20",
     "103.21.244.0/22",
@@ -249,7 +253,7 @@ if config_env() == :prod do
       "https://static.cloudflareinsights.com"
     ]
 
-  config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: cloudflare_cidrs ++ ingress_cidrs
+  config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ingress_cidrs, cdn_proxies: cloudflare_cidrs
   config :aprsme, :cluster_enabled, cluster_enabled
 
   config :aprsme, :database_metrics,

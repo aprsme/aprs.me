@@ -417,9 +417,9 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     socket = assign(socket, :historical_packets, new_historical)
 
-    # If this is the final batch, update the heat map
+    # If this is the final batch, update the low-zoom display
     if is_final_batch do
-      send_heat_map_for_current_bounds(socket)
+      DisplayManager.low_zoom_display(socket)
     else
       socket
     end
@@ -472,6 +472,21 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       batch: batch_offset,
       is_final: is_final_batch
     })
+  end
+
+  @doc """
+  Add `packets` to the socket's `historical_packets` store under the loader's
+  keying and memory cap. Lets live packets that the low-zoom displays draw from
+  (the tracked trail line) join the loaded history.
+  """
+  @spec store_historical(Socket.t(), [map()]) :: Socket.t()
+  def store_historical(socket, packets) do
+    stored =
+      socket.assigns.historical_packets
+      |> add_packets_to_historical(packets)
+      |> apply_memory_limit(@max_historical_packets)
+
+    assign(socket, :historical_packets, stored)
   end
 
   defp add_packets_to_historical(existing_historical, new_packets) do
@@ -548,15 +563,12 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     end)
   end
 
-  defp send_heat_map_for_current_bounds(socket) do
-    DisplayManager.send_heat_map_for_current_bounds(socket)
-  end
-
-  # Heat-map mode (zoom <= 8) relies on the final batch to push accumulated
+  # Low-zoom mode (zoom <= 8) relies on the final batch to push accumulated
   # data; loading can also end via the packet cap or an empty batch, and those
-  # exits must push the heat map as well.
+  # exits must push it as well. What is pushed is the tracked trail line while
+  # a callsign is tracked, else the heat map.
   defp maybe_push_final_heat_map(%{assigns: %{map_zoom: zoom}} = socket) when zoom <= 8 do
-    send_heat_map_for_current_bounds(socket)
+    DisplayManager.low_zoom_display(socket)
   end
 
   defp maybe_push_final_heat_map(socket), do: socket

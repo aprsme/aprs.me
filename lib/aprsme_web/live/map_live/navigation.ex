@@ -6,7 +6,9 @@ defmodule AprsmeWeb.MapLive.Navigation do
   import Phoenix.Component, only: [assign: 3]
 
   alias Aprsme.Packets
+  alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
+  alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.UrlParams
   alias Phoenix.LiveView
   alias Phoenix.LiveView.Socket
@@ -93,10 +95,23 @@ defmodule AprsmeWeb.MapLive.Navigation do
   """
   @spec update_and_zoom_to_location(Socket.t(), float(), float(), integer()) :: Socket.t()
   def update_and_zoom_to_location(socket, lat, lng, zoom) do
+    old_zoom = socket.assigns.map_zoom
+
+    center = %{lat: lat, lng: lng}
+
+    # Assigning map_zoom here means the client's own `update_map_state` report
+    # of this move sees no change and applies nothing, so the zoom's display
+    # transition (heat map <-> markers, trail line) has to happen now. The
+    # transition may start a history load, which must be for where the map is
+    # going, not where it was: map_bounds moves to the destination first, or
+    # a Locate from a continental view would load (and push) that whole old
+    # viewport at marker zoom before the real one.
     socket
-    |> assign(:map_center, %{lat: lat, lng: lng})
+    |> assign(:map_center, center)
     |> assign(:map_zoom, zoom)
+    |> assign(:map_bounds, BoundsUtils.calculate_bounds_from_center_and_zoom(center, zoom))
     |> LiveView.push_event("zoom_to_location", %{lat: lat, lng: lng, zoom: zoom})
+    |> DisplayManager.apply_zoom_change(old_zoom, zoom)
   end
 
   @doc """

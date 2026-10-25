@@ -1,6 +1,7 @@
 defmodule AprsmeWeb.MapLive.PopupComponent do
   @moduledoc false
   use Phoenix.Component
+  use AprsmeWeb, :verified_routes
 
   import AprsmeWeb.TimeHelpers
   import Gettext
@@ -9,12 +10,15 @@ defmodule AprsmeWeb.MapLive.PopupComponent do
     ~H"""
     <div class="aprs-popup" data-timestamp={@cache_buster}>
       <div class="aprs-callsign">
-        <strong><.link navigate={"/?call=#{@callsign}"}>{@callsign}</.link></strong>
-        <.link navigate={"/info/#{@callsign}"} class="aprs-info-link">
+        <%!-- ~p percent-encodes the interpolation. Object and item names are free
+        text (`A&B+1`, `MY OBJ`): raw, `&` ends the query value and `+` reads back
+        as a space, so the link would track a different name than the one shown. --%>
+        <strong><.link navigate={~p"/?call=#{@callsign}"}>{@callsign}</.link></strong>
+        <.link navigate={~p"/info/#{@callsign}"} class="aprs-info-link">
           {gettext(AprsmeWeb.Gettext, "info")}
         </.link>
         <%= if @weather_link do %>
-          <.link navigate={"/weather/#{@callsign}"} class="aprs-info-link">
+          <.link navigate={~p"/weather/#{@callsign}"} class="aprs-info-link">
             {gettext(AprsmeWeb.Gettext, "weather charts")}
           </.link>
         <% end %>

@@ -404,55 +404,61 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
+  # SQL (a LATERAL subquery body over `p.path`) yielding at most one row: the
+  # first *real* digipeater that relayed the packet.
+  #
+  # `*` marks the last hop used, so the used part of the path is everything up
+  # to the last `*`. Aliases and APRS-IS plumbing are not stations: WIDEn-N,
+  # TRACEn-N, RELAY, ECHO, HOP, DMR, TCPIP, NOGATE, RFONLY and qAx. Taking the
+  # first starred element instead credits `WIDE1` for `DIGI,WIDE1*,WIDE2-1`.
+  # Keep the alias list in step with `AprsmeWeb.MapLive.RfPath`.
+  @first_used_hop """
+  SELECT upper(replace(t.element, '*', '')) AS hop
+  FROM regexp_split_to_table(substring(p.path from '^(.*\\*)'), ',')
+         WITH ORDINALITY AS t(element, idx)
+  WHERE upper(replace(t.element, '*', '')) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
+    AND upper(replace(t.element, '*', '')) !~ '^(WIDE|TRACE|RELAY|ECHO|HOP|DMR)[0-9]*(-[0-9]+)?$'
+    AND upper(replace(t.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})'
+  ORDER BY t.idx
+  LIMIT 1
+  """
+
   defp get_heard_by_stations(callsign, locale) do
     # Get packets from the last month where this callsign was heard on RF
     one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
 
-    # Query to find stations that heard this callsign directly
-    # In APRS, the first station with an asterisk (*) in the path is the one that heard the packet directly
+    # Stations that heard this callsign directly: the first real digipeater that
+    # relayed each packet. See @first_used_hop for how it is picked from the path.
     query = """
-    WITH digipeater_location AS (
+    WITH parsed_paths AS (
+      SELECT
+        p.id,
+        p.sender,
+        p.path,
+        p.received_at,
+        p.lat,
+        p.lon,
+        p.location,
+        fh.hop as first_digipeater
+      FROM packets p
+      LEFT JOIN LATERAL (#{@first_used_hop}) fh ON true
+      WHERE upper(p.sender::text) = $1
+        AND p.received_at >= $2
+        AND p.path IS NOT NULL
+        AND p.path != ''
+        AND p.path !~ '^TCPIP'
+        AND p.path !~ ',TCPIP'
+    ),
+    digipeater_location AS (
       SELECT DISTINCT ON (sender)
         sender as digipeater,
         location::geography as dig_loc
       FROM packets
       WHERE upper(sender::text) IN (
-        SELECT DISTINCT
-          substring(path from '([A-Z0-9]+-?[0-9]*)\\*')
-        FROM packets
-        WHERE upper(sender::text) = $1
-          AND received_at >= $2
-          AND path IS NOT NULL
-          AND path != ''
-          AND path !~ '^TCPIP'
-          AND path !~ ',TCPIP'
-          AND path ~ '[A-Z0-9]+-?[0-9]*\\*'
+        SELECT DISTINCT first_digipeater FROM parsed_paths WHERE first_digipeater IS NOT NULL
       )
         AND location IS NOT NULL
       ORDER BY sender, received_at DESC
-    ),
-    parsed_paths AS (
-      SELECT
-        id,
-        sender,
-        path,
-        received_at,
-        lat,
-        lon,
-        location,
-        -- Extract the first digipeater from the path
-        CASE
-          WHEN path ~ '[A-Z0-9]+-?[0-9]*\\*' THEN
-            substring(path from '([A-Z0-9]+-?[0-9]*)\\*')
-          ELSE NULL
-        END as first_digipeater
-      FROM packets
-      WHERE upper(sender::text) = $1
-        AND received_at >= $2
-        AND path IS NOT NULL
-        AND path != ''
-        AND path !~ '^TCPIP'
-        AND path !~ ',TCPIP'
     ),
     longest_paths AS (
       SELECT DISTINCT ON (pp.first_digipeater)
@@ -523,8 +529,8 @@ defmodule AprsmeWeb.InfoLive.Show do
     # Get packets from the last month where this callsign heard other stations on RF
     one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
 
-    # Optimized query to find stations that were heard directly by this callsign
-    # Eliminates correlated subqueries and reduces redundant operations
+    # Stations this callsign heard directly: packets whose first real digipeater
+    # (see @first_used_hop) is this callsign.
     query = """
     WITH digipeater_location AS (
       -- Get the most recent location for the digipeater (cached once)
@@ -537,34 +543,29 @@ defmodule AprsmeWeb.InfoLive.Show do
     ),
     parsed_paths AS (
       SELECT
-        id,
-        sender,
-        path,
-        received_at,
-        lat,
-        lon,
-        location,
-        -- Match the callsign as the literal "CALLSIGN*" digipeat marker. It was
-        -- previously concatenated into POSIX regex operands (`~` / `substring`);
-        -- position() keeps the bound callsign out of any regex engine so a
-        -- metacharacter payload can never broaden the month-wide path scan.
-        -- Comma delimiters prevent W5ABC* from matching inside KW5ABC*, and the
-        -- CASE must yield $1 (not $1 || '*') so the first_digipeater = $1
-        -- comparisons below are not always false.
-        CASE
-          WHEN position(',' || $1 || '*' in ',' || path) > 0 THEN
-            $1
-          ELSE NULL
-        END as first_digipeater
-      FROM packets
-      WHERE position(',' || $1 || '*' in ',' || path) > 0
-        AND received_at >= $2
-        AND path IS NOT NULL
-        AND path != ''
-        AND path !~ '^TCPIP'
-        AND path !~ ',TCPIP'
-        AND lat IS NOT NULL
-        AND lon IS NOT NULL
+        p.id,
+        p.sender,
+        p.path,
+        p.received_at,
+        p.lat,
+        p.lon,
+        p.location,
+        fh.hop as first_digipeater
+      FROM packets p
+      CROSS JOIN LATERAL (#{@first_used_hop}) fh
+      -- position() is a cheap literal prefilter that keeps the bound callsign
+      -- out of any regex engine (a metacharacter payload can never broaden the
+      -- month-wide path scan); the exact decision is fh.hop = $1 below, which
+      -- also stops W5ABC matching inside KW5ABC.
+      WHERE position($1 in p.path) > 0
+        AND fh.hop = $1
+        AND p.received_at >= $2
+        AND p.path IS NOT NULL
+        AND p.path != ''
+        AND p.path !~ '^TCPIP'
+        AND p.path !~ ',TCPIP'
+        AND p.lat IS NOT NULL
+        AND p.lon IS NOT NULL
     ),
     station_stats AS (
       SELECT

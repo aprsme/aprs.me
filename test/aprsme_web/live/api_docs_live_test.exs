@@ -91,6 +91,25 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       assert render(lv) =~ "Invalid callsign format"
     end
 
+    test "the playground applies the endpoint's rule: a CWOP station is looked up, not rejected", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "CW1234"})
+      lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "CW1234"}) |> render_submit()
+
+      rendered = render(lv)
+      assert rendered =~ "No packets found for callsign CW1234"
+    end
+
+    test "the playground's invalid-format body matches the endpoint's error code", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "BAD!"})
+      lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit()
+
+      assert render(lv) =~ "generic_error"
+    end
+
     test "valid callsign with no packets returns 'No packets found'", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 

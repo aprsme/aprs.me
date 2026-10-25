@@ -457,7 +457,11 @@ let MapAPRSMap = {
 
     // Create trail layer and manager with RF path hover callbacks
     // Only add to map if zoom is high enough (trails hidden when markers are clustered)
-    const trailLayer = L.layerGroup();
+    // A FeatureGroup, not a LayerGroup: only FeatureGroup has bringToFront(),
+    // which the zoom handler calls when the layer is re-added at zoom >= 11.
+    // On a plain LayerGroup that call throws inside Leaflet's zoomend dispatch,
+    // which also cancels moveend and trips the error boundary.
+    const trailLayer = L.featureGroup();
     if (self.map!.getZoom() >= DISABLE_CLUSTERING_AT_ZOOM) {
       trailLayer.addTo(self.map!);
     }
@@ -961,8 +965,14 @@ let MapAPRSMap = {
     });
 
     // Remove marker
+    // The server addresses a station by its callsign key, not by a marker id
+    // ("current_<packet id>"); resolve either.
     self.handleEvent("remove_marker", (data: { id: string }) => {
-      self.removeMarker(data.id);
+      if (self.markers?.has(String(data.id))) {
+        self.removeMarker(data.id);
+      } else {
+        self.removeMarkerByIdOrCallsign(data.id);
+      }
     });
 
     // Remove markers in batch
@@ -1053,6 +1063,9 @@ let MapAPRSMap = {
 
                 // Check element dimensions after zoom
                 const dimensionCheckTimeout = setTimeout(() => {
+                  self.cleanupTimeouts = (self.cleanupTimeouts ?? []).filter(
+                    (timeout) => timeout !== dimensionCheckTimeout,
+                  );
                   // Check if map still exists and not destroyed
                   if (!self.map || self.isDestroyed) {
                     return;
@@ -1071,11 +1084,12 @@ let MapAPRSMap = {
                   }
                 }, 1000);
 
-                // Store timeout for cleanup
-                if (!self.cleanupTimeouts) {
-                  self.cleanupTimeouts = [];
-                }
-                self.cleanupTimeouts.push(dimensionCheckTimeout);
+                // Store timeout for cleanup. Only the latest check matters: an
+                // earlier one that is still pending is superseded by this one.
+                (self.cleanupTimeouts ?? []).forEach((timeout) =>
+                  clearTimeout(timeout),
+                );
+                self.cleanupTimeouts = [dimensionCheckTimeout];
               }
             }, 100);
           } catch (error) {
@@ -1235,6 +1249,7 @@ let MapAPRSMap = {
 
               // Mark as historical
               (existingMarker as APRSMarker)._isHistorical = true;
+              self.omsRemoveMarker(existingMarker);
             }
           });
         }
@@ -1338,6 +1353,7 @@ let MapAPRSMap = {
               };
               existingMarker.setIcon(self.createMarkerIcon(historicalIconData));
               (existingMarker as APRSMarker)._isHistorical = true;
+              self.omsRemoveMarker(existingMarker);
             }
           }
 
@@ -1499,7 +1515,7 @@ let MapAPRSMap = {
       });
 
       // Make sure trail layer is visible and on top
-      if (self.trailLayer && self.trailLayer.bringToFront) {
+      if (self.trailLayer) {
         self.trailLayer.bringToFront();
       }
     });
@@ -1640,7 +1656,7 @@ let MapAPRSMap = {
       self.clearAllMarkers();
 
       // Force trail layer to front to ensure visibility
-      if (self.trailLayer && self.trailLayer.bringToFront) {
+      if (self.trailLayer) {
         self.trailLayer.bringToFront();
       }
     });
@@ -1971,6 +1987,7 @@ let MapAPRSMap = {
                 }),
               );
               (eMarker as APRSMarker)._isHistorical = true;
+              self.omsRemoveMarker(eMarker);
             }
           }
         }
@@ -2159,8 +2176,8 @@ let MapAPRSMap = {
 
     // Make sure historical markers and trails stay visible
     if (data.historical || data.is_most_recent_for_callsign) {
-      if (self.trailLayer && self.trailLayer.bringToFront) {
-        setTimeout(() => self.trailLayer.bringToFront(), 50);
+      if (self.trailLayer) {
+        setTimeout(() => self.trailLayer?.bringToFront(), 50);
       }
     }
 
@@ -2237,6 +2254,19 @@ let MapAPRSMap = {
       shouldAddToOms
     ) {
       self.oms.addMarker(marker);
+    }
+  },
+
+  // A marker that stopped being its callsign's current position is now a trail
+  // dot. OMS must only hold current markers: a dot left registered gets
+  // spiderfied together with the current marker it sits next to.
+  omsRemoveMarker(marker: Marker) {
+    const self = this as unknown as LiveViewHookContext;
+    if (!self.oms) return;
+    try {
+      self.oms.removeMarker(marker);
+    } catch (e) {
+      console.debug("Error removing marker from OMS:", e);
     }
   },
 
@@ -2467,8 +2497,8 @@ let MapAPRSMap = {
     // }
 
     // Make sure trail layer is on top
-    if (self.trailLayer && self.trailLayer.bringToFront) {
-      setTimeout(() => self.trailLayer.bringToFront(), 100);
+    if (self.trailLayer) {
+      setTimeout(() => self.trailLayer?.bringToFront(), 100);
     }
   },
 

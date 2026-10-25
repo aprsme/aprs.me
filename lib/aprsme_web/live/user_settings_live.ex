@@ -6,6 +6,7 @@ defmodule AprsmeWeb.UserSettingsLive do
 
   alias Aprsme.Accounts
   alias AprsmeWeb.Plugs.RateLimiter
+  alias AprsmeWeb.UserAuth
 
   # Shown when the shared credential-verification budget is exhausted. The same
   # text for all three forms: they share one budget, so they share one notice.
@@ -392,12 +393,13 @@ defmodule AprsmeWeb.UserSettingsLive do
     {:ok, push_navigate(socket, to: ~p"/users/settings")}
   end
 
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     user = socket.assigns.current_user
 
     socket =
       socket
       |> assign(:page_title, gettext("Account Settings"))
+      |> assign(:live_socket_id, session["live_socket_id"])
       |> assign(:current_password, nil)
       |> assign(:email_form_current_password, nil)
       |> assign(:callsign_form_current_password, nil)
@@ -484,10 +486,14 @@ defmodule AprsmeWeb.UserSettingsLive do
 
   def handle_event("update_password", %{"current_password" => password, "user" => user_params}, socket) do
     current_user = socket.assigns.current_user
+    session_tokens = Accounts.list_user_session_tokens(current_user)
 
     with true <- Accounts.credential_attempt_allowed?(current_user, socket.assigns.client_ip),
          {:ok, user} <-
            Accounts.update_user_password(current_user, password, user_params, socket.assigns.client_ip) do
+      # Every other browser's token is gone; close their sockets too.
+      :ok = UserAuth.disconnect_sessions(session_tokens, except: socket.assigns.live_socket_id)
+
       socket =
         socket
         |> assign(:trigger_submit, true)
@@ -510,19 +516,18 @@ defmodule AprsmeWeb.UserSettingsLive do
 
   defp rate_limited(socket), do: {:noreply, put_flash(socket, :error, @rate_limit_error)}
 
+  # The notice is identical whether or not the address is already registered
+  # (see Accounts.request_user_email_change/3).
   defp deliver_email_change_instructions(socket, applied_user, current_email) do
-    case Accounts.deliver_user_update_email_instructions(
-           applied_user,
-           current_email,
-           &url(~p"/users/settings/confirm_email/#{&1}")
-         ) do
-      {:ok, _} ->
-        info = "A link to confirm your email change has been sent to the new address."
-        {:noreply, put_flash(socket, :info, info)}
+    :ok =
+      Accounts.request_user_email_change(
+        applied_user,
+        current_email,
+        &url(~p"/users/settings/confirm_email/#{&1}")
+      )
 
-      {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "Failed to send email. Please try again later.")}
-    end
+    info = "If that address can be used, a link to confirm your email change has been sent to it."
+    {:noreply, put_flash(socket, :info, info)}
   end
 
   # A non-nil changeset action marks a form that has been validated or

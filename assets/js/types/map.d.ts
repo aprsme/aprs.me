@@ -1,6 +1,6 @@
 // Type definitions for APRS Map application
 
-import type { Map as LeafletMap, Marker, LatLng, LatLngBounds, DivIcon, LayerGroup, Popup, Polyline } from 'leaflet';
+import type { Map as LeafletMap, Marker, LatLng, LatLngBounds, DivIcon, LayerGroup, FeatureGroup, Popup, Polyline } from 'leaflet';
 import type { HeatLayer, MarkerClusterGroup, OverlappingMarkerSpiderfier } from './leaflet-plugins';
 import type { PushEventFunction, HandleEventFunction } from './events';
 import type { TrailManager } from '../features/trail_manager';
@@ -36,7 +36,9 @@ export interface LiveViewHookContext {
   moveEndHandler?: () => void;
   zoomEndHandler?: () => void;
   rfPathLines?: Array<Polyline | Marker>; // Array of Leaflet polylines and markers for RF path visualization
-  trailLayer?: LayerGroup;
+  trailLayer?: FeatureGroup;
+  omsRemoveMarker(marker: Marker): void;
+  removeMarkerByIdOrCallsign(idOrCallsign: string): void;
   trailLine?: Polyline; // Polyline for callsign trail display at low zoom
   markerClusterGroup?: MarkerClusterGroup;
   cleanupTimeouts?: ReturnType<typeof setTimeout>[];

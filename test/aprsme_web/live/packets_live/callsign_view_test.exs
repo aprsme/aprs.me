@@ -39,6 +39,37 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
     end
   end
 
+  describe "identical beacons" do
+    test "repeated byte-identical packets get distinct row ids", %{conn: conn} do
+      now = DateTime.utc_now()
+
+      # Same raw text => same packet id; only received_at tells them apart.
+      stored =
+        for minutes <- [30, 20, 10] do
+          packet_fixture(%{
+            sender: "SAMEBCN-1",
+            base_callsign: "SAMEBCN",
+            ssid: "1",
+            id: "5a3f0c4e-1111-4222-8333-444455556666",
+            received_at: DateTime.shift(now, minute: -minutes),
+            raw_packet: "SAMEBCN-1>APRS:!3300.00N/09600.00W-same"
+          })
+        end
+
+      assert stored |> Enum.map(& &1.id) |> Enum.uniq() |> length() == 1
+
+      {:ok, view, _html} = live(conn, "/packets/SAMEBCN-1", on_error: :warn)
+
+      ids =
+        ~r/<tr[^>]*\sid="(packet-[^"]+)"/
+        |> Regex.scan(render(view), capture: :all_but_first)
+        |> List.flatten()
+
+      assert length(ids) == 3
+      assert ids |> Enum.uniq() |> length() == 3
+    end
+  end
+
   describe "live packet broadcast edge cases" do
     test "broadcasts exceeding 100 packets carry the oldest out of live buffer", %{conn: conn} do
       # Pre-seed a packet so stored=[packet], live=[].

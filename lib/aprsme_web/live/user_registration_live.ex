@@ -174,7 +174,7 @@ defmodule AprsmeWeb.UserRegistrationLive do
   def handle_event("save", %{"user" => user_params}, socket) do
     case Accounts.register_user(user_params, socket.assigns.client_ip) do
       {:ok, user} ->
-        _ = Accounts.deliver_user_confirmation_instructions(user, &url(~p"/users/confirm/#{&1}"))
+        :ok = Accounts.start_user_confirmation(user, &url(~p"/users/confirm/#{&1}"))
         {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
 
       {:error, :throttled} ->
@@ -201,7 +201,7 @@ defmodule AprsmeWeb.UserRegistrationLive do
 
   defp registration_notice do
     gettext(
-      "If this email or callsign is already registered, you will receive further instructions. Otherwise, check your inbox to confirm your account."
+      "Check your inbox to confirm your account. If you already have an account, log in or reset your password instead."
     )
   end
 

@@ -43,7 +43,14 @@ defmodule AprsmeWeb.MapLive.Events do
     lng_float = to_float(lng)
 
     if UrlParams.valid_coordinates?(lat_float, lng_float) do
-      socket = Navigation.update_and_zoom_to_location(socket, lat_float, lng_float, 12)
+      # update_and_zoom_to_location assigns the new center and zoom up front, so
+      # the client's later report of the move finds nothing changed and would
+      # never update the URL; do it here so reload and share links match the map.
+      socket =
+        socket
+        |> Navigation.update_and_zoom_to_location(lat_float, lng_float, 12)
+        |> update_url_with_current_state()
+
       {:noreply, socket}
     else
       {:noreply, socket}
@@ -80,6 +87,12 @@ defmodule AprsmeWeb.MapLive.Events do
     # The client keeps tracked-station markers on a dedicated unclustered
     # layer; it must know the tracked callsign before any markers arrive.
     socket = push_event(socket, "set_tracked_callsign", %{callsign: socket.assigns.tracked_callsign || ""})
+
+    # The client's trail manager starts at one hour. A `?trail=` URL parameter
+    # is parsed in mount/handle_params, before the client exists, so nothing
+    # else would ever tell the client the duration the page was loaded with.
+    trail_hours = SharedPacketUtils.parse_trail_duration(socket.assigns.trail_duration)
+    socket = push_event(socket, "update_trail_duration", %{duration_hours: trail_hours})
 
     default_center = UrlParams.default_center()
 
@@ -167,6 +180,7 @@ defmodule AprsmeWeb.MapLive.Events do
             |> update_url_with_current_state()
             |> push_event("clear_trail_line", %{})
             |> push_event("set_tracked_callsign", %{callsign: ""})
+            |> DisplayManager.reload_historical_packets()
           else
             track_validated_callsign(normalized_callsign, socket)
           end
@@ -196,6 +210,7 @@ defmodule AprsmeWeb.MapLive.Events do
         )
         |> zoom_to_latest_packet(latest_packet)
         |> push_event("set_tracked_callsign", %{callsign: callsign})
+        |> DisplayManager.reload_historical_packets()
 
       update_url_with_current_state(socket)
     else
@@ -211,6 +226,7 @@ defmodule AprsmeWeb.MapLive.Events do
       |> push_event("clear_trail_line", %{})
       |> push_event("set_tracked_callsign", %{callsign: ""})
       |> update_url_with_current_state()
+      |> DisplayManager.reload_historical_packets()
 
     {:noreply, socket}
   end
@@ -383,38 +399,10 @@ defmodule AprsmeWeb.MapLive.Events do
 
   defp update_map_state(socket, map_center, zoom) do
     old_zoom = socket.assigns.map_zoom
-    crossing_threshold = DisplayManager.crossing_zoom_threshold?(old_zoom, zoom)
 
-    socket = assign(socket, map_center: map_center, map_zoom: zoom)
-
-    socket =
-      if crossing_threshold do
-        DisplayManager.handle_zoom_threshold_crossing(socket, zoom)
-      else
-        socket
-      end
-
-    sync_trail_line_for_zoom(socket, old_zoom, zoom)
-  end
-
-  # Zooms 9–10 sit between the heat-map cutoff (<= 8, where the trail line
-  # is already sent) and client-side trails (>= 11). With unclustered
-  # tracked markers the server trail line carries the full track in that
-  # band: send it on entry, clear it when client trails take over.
-  defp sync_trail_line_for_zoom(socket, old_zoom, zoom) do
-    cond do
-      socket.assigns.tracked_callsign == "" ->
-        socket
-
-      zoom > 8 and zoom < 11 and (old_zoom >= 11 or old_zoom <= 8) ->
-        DisplayManager.send_trail_line_for_tracked_callsign(socket)
-
-      zoom >= 11 and old_zoom < 11 ->
-        push_event(socket, "clear_trail_line", %{})
-
-      true ->
-        socket
-    end
+    socket
+    |> assign(map_center: map_center, map_zoom: zoom)
+    |> DisplayManager.apply_zoom_change(old_zoom, zoom)
   end
 
   defp handle_url_update(socket, lat, lng, zoom) do
