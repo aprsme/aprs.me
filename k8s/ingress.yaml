@@ -21,6 +21,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: aprs
+                name: waf
                 port:
-                  number: 4000
+                  number: 8080

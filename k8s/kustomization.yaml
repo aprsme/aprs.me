@@ -13,4 +13,5 @@ resources:
   - networkpolicy-metrics.yaml
   - networkpolicy-traefik.yaml
   - networkpolicy-egress.yaml
+  - service-waf.yaml
   - ingress.yaml
