@@ -24,3 +24,42 @@ spec:
                 name: waf
                 port:
                   number: 8080
+---
+# Health checks bypass BunkerWeb entirely: /health goes straight to the app
+# Service so external monitors (UptimeRobot) never see WAF recycles or WAF
+# blocks. This MUST be a separate Ingress resource carrying an explicit
+# router.priority: Traefik v3.7's default router priority is the length of
+# the rule string, and Host+Path(/health) (34 chars) TIES with the
+# Host+PathPrefix(/) catch-all (34 chars), which then wins. Verified live on
+# 2026-11-13 in the towerops repo, where a CRS payload on /health kept
+# returning a BunkerWeb-branded 403 (and a bunkerweb [NGINX.ACCESS] line)
+# until the path moved to its own Ingress with priority 2000.
+#
+# Exact (not Prefix) on purpose: Prefix compiles to a plain-string
+# PathPrefix matcher, so /healthz would bypass the WAF too.
+#
+# Caveat: once /health skips the WAF, a monitor on it no longer alerts on
+# BunkerWeb outages (which are real: every bunkerweb recycle 503s every
+# aprs.me page for a couple of minutes). Keep a second monitor on a
+# WAF-fronted page such as https://aprs.me/ for that.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aprs-health
+  namespace: aprs
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls.certresolver: letsencrypt
+    traefik.ingress.kubernetes.io/router.priority: "2000"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: aprs.me
+      http:
+        paths:
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: aprs
+                port:
+                  number: 4000
