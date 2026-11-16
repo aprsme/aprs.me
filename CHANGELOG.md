@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Forgejo CI now runs on the newest published Elixir/OTP pair
-  (`hexpm/elixir:1.20.4-erlang-29.0.6-debian-trixie-20260824-slim`) instead of the
+  (`hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261104-slim`) instead of the
   mutable `elixir-base:latest` container, which had drifted to OTP 29.0.4 /
   Elixir 1.20.2 and failed the toolchain assertion
   - Jobs install only `build-essential`, `git`, `nodejs` and `zstd`, clone
@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a cache-service reachability probe
   - Removed `scripts/assert-toolchain.sh`: the container tag is immutable, so
     there is no runtime toolchain to re-check
+- Bumped the toolchain to Elixir 1.20.5 / Erlang 29.1.2 across the Dockerfile,
+  both CI workflows, the devcontainer, and the Nix flake (`nixpkgs` updated to
+  a rev shipping those versions)
+- Bumped esbuild 0.25.4 → 0.28.2 and Tailwind 4.0.9 → 4.3.5 in
+  `config/config.exs`
+- Updated all Hex dependencies to their latest versions (`mix deps.update --all`),
+  including Phoenix 1.8.16, LiveView 1.2.13, Ecto 3.14.3, Bandit 1.14.1, and
+  Req 0.7.5
 
 ### Fixed
 - Fixed "no available server" deployment issue caused by incorrect HEEx class attribute syntax

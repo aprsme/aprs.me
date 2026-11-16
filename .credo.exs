@@ -217,6 +217,11 @@
           {Jump.CredoChecks.ConditionalAssertion, []},
           {Jump.CredoChecks.DoctestIExExamples,
            [
+             # lib/aprsme/accounts.ex: doctests are deliberately disabled in
+             # accounts_test.exs — Elixir 1.20.x requires all functions/imports
+             # in doctest scope and dropped `...` wildcard output matching, so
+             # the context's illustrative iex> examples can't run as tests.
+             files: %{excluded: ["lib/aprsme/accounts.ex"]},
              derive_test_path: fn filename ->
                filename
                |> String.replace_leading("lib/", "test/")

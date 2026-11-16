@@ -27,8 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "29.0.6"
-          elixir-version: "1.20.4"
+          otp-version: "29.1.2"
+          elixir-version: "1.20.5"
       - uses: actions/cache@v4
         with:
           path: |
@@ -48,8 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       MIX_ENV: dev
-      OTP_VERSION: "29.0.6"
-      ELIXIR_VERSION: "1.20.4"
+      OTP_VERSION: "29.1.2"
+      ELIXIR_VERSION: "1.20.5"
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1

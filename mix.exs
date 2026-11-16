@@ -5,7 +5,7 @@ defmodule Aprsme.MixProject do
     [
       app: :aprsme,
       version: "0.2.0",
-      elixir: "~> 1.17",
+      elixir: "~> 1.20",
       archives: [],
       compilers: compilers(),
       elixirc_paths: elixirc_paths(Mix.env()),

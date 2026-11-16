@@ -1,4 +1,4 @@
-FROM hexpm/elixir:1.17.3-erlang-27.2-debian-bullseye-20241202
+FROM hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261104
 
 # Install dev tools and PostgreSQL client
 RUN apt-get update && apt-get install -y \
