@@ -282,12 +282,7 @@ defmodule Aprsme.Packet do
   # false, and a sub-map carrying no storable value set the flag on a row with
   # no weather columns at all.
   defp put_has_weather(attrs) do
-    Map.put(attrs, :has_weather, Enum.any?(Aprsme.EncodingUtils.weather_fields(), &weather_value?(attrs, &1)))
-  end
-
-  defp weather_value?(attrs, field) do
-    value = attrs[field] || attrs[to_string(field)]
-    not is_nil(value) and value != ""
+    Map.put(attrs, :has_weather, Aprsme.PacketIngest.has_weather?(attrs))
   end
 
   # Equipment identification comes from the device cache keyed on

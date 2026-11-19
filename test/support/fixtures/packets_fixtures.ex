@@ -5,6 +5,7 @@ defmodule Aprsme.PacketsFixtures do
 
   alias Aprsme.Callsign
   alias Aprsme.Packet
+  alias Aprsme.PacketIngest
   alias Aprsme.Repo
 
   @doc """
@@ -47,9 +48,9 @@ defmodule Aprsme.PacketsFixtures do
     packet =
       merged
       |> truncate_received_at()
-      |> coerce_numeric_types()
-      |> put_location()
-      |> Map.put(:has_weather, has_weather?(merged))
+      |> PacketIngest.normalize_numeric_types()
+      |> PacketIngest.put_location()
+      |> Map.put(:has_weather, PacketIngest.has_weather?(merged))
       |> put_default_symbols()
       |> Aprsme.PacketFieldWhitelist.filter_fields()
       |> then(&struct(Packet, &1))
@@ -58,24 +59,6 @@ defmodule Aprsme.PacketsFixtures do
     packet
   end
 
-  # Mirrors the removed changeset's geometry derivation: a Geo.Point is built
-  # from the merged lat/lon and has_position is forced true (the changeset did
-  # this for the fixture because base lat/lon are never nil).
-  defp put_location(attrs) do
-    case {attrs[:lat], attrs[:lon]} do
-      {lat, lon} when not is_nil(lat) and not is_nil(lon) ->
-        attrs
-        |> Map.put(:location, %Geo.Point{coordinates: {to_float(lon), to_float(lat)}, srid: 4326})
-        |> Map.put(:has_position, true)
-
-      _ ->
-        attrs
-    end
-  end
-
-  defp to_float(%Decimal{} = decimal), do: Decimal.to_float(decimal)
-  defp to_float(number) when is_number(number), do: number * 1.0
-
   # The schema's :utc_datetime field (timestamp(0) column) rejects
   # microseconds; the removed changeset's cast truncated them away.
   defp truncate_received_at(attrs) do
@@ -83,27 +66,6 @@ defmodule Aprsme.PacketsFixtures do
       %DateTime{} = dt -> Map.put(attrs, :received_at, DateTime.truncate(dt, :second))
       _ -> attrs
     end
-  end
-
-  # The changeset's cast coerced integer weather values to floats for the
-  # schema's :float fields; struct/2 does not, so mirror it here.
-  @float_fields ~w[temperature humidity wind_speed wind_gust pressure rain_1h rain_24h rain_since_midnight snow speed altitude]a
-
-  defp coerce_numeric_types(attrs) do
-    Enum.reduce(@float_fields, attrs, fn field, acc ->
-      case Map.get(acc, field) do
-        value when is_integer(value) -> Map.put(acc, field, value * 1.0)
-        _ -> acc
-      end
-    end)
-  end
-
-  # Mirrors the removed changeset's maybe_set_has_weather: true when any
-  # weather field carries a value.
-  defp has_weather?(attrs) do
-    Enum.any?(Aprsme.EncodingUtils.weather_fields(), fn field ->
-      not is_nil(Map.get(attrs, field))
-    end)
   end
 
   defp put_default_symbols(attrs) do

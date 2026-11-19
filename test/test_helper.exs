@@ -29,9 +29,19 @@ ExUnit.start(
   assert_receive_timeout: 500
 )
 
-# Configure Mox
-Mox.defmock(Aprsme.PacketsMock, for: Aprsme.PacketsBehaviour)
-Mox.defmock(PacketsMock, for: Aprsme.PacketsBehaviour)
+# Configure Mox. `Aprsme.PacketsBehaviour` was removed with the pipeline
+# refactor; the mocks keep a test-local behaviour carrying the same
+# callbacks so Mox can still verify stub signatures.
+defmodule Aprsme.PacketsMockBehaviour do
+  @moduledoc false
+  @callback get_historical_packet_count(map()) :: non_neg_integer()
+  @callback get_recent_packets(map()) :: list()
+  @callback get_nearby_stations(float(), float(), String.t() | nil, map()) :: list()
+  @callback get_weather_packets(String.t(), DateTime.t(), DateTime.t(), map()) :: list()
+end
+
+Mox.defmock(Aprsme.PacketsMock, for: Aprsme.PacketsMockBehaviour)
+Mox.defmock(PacketsMock, for: Aprsme.PacketsMockBehaviour)
 
 # Set up default stubs for commonly used functions
 Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)

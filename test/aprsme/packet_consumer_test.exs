@@ -4,10 +4,12 @@ defmodule Aprsme.PacketConsumerTest do
   import Ecto.Query
   import ExUnit.CaptureLog
 
+  alias Aprsme.Callsign
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
+  alias Aprsme.PacketPipeline.BatchBuffer
+  alias Aprsme.PacketPipeline.Writer
   alias Aprsme.SpatialPubSub
-  alias AprsmeWeb.MapLive.PacketUtils
 
   describe "start_link/1" do
     test "starts an unnamed GenStage consumer when no :name option is given" do
@@ -45,7 +47,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -66,7 +68,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
   end
@@ -83,8 +85,8 @@ defmodule Aprsme.PacketConsumerTest do
                  subscribe_to: []
                )
 
-      assert state.batch == []
-      assert state.batch_length == 0
+      assert state.batch.batch == []
+      assert state.batch.batch_length == 0
       assert state.batch_size == 50
       assert state.batch_timeout == 500
       assert state.max_batch_size == 123
@@ -106,9 +108,8 @@ defmodule Aprsme.PacketConsumerTest do
 
   describe "weather flag on stored packets" do
     # `has_weather` is the only gate on the weather read paths, so a station
-    # whose packet carries weather columns has to come back out of
-    # `PacketUtils.has_weather_packets?/1` — the probe the info page and map
-    # popups use.
+    # whose packet carries weather columns has to come back out of the
+    # has_weather probe the info page and map popups use.
     test "a parsed weather packet is stored with has_weather set" do
       raw_packet = "WXTEST-1>APRS,TCPIP*:!3240.46N/09657.49W_225/004g009t075r000p000h61b10206wx"
       {:ok, parsed} = Aprs.parse(raw_packet)
@@ -127,13 +128,13 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
 
       packet = Repo.one(from p in Packet, where: p.sender == "WXTEST-1")
       assert packet.temperature == 75.0
       assert packet.has_weather
-      assert PacketUtils.has_weather_packets?("WXTEST-1")
+      assert has_weather_packets?("WXTEST-1")
     end
 
     test "weather fields arriving at the top level also set has_weather" do
@@ -157,12 +158,12 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
 
       packet = Repo.one(from p in Packet, where: p.sender == "WXTOP-1")
       assert packet.has_weather
-      assert PacketUtils.has_weather_packets?("WXTOP-1")
+      assert has_weather_packets?("WXTOP-1")
     end
   end
 
@@ -177,7 +178,7 @@ defmodule Aprsme.PacketConsumerTest do
     end
 
     defp run_events(events) do
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -229,26 +230,26 @@ defmodule Aprsme.PacketConsumerTest do
 
   describe "row_error?/1" do
     test "data errors in a row are worth retrying row by row" do
-      assert PacketConsumer.row_error?(%Ecto.ChangeError{message: "value does not match type :float"})
-      assert PacketConsumer.row_error?(%ArgumentError{message: ":utc_datetime expects microseconds to be empty"})
-      assert PacketConsumer.row_error?(%DBConnection.EncodeError{message: "expected an integer in range"})
-      assert PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "22P02", message: "invalid input syntax"}})
-      assert PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "23502", message: "null value"}})
+      assert Writer.row_error?(%Ecto.ChangeError{message: "value does not match type :float"})
+      assert Writer.row_error?(%ArgumentError{message: ":utc_datetime expects microseconds to be empty"})
+      assert Writer.row_error?(%DBConnection.EncodeError{message: "expected an integer in range"})
+      assert Writer.row_error?(%Postgrex.Error{postgres: %{pg_code: "22P02", message: "invalid input syntax"}})
+      assert Writer.row_error?(%Postgrex.Error{postgres: %{pg_code: "23502", message: "null value"}})
 
-      assert PacketConsumer.row_error?(%Postgrex.Error{
+      assert Writer.row_error?(%Postgrex.Error{
                postgres: %{pg_code: "23514", message: "violates check constraint"}
              })
     end
 
     test "batch-wide failures are not" do
-      refute PacketConsumer.row_error?(%DBConnection.ConnectionError{message: "connection not available"})
+      refute Writer.row_error?(%DBConnection.ConnectionError{message: "connection not available"})
 
-      refute PacketConsumer.row_error?(%Postgrex.Error{
+      refute Writer.row_error?(%Postgrex.Error{
                postgres: %{pg_code: "23514", message: ~s(no partition of relation "packets" found for row)}
              })
 
-      refute PacketConsumer.row_error?(%Postgrex.Error{postgres: %{pg_code: "57014", message: "canceling statement"}})
-      refute PacketConsumer.row_error?(%RuntimeError{message: "boom"})
+      refute Writer.row_error?(%Postgrex.Error{postgres: %{pg_code: "57014", message: "canceling statement"}})
+      refute Writer.row_error?(%RuntimeError{message: "boom"})
     end
 
     test "a row that cannot be dumped does not stop the rest of its batch from being stored" do
@@ -272,7 +273,7 @@ defmodule Aprsme.PacketConsumerTest do
       ]
 
       ExUnit.CaptureLog.capture_log(fn ->
-        state = %{batch: [], batch_length: 0, batch_size: 2, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+        state = consumer_state(batch_size: 2, batch_timeout: 1000, max_batch_size: 100)
         {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
       end)
 
@@ -311,7 +312,7 @@ defmodule Aprsme.PacketConsumerTest do
         |> Map.put(:raw_packet, raw)
         |> Map.put(:received_at, DateTime.truncate(parsed.received_at, :second))
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _} = PacketConsumer.handle_events([packet], nil, state)
 
       assert_receive {:spatial_packet, %{sender: "LIVECL-1"}}, 2_000
@@ -338,10 +339,10 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
 
-      assert new_state.batch == []
+      assert new_state.batch.batch == []
 
       packet = Repo.one(from p in Packet, where: p.sender == "INFOBJ-1")
       assert packet.is_object
@@ -363,10 +364,10 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
 
-      assert new_state.batch == []
+      assert new_state.batch.batch == []
     end
 
     test "a nil itemname does not mark the packet an item" do
@@ -387,10 +388,10 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
 
-      assert new_state.batch == []
+      assert new_state.batch.batch == []
 
       packet = Repo.one(from p in Packet, where: p.sender == "NOITEM-1")
       refute packet.is_item
@@ -420,7 +421,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -443,7 +444,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -463,7 +464,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -484,7 +485,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -505,7 +506,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -526,7 +527,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -547,7 +548,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -567,7 +568,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -588,7 +589,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -609,7 +610,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
 
@@ -630,7 +631,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
     end
   end
@@ -639,13 +640,15 @@ defmodule Aprsme.PacketConsumerTest do
     test "partial batch just accumulates and re-schedules" do
       {:consumer, state, _} = PacketConsumer.init(subscribe_to: [])
       Process.cancel_timer(state.timer)
-      state = %{state | timer: nil, batch_size: 100, max_batch_size: 1000}
+      state = %{state | timer: nil}
+      state = put_in(state.batch.batch_size, 100)
+      state = put_in(state.batch.max_batch_size, 1000)
 
       events = [%{sender: "BATCH-1", raw_packet: "x", received_at: DateTime.utc_now()}]
 
       assert {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
-      assert new_state.batch_length == 1
-      assert length(new_state.batch) == 1
+      assert new_state.batch.batch_length == 1
+      assert length(new_state.batch.batch) == 1
     end
 
     test "full batch is processed (flushes state)" do
@@ -653,7 +656,9 @@ defmodule Aprsme.PacketConsumerTest do
       Process.cancel_timer(state.timer)
 
       # batch_size=1 so a single event triggers full-batch handling.
-      state = %{state | timer: nil, batch_size: 1, max_batch_size: 1000}
+      state = %{state | timer: nil}
+      state = put_in(state.batch.batch_size, 1)
+      state = put_in(state.batch.max_batch_size, 1000)
 
       events = [
         %{
@@ -666,8 +671,8 @@ defmodule Aprsme.PacketConsumerTest do
       ]
 
       assert {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
-      assert new_state.batch_length == 0
-      assert new_state.batch == []
+      assert new_state.batch.batch_length == 0
+      assert new_state.batch.batch == []
       Process.cancel_timer(new_state.timer)
     end
 
@@ -676,7 +681,9 @@ defmodule Aprsme.PacketConsumerTest do
       Process.cancel_timer(state.timer)
 
       # batch_size=100, max_batch_size=2, so a 3-event burst is "oversized".
-      state = %{state | timer: nil, batch_size: 100, max_batch_size: 2}
+      state = %{state | timer: nil}
+      state = put_in(state.batch.batch_size, 100)
+      state = put_in(state.batch.max_batch_size, 2)
 
       events =
         for i <- 1..3 do
@@ -691,7 +698,7 @@ defmodule Aprsme.PacketConsumerTest do
 
       assert {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
       # Carryover holds the remaining 1 packet past the max.
-      assert new_state.batch_length == 1
+      assert new_state.batch.batch_length == 1
       Process.cancel_timer(new_state.timer)
     end
   end
@@ -703,8 +710,8 @@ defmodule Aprsme.PacketConsumerTest do
       assert {:noreply, [], new_state} =
                PacketConsumer.handle_info({:timeout, state.timer, :process_batch}, state)
 
-      assert new_state.batch == []
-      assert new_state.batch_length == 0
+      assert new_state.batch.batch == []
+      assert new_state.batch.batch_length == 0
       assert is_reference(new_state.timer)
       assert new_state.timer != state.timer
       Process.cancel_timer(state.timer)
@@ -724,13 +731,14 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: DateTime.utc_now()
       }
 
-      state = %{state | batch: [packet], batch_length: 1}
+      state = put_in(state.batch.batch, [packet])
+      state = put_in(state.batch.batch_length, 1)
 
       assert {:noreply, [], new_state} =
                PacketConsumer.handle_info({:timeout, state.timer, :process_batch}, state)
 
-      assert new_state.batch == []
-      assert new_state.batch_length == 0
+      assert new_state.batch.batch == []
+      assert new_state.batch.batch_length == 0
       assert is_reference(new_state.timer)
       assert new_state.timer != state.timer
       Process.cancel_timer(state.timer)
@@ -748,7 +756,8 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: DateTime.utc_now()
       }
 
-      state = %{state | batch: [packet], batch_length: 1}
+      state = put_in(state.batch.batch, [packet])
+      state = put_in(state.batch.batch_length, 1)
 
       # Message from a timer that was already cancelled and replaced: it reached
       # the mailbox before the cancellation, so it must be ignored instead of
@@ -782,14 +791,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 1,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
@@ -821,14 +823,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 1,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
@@ -861,7 +856,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       PacketConsumer.handle_events(events, nil, state)
 
       packet = receive_spatial_packet()
@@ -890,7 +885,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
 
@@ -913,7 +908,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
 
@@ -936,7 +931,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events(events, nil, state)
 
@@ -969,20 +964,13 @@ defmodule Aprsme.PacketConsumerTest do
         end
 
       # Initialize consumer state
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 100,
-        batch_timeout: 1000,
-        max_batch_size: 1000,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 100, batch_timeout: 1000, max_batch_size: 1000)
 
       # Process events and verify memory usage
       {:noreply, [], new_state} = PacketConsumer.handle_events(events, nil, state)
 
       # Verify batch was processed (empty batch after processing)
-      assert new_state.batch == []
+      assert new_state.batch.batch == []
 
       # handle_events/3 inserts synchronously, so the rows are already committed
       # to this test's sandbox transaction by the time it returns.
@@ -1029,15 +1017,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        # Set batch size to 5 to trigger immediate processing
-        batch_size: 5,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 5, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
@@ -1084,14 +1064,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 1,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
@@ -1116,15 +1089,7 @@ defmodule Aprsme.PacketConsumerTest do
           }
         end
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 50,
-        batch_timeout: 1000,
-        # Only 100 will be processed this cycle; 50 carry over
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 50, batch_timeout: 1000, max_batch_size: 100)
 
       # The test config runs Logger at :debug, so log-asserting tests capture
       # without reconfiguring the global level — that is process-global and
@@ -1140,8 +1105,8 @@ defmodule Aprsme.PacketConsumerTest do
 
       # The remaining 50 packets should still be in the consumer's batch,
       # waiting for the next tick — they were not silently dropped.
-      assert new_state.batch_length == 50
-      assert length(new_state.batch) == 50
+      assert new_state.batch.batch_length == 50
+      assert length(new_state.batch.batch) == 50
 
       # Exactly the first 100 reached the table this cycle: the deferred 50 are
       # still in memory, and none of the 100 failed to insert. The sandbox
@@ -1167,7 +1132,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
       packets = Repo.all(Packet)
@@ -1194,7 +1159,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
       packets = Repo.all(Packet)
@@ -1238,14 +1203,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 2,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 2, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _new_state} = PacketConsumer.handle_events(events, nil, state)
 
@@ -1271,14 +1229,7 @@ defmodule Aprsme.PacketConsumerTest do
         }
       ]
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 1,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       PacketConsumer.handle_events(events, nil, state)
       # Wait for async broadcast task to complete
@@ -1310,7 +1261,7 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: now
       }
 
-      state = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events([event], nil, state)
       assert receive_spatial_packet().sender == "CONFLICT1"
@@ -1342,7 +1293,7 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: now
       }
 
-      state = %{batch: [], batch_length: 0, batch_size: 2, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      state = consumer_state(batch_size: 2, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events([event, event], nil, state)
 
@@ -1382,11 +1333,11 @@ defmodule Aprsme.PacketConsumerTest do
           course: 3_000_000_000
         })
 
-      single = %{batch: [], batch_length: 0, batch_size: 1, batch_timeout: 1000, max_batch_size: 100, timer: nil}
+      single = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
       {:noreply, [], _} = PacketConsumer.handle_events([stored], nil, single)
       assert receive_spatial_packet().sender == "FBSTORED"
 
-      batched = %{single | batch_size: 3}
+      batched = put_in(single.batch.batch_size, 3)
 
       log =
         capture_log(fn ->
@@ -1429,14 +1380,7 @@ defmodule Aprsme.PacketConsumerTest do
         received_at: now
       }
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 2,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 2, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events([packet, packet], nil, state)
 
@@ -1462,14 +1406,7 @@ defmodule Aprsme.PacketConsumerTest do
 
       packet2 = %{packet1 | received_at: t2}
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 2,
-        batch_timeout: 1000,
-        max_batch_size: 100,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 2, batch_timeout: 1000, max_batch_size: 100)
 
       {:noreply, [], _} = PacketConsumer.handle_events([packet1, packet2], nil, state)
 
@@ -1501,14 +1438,7 @@ defmodule Aprsme.PacketConsumerTest do
           }
         end
 
-      state = %{
-        batch: [],
-        batch_length: 0,
-        batch_size: 100,
-        batch_timeout: 100,
-        max_batch_size: 200,
-        timer: nil
-      }
+      state = consumer_state(batch_size: 100, batch_timeout: 100, max_batch_size: 200)
 
       # Process in chunks (simulating multiple handle_events calls)
       final_state =
@@ -1560,6 +1490,26 @@ defmodule Aprsme.PacketConsumerTest do
     do_receive_spatial_packet()
   end
 
+  # Builds a consumer state map with a real BatchBuffer, mirroring what
+  # PacketConsumer.init/1 returns. Tests that bypass init use this so the
+  # batching policy sees the same struct it does in production.
+  defp consumer_state(opts) do
+    buffer =
+      BatchBuffer.new(
+        batch_size: Keyword.get(opts, :batch_size, 100),
+        batch_timeout: Keyword.get(opts, :batch_timeout, 1000),
+        max_batch_size: Keyword.get(opts, :max_batch_size, 1000)
+      )
+
+    %{
+      batch: buffer,
+      batch_size: buffer.batch_size,
+      batch_timeout: buffer.batch_timeout,
+      max_batch_size: buffer.max_batch_size,
+      timer: nil
+    }
+  end
+
   defp do_receive_spatial_packet do
     receive do
       {:spatial_packet, packet} -> packet
@@ -1567,5 +1517,17 @@ defmodule Aprsme.PacketConsumerTest do
     after
       0 -> flunk("Expected {:spatial_packet, _} but the spatial index dispatched none")
     end
+  end
+
+  # Mirrors the has_weather probe the weather read paths use (sender match is
+  # case-insensitive on the uppercased sender column).
+  defp has_weather_packets?(callsign) do
+    normalized = Callsign.normalize(callsign)
+
+    Repo.exists?(
+      from p in Packet,
+        where: fragment("upper(?::text)", p.sender) == ^normalized,
+        where: p.has_weather == true
+    )
   end
 end

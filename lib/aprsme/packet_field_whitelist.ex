@@ -4,55 +4,14 @@ defmodule Aprsme.PacketFieldWhitelist do
   This ensures only valid fields are passed to database operations.
   """
 
-  # Define all valid fields from the Packet schema
-  # This list is derived from the schema definition in lib/aprsme/packet.ex
-  # Using string list to handle both atom and string keys consistently
-  @allowed_fields ~w[
-    addressee
-    altitude
-    aprs_messaging
-    base_callsign
-    comment
-    course
-    data
-    data_type
-    destination
-    device_identifier
-    has_position
-    has_weather
-    humidity
-    id
-    is_item
-    is_object
-    item_name
-    lat
-    location
-    lon
-    message_number
-    message_text
-    object_name
-    path
-    pressure
-    rain_1h
-    rain_24h
-    rain_since_midnight
-    raw_packet
-    received_at
-    sender
-    snow
-    speed
-    ssid
-    symbol_code
-    symbol_table_id
-    temperature
-    timestamp
-    wind_direction
-    wind_gust
-    wind_speed
-  ]
+  # Derived from the Packet schema so the whitelist cannot drift from it.
+  # `data_extended`/`information_field` and other parser-only attrs are never
+  # schema fields, so they are excluded automatically; `id` and `received_at`
+  # are real columns and stay whitelisted for the insert path.
+  @allowed_fields Enum.map(Aprsme.Packet.__schema__(:fields), &Atom.to_string/1)
 
   @allowed_set MapSet.new(@allowed_fields)
-  @allowed_atom_fields MapSet.new(Enum.map(@allowed_fields, &String.to_atom/1))
+  @allowed_atom_fields MapSet.new(Aprsme.Packet.__schema__(:fields))
 
   @doc """
   Filters a map to only include allowed fields.

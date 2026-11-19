@@ -3,8 +3,6 @@ defmodule Aprsme.Packets do
   The Packets context.
   """
 
-  @behaviour Aprsme.PacketsBehaviour
-
   import Ecto.Query, warn: false
 
   alias Aprsme.BadPacket
@@ -128,7 +126,6 @@ defmodule Aprsme.Packets do
   @doc """
   Gets historical packet count for a map area.
   """
-  @impl true
   @spec get_historical_packet_count(map()) :: non_neg_integer()
   def get_historical_packet_count(opts \\ %{}) do
     bounds = Map.get(opts, :bounds)
@@ -169,7 +166,6 @@ defmodule Aprsme.Packets do
   thread `{received_at, id}` from the last returned packet back in as `:cursor`.
   Passing `offset: 0` (or omitting it) is still accepted and behaves as "first page".
   """
-  @impl true
   @spec get_recent_packets(map()) :: [struct()]
   def get_recent_packets(opts \\ %{}) do
     opts
@@ -280,7 +276,6 @@ defmodule Aprsme.Packets do
   Uses PostGIS spatial indexes for efficient querying.
   Returns only the most recent packet per callsign, ordered by distance.
   """
-  @impl true
   @spec get_nearby_stations(float(), float(), String.t() | nil, map()) :: [struct()]
   def get_nearby_stations(lat, lon, exclude_callsign \\ nil, opts \\ %{}) do
     # PreparedQueries returns plain maps from a select clause; wrap each in a
@@ -305,7 +300,6 @@ defmodule Aprsme.Packets do
   Gets weather packets for a specific callsign within a time range.
   This is optimized for weather queries by filtering at the database level.
   """
-  @impl true
   @spec get_weather_packets(String.t(), DateTime.t(), DateTime.t(), map()) :: [struct()]
   def get_weather_packets(callsign, start_time, end_time, opts \\ %{}) do
     opts =

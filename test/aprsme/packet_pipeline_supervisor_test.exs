@@ -89,6 +89,33 @@ defmodule Aprsme.PacketPipelineSupervisorTest do
     end
   end
 
+  describe "init/1 with explicit opts" do
+    test "opts override the application env" do
+      original = Application.get_env(:aprsme, :packet_pipeline)
+
+      Application.put_env(:aprsme, :packet_pipeline,
+        max_buffer_size: 5000,
+        num_consumers: 10
+      )
+
+      on_exit(fn ->
+        if original do
+          Application.put_env(:aprsme, :packet_pipeline, original)
+        else
+          Application.delete_env(:aprsme, :packet_pipeline)
+        end
+      end)
+
+      {:ok, {_sup_flags, children}} = PacketPipelineSupervisor.init(max_buffer_size: 42, num_consumers: 2)
+
+      producer_spec = Enum.find(children, fn spec -> spec.id == Aprsme.PacketProducer end)
+      pool_spec = Enum.find(children, fn spec -> spec.id == Aprsme.PacketConsumerPool end)
+
+      assert {Aprsme.PacketProducer, [max_buffer_size: 42]} = extract_mfa(producer_spec.start)
+      assert {Aprsme.PacketConsumerPool, [num_consumers: 2]} = extract_mfa(pool_spec.start)
+    end
+  end
+
   describe "start_link/0" do
     # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "is exported as a function" do

@@ -45,6 +45,18 @@ defmodule Aprsme.PacketConsumerPoolTest do
     end
 
     test "max_demand is divided evenly among consumers" do
+      {:ok, {_sup_flags, children}} = PacketConsumerPool.init(num_consumers: 5, max_demand: 500)
+
+      expected_demand = div(500, 5)
+
+      for child <- children do
+        {Aprsme.PacketConsumer, :start_link, [opts]} = child.start
+        assert opts[:max_demand] == expected_demand
+        assert opts[:subscribe_to] == [{Aprsme.PacketProducer, max_demand: expected_demand}]
+      end
+    end
+
+    test "max_demand reads the :packet_pipeline app env" do
       original_config = Application.get_env(:aprsme, :packet_pipeline, [])
 
       on_exit(fn ->

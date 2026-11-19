@@ -12,6 +12,8 @@ defmodule Aprsme.PacketProducer do
   """
   use GenStage
 
+  alias Aprsme.PacketPipeline.Config
+
   require Logger
 
   def start_link(opts \\ []) do
@@ -37,11 +39,13 @@ defmodule Aprsme.PacketProducer do
 
   @impl true
   def init(opts) do
-    max_buffer_size = opts[:max_buffer_size] || 1000
-    pipeline_config = Application.get_env(:aprsme, :packet_pipeline, [])
-    high_ratio = Keyword.get(pipeline_config, :high_water_ratio, 0.8)
-    low_ratio = Keyword.get(pipeline_config, :low_water_ratio, 0.3)
-
+    # `max_buffer_size` keeps its historical contract: the supervisor injects
+    # the configured value explicitly, so a bare init/1 stays at 1000 even
+    # when the app env carries a different `:packet_pipeline` value.
+    max_buffer_size = Keyword.get(opts, :max_buffer_size, 1000)
+    config = Config.resolve(opts)
+    high_ratio = Config.get(config, :high_water_ratio)
+    low_ratio = Config.get(config, :low_water_ratio)
     buffer_depth_timer = Process.send_after(self(), :report_buffer_depth, @buffer_depth_interval_ms)
 
     {:producer,
