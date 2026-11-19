@@ -1,96 +1,47 @@
 defmodule AprsmeWeb.MapLive.State do
   @moduledoc """
-  Manages initial LiveView socket state assignment for the map view.
-  Extracted from Index to reduce module size.
+  Builds the initial LiveView socket state for the map view.
+
+  `setup/2` is the single entry point: it assigns every default AND every
+  mount-computed value in one pass (previously split across `default/2` and
+  `finalize/2`, which wrote overlapping assigns twice).
   """
 
   import Phoenix.Component, only: [assign: 2]
   import Phoenix.LiveView, only: [connected?: 1, get_connect_params: 1]
 
-  alias Aprsme.Packets
   alias AprsmeWeb.Live.Shared.BoundsUtils
+  alias AprsmeWeb.Live.Shared.TrackedCallsign
   alias AprsmeWeb.MapLive.PacketBatcher
-  alias AprsmeWeb.MapLive.UrlParams
   alias Phoenix.LiveView.Socket
 
   @doc """
-  Assign default values to a fresh socket.
-  """
-  @spec default(Socket.t(), DateTime.t()) :: Socket.t()
-  def default(socket, one_day_ago) do
-    assign(socket,
-      packets: [],
-      visible_packets: %{},
-      historical_packets: %{},
-      page_title: "APRS Map",
-      station_popup_open: false,
-      map_bounds: %{
-        north: 85.0,
-        south: -60.0,
-        east: 180.0,
-        west: -180.0
-      },
-      map_center: UrlParams.default_center(),
-      map_zoom: UrlParams.default_zoom(),
-      packet_age_threshold: one_day_ago,
-      map_ready: false,
-      historical_loaded: false,
-      bounds_update_timer: nil,
-      pending_bounds: nil,
-      initial_bounds_loaded: false,
-      # Loading state management
-      historical_loading: false,
-      loading_generation: 0,
-      pending_batch_tasks: [],
-      # Overlay controls
-      overlay_callsign: "",
-      slideover_open: true,
-      # Track when last update occurred for real-time display in map sidebar
-      # Updated when packets are processed or map bounds change
-      last_update_at: DateTime.utc_now(),
-      # Add missing assigns for components
-      loading: false,
-      connection_status: connection_status(),
-      show_all_packets: true
-    )
-  end
+  Assign the complete initial socket state.
 
-  @doc """
-  Finalize mount assigns with computed values.
-  Takes the socket after basic setup and an opts map.
+  `socket` must already carry `:trail_duration`, `:historical_hours`,
+  `:initial_historical_completed` (set by the caller before setup, since
+  they come from URL params) — everything else is assigned here.
+
+  `opts` carries the mount-computed values:
+
+    * `:packet_age_threshold` — DateTime cutoff for the trail window
+    * `:initial_bounds` — viewport bounds for the spatial subscription
+    * `:final_map_center`, `:final_map_zoom` — resolved map position
+    * `:should_skip_initial_url_update` — IP-geolocation flag
+    * `:tracked_callsign` — normalized tracked callsign or `""`
   """
-  @spec finalize(Socket.t(), map()) :: Socket.t()
-  def finalize(socket, %{
+  @spec setup(Socket.t(), map()) :: Socket.t()
+  def setup(socket, %{
+        packet_age_threshold: packet_age_threshold,
         initial_bounds: initial_bounds,
         final_map_center: final_map_center,
         final_map_zoom: final_map_zoom,
         should_skip_initial_url_update: should_skip_initial_url_update,
-        tracked_callsign: tracked_callsign,
-        one_day_ago: one_day_ago
+        tracked_callsign: tracked_callsign
       }) do
-    # Don't override trail_duration and historical_hours if they're already set
-    trail_duration = Map.get(socket.assigns, :trail_duration, "1")
-    historical_hours = Map.get(socket.assigns, :historical_hours, "1")
-    packet_age_threshold = Map.get(socket.assigns, :packet_age_threshold, one_day_ago)
-
-    # If tracking a specific callsign, fetch their latest packet and other SSIDs
-    {tracked_callsign_latest_packet, other_ssids} =
-      if tracked_callsign == "" do
-        {nil, []}
-      else
-        try do
-          packet = Packets.get_latest_packet_for_callsign(tracked_callsign)
-          ssids = Packets.get_other_ssids(tracked_callsign)
-          {packet, ssids}
-        rescue
-          # Handle database connection errors gracefully (especially in tests)
-          DBConnection.OwnershipError ->
-            {nil, []}
-
-          _ ->
-            {nil, []}
-        end
-      end
+    # If tracking a specific callsign, fetch its latest packet, positioned
+    # packet, and other SSIDs once — the three assigns always move together.
+    tracked = TrackedCallsign.fetch(tracked_callsign)
 
     # Start the packet batcher only for the connected mount. During the dead
     # HTTP render `self()` is the connection process, so a batcher started
@@ -107,35 +58,50 @@ defmodule AprsmeWeb.MapLive.State do
     # Determine initial slideover state from client viewport width
     slideover_open = slideover_open?(socket)
 
+    # Preserve caller-set values (URL params) over defaults.
+    trail_duration = Map.get(socket.assigns, :trail_duration, "1")
+    historical_hours = Map.get(socket.assigns, :historical_hours, "1")
+
+    # Loading state management
+    # Overlay controls
+    # Track when last update occurred for real-time display in map sidebar
+    # Updated when packets are processed or map bounds change
+    # Add missing assigns for components
+    # Always load historical data on initial page load
     assign(socket,
-      map_ready: false,
+      packets: [],
+      visible_packets: %{},
+      historical_packets: %{},
+      page_title: "APRS Map",
+      station_popup_open: false,
       map_bounds: initial_bounds,
       map_center: final_map_center,
       map_zoom: final_map_zoom,
-      should_skip_initial_url_update: should_skip_initial_url_update,
-      overlay_callsign: "",
-      tracked_callsign: tracked_callsign,
-      tracked_callsign_latest_packet: tracked_callsign_latest_packet,
-      other_ssids: other_ssids,
-      trail_duration: trail_duration,
-      historical_hours: historical_hours,
       packet_age_threshold: packet_age_threshold,
-      slideover_open: slideover_open,
-      buffer_timer: nil,
-      low_zoom_refresh_timer: nil,
-      batcher_pid: batcher_pid,
-      station_popup_open: false,
+      map_ready: false,
+      historical_loaded: false,
+      bounds_update_timer: nil,
+      pending_bounds: nil,
       initial_bounds_loaded: false,
-      # Always load historical data on initial page load
-      needs_initial_historical_load: true,
-      # Loading state management
       historical_loading: false,
       loading_generation: 0,
       pending_batch_tasks: [],
-      # Add missing assigns for components
+      overlay_callsign: "",
+      slideover_open: slideover_open,
+      last_update_at: DateTime.utc_now(),
       loading: false,
       connection_status: connection_status(),
-      show_all_packets: true
+      show_all_packets: true,
+      should_skip_initial_url_update: should_skip_initial_url_update,
+      tracked_callsign: tracked.callsign,
+      tracked_callsign_latest_packet: tracked.latest_packet,
+      other_ssids: tracked.other_ssids,
+      trail_duration: trail_duration,
+      historical_hours: historical_hours,
+      buffer_timer: nil,
+      low_zoom_refresh_timer: nil,
+      batcher_pid: batcher_pid,
+      needs_initial_historical_load: true
     )
   end
 

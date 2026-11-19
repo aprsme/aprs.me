@@ -7,10 +7,6 @@ defmodule Aprsme.SpatialPubSub do
 
   # Grid size in degrees for spatial indexing
   @grid_size 1.0
-  # Defensive ceiling on the number of grid cells one viewport may materialise.
-  # 180 x 360 = 64_800 is the whole globe at @grid_size 1.0; the bound also
-  # guards against future @grid_size reductions producing unbounded work.
-  @max_grid_cells 64_800
   # Maximum number of concurrent clients
   @max_clients 10_000
 
@@ -279,87 +275,13 @@ defmodule Aprsme.SpatialPubSub do
   # be within `[-90, 90]` with `south <= north`, longitude must be within
   # `[-180, 180]` (`west > east` is allowed and means the viewport crosses the
   # antimeridian), and the resulting grid-cell count must fit within
-  # `@max_grid_cells`. Validation runs before any state mutation or range
+  # `Aprsme.Bounds.max_grid_cells/0`. Validation runs before any state mutation or range
   # materialisation so a rejected request can never allocate.
-  defp validate_bounds(%{north: n, south: s, east: e, west: w}) do
-    with {:ok, north} <- coerce_coord(n),
-         {:ok, south} <- coerce_coord(s),
-         {:ok, east} <- coerce_coord(e),
-         {:ok, west} <- coerce_coord(w),
-         :ok <- validate_latitude(south, north),
-         :ok <- validate_longitude(west, east),
-         :ok <- validate_cell_count(north, south, east, west) do
-      {:ok, %{north: north, south: south, east: east, west: west}}
+  defp validate_bounds(bounds) do
+    case Aprsme.Bounds.validate(bounds, policy: :strict, max_grid_cells: true) do
+      {:ok, validated} -> {:ok, validated}
+      {:error, _reason} -> {:error, :invalid_bounds}
     end
-  end
-
-  defp validate_bounds(_invalid), do: {:error, :invalid_bounds}
-
-  # Coerces a single coordinate to a float. Integers, floats and fully numeric
-  # strings are accepted; everything else (including `nil` and partially numeric
-  # strings) is rejected rather than silently substituted.
-  #
-  # A successful coercion cannot yield a non-finite value: the VM raises on
-  # arithmetic that would produce NaN or an infinity, so no Erlang float is ever
-  # non-finite, and `Float.parse/1` answers `:error` for "nan", "inf" and
-  # overflowing literals such as "1.0e309".
-  defp coerce_coord(value) when is_integer(value), do: {:ok, value * 1.0}
-  defp coerce_coord(value) when is_float(value), do: {:ok, value}
-
-  defp coerce_coord(value) when is_binary(value) do
-    case Float.parse(value) do
-      {f, ""} -> {:ok, f}
-      _ -> {:error, :invalid_bounds}
-    end
-  end
-
-  defp coerce_coord(_value), do: {:error, :invalid_bounds}
-
-  defp validate_latitude(south, north) when south <= north and south >= -90.0 and north <= 90.0, do: :ok
-
-  defp validate_latitude(_south, _north), do: {:error, :invalid_bounds}
-
-  defp validate_longitude(west, east) when west >= -180.0 and west <= 180.0 and east >= -180.0 and east <= 180.0,
-    do: :ok
-
-  defp validate_longitude(_west, _east), do: {:error, :invalid_bounds}
-
-  defp validate_cell_count(north, south, east, west) do
-    if cell_count(north, south, east, west) > @max_grid_cells do
-      {:error, :invalid_bounds}
-    else
-      :ok
-    end
-  end
-
-  # Sizes the grid a viewport would occupy purely arithmetically, without
-  # building a range or list, so an oversized request is rejected before it can
-  # allocate. Both axes are measured as cell spans; the inclusive materialised
-  # grid is one cell wider per axis, which is why the whole globe measures
-  # 180 x 360 = @max_grid_cells here. A viewport crossing the antimeridian is
-  # measured as its two longitude spans.
-  defp cell_count(north, south, east, west) do
-    min_lat_cell = floor(south / @grid_size)
-    max_lat_cell = floor(north / @grid_size)
-    min_lon_cell = floor(west / @grid_size)
-    max_lon_cell = floor(east / @grid_size)
-
-    lat_cells = max_lat_cell - min_lat_cell
-
-    # Wrap is decided on the coordinates, the same predicate point_in_bounds?/3
-    # uses. Comparing cell indices instead misses a viewport whose edges
-    # share one cell (west -100.2, east -100.3): that is the whole globe
-    # minus a 0.1 degree sliver, not a single cell.
-    lon_cells =
-      if west > east do
-        max_positive = floor(180.0 / @grid_size)
-        min_negative = floor(-180.0 / @grid_size)
-        max_positive - min_lon_cell + (max_lon_cell - min_negative)
-      else
-        max_lon_cell - min_lon_cell
-      end
-
-    lat_cells * lon_cells
   end
 
   # Returns nil for unparseable input so extract_location/1 produces a
@@ -463,7 +385,7 @@ defmodule Aprsme.SpatialPubSub do
   # Precondition: `bounds` has already passed `validate_bounds/1`, so every
   # coordinate is a finite float within `[-90, 90]` latitude / `[-180, 180]`
   # longitude, `south <= north`, and the cell count is known to fit within
-  # `@max_grid_cells`.
+  # `Aprsme.Bounds.max_grid_cells/0`.
   defp get_intersecting_grid_cells(%{north: n, south: s, east: e, west: w}) do
     min_lat_cell = floor(s / @grid_size)
     max_lat_cell = floor(n / @grid_size)

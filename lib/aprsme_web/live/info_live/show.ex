@@ -9,14 +9,15 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   alias Aprsme.Callsign
   alias Aprsme.Convert
+  alias Aprsme.DeviceEnrichment
   alias Aprsme.EncodingUtils
   alias Aprsme.GeoUtils
   alias Aprsme.Packets
   alias Aprsme.Repo
   alias AprsmeWeb.AprsSymbol
+  alias AprsmeWeb.Live.Shared.PacketBuffer
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
-  alias AprsmeWeb.Live.SharedPacketHandler
-  alias AprsmeWeb.MapLive.PacketUtils
+  alias AprsmeWeb.MapLive.WeatherQueries
   alias Phoenix.HTML
 
   require Logger
@@ -97,17 +98,16 @@ defmodule AprsmeWeb.InfoLive.Show do
       end
 
     packet = get_latest_packet(normalized_callsign)
-    packet = if packet, do: SharedPacketHandler.enrich_with_device_info(packet)
+    packet = if packet, do: DeviceEnrichment.enrich_with_device_info(packet)
     # Get locale from socket assigns (set by LocaleHook)
     locale = Map.get(socket.assigns, :locale, "en")
     neighbors = get_neighbors(packet, normalized_callsign, locale)
-    has_weather_packets = PacketUtils.has_weather_packets?(normalized_callsign)
+    has_weather_packets = WeatherQueries.has_weather_packets?(normalized_callsign)
     other_ssids = Packets.get_other_ssids(normalized_callsign)
 
     socket =
       socket
-      |> put_private(:packet_buffer, [])
-      |> put_private(:flush_timer, nil)
+      |> PacketBuffer.init()
       |> assign(:callsign, normalized_callsign)
       |> assign(:packet, packet)
       |> assign(:neighbors, neighbors)
@@ -152,16 +152,18 @@ defmodule AprsmeWeb.InfoLive.Show do
   def handle_info({:postgres_packet, packet}, socket) do
     # Buffer rather than re-querying per packet: a busy callsign (digipeater)
     # would otherwise trigger a DB read + neighbor query for every broadcast.
-    socket = update_in(socket.private.packet_buffer, &[packet | &1])
-    socket = ensure_flush_timer(socket)
-    {:noreply, socket}
+    {:noreply, PacketBuffer.enqueue(socket, packet, @flush_interval_ms)}
   end
 
   @impl true
   def handle_info(:flush_packets, socket) do
-    socket = put_private(socket, :packet_buffer, [])
-    socket = put_private(socket, :flush_timer, nil)
-    process_packet_update(:latest, socket)
+    # The buffered packets are intentionally ignored: process_packet_update/2
+    # re-queries the latest packet, so draining is just bookkeeping.
+    {:noreply,
+     PacketBuffer.flush(socket, fn socket, _packets ->
+       {:noreply, updated} = process_packet_update(:latest, socket)
+       updated
+     end)}
   end
 
   @impl true
@@ -175,18 +177,9 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp ensure_flush_timer(socket) do
-    if socket.private[:flush_timer] do
-      socket
-    else
-      timer = Process.send_after(self(), :flush_packets, @flush_interval_ms)
-      put_private(socket, :flush_timer, timer)
-    end
-  end
-
   defp process_packet_update(_incoming_packet, socket) do
     new_packet = get_latest_packet(socket.assigns.callsign)
-    new_packet = if new_packet, do: SharedPacketHandler.enrich_with_device_info(new_packet)
+    new_packet = if new_packet, do: DeviceEnrichment.enrich_with_device_info(new_packet)
 
     current_packet = socket.assigns.packet
 

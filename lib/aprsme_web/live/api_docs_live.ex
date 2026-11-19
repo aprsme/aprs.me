@@ -101,12 +101,12 @@ defmodule AprsmeWeb.ApiDocsLive do
 
   defp make_http_request(callsign) do
     alias Aprsme.Packets
-    alias AprsmeWeb.TimeUtils
+    alias AprsmeWeb.TimeHelpers
 
     # Same rule as the controller: whatever the app treats as a valid station.
     if Aprsme.Callsign.valid?(callsign) do
       # Get packet data (same logic as controller)
-      thirty_days_ago = TimeUtils.days_ago(30)
+      thirty_days_ago = TimeHelpers.days_ago(30)
 
       opts = %{
         callsign: callsign,

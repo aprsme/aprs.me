@@ -160,42 +160,13 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   """
   @spec validate_bounds(map()) :: {:ok, %{north: float(), south: float(), east: float(), west: float()}} | :error
   def validate_bounds(bounds) when is_map(bounds) do
-    with {:ok, north} <- coordinate(bounds, :north, "north"),
-         {:ok, south} <- coordinate(bounds, :south, "south"),
-         {:ok, east} <- coordinate(bounds, :east, "east"),
-         {:ok, west} <- coordinate(bounds, :west, "west") do
-      {east, west} = normalize_longitudes(east, west)
-      normalized = %{north: north, south: south, east: east, west: west}
-
-      if canonical?(normalized) and viewport_area(normalized) <= @max_viewport_area_degrees do
-        {:ok, normalized}
-      else
-        :error
-      end
-    else
-      _ -> :error
+    case Aprsme.Bounds.validate(bounds, policy: :web, max_area: @max_viewport_area_degrees) do
+      {:ok, normalized} -> {:ok, normalized}
+      {:error, _reason} -> :error
     end
   end
 
   def validate_bounds(_), do: :error
-
-  # A viewport at least 360° wide sees the whole world; anything narrower has
-  # its edges wrapped into canonical longitude, which turns an unwrapped
-  # antimeridian viewport into the documented `west > east` form.
-  defp normalize_longitudes(east, west) do
-    if east - west >= 360.0 do
-      {180.0, -180.0}
-    else
-      {normalize_longitude(east), normalize_longitude(west)}
-    end
-  end
-
-  # Wrap into [-180, 180): modulo 360, folding fmod's sign into [0, 360).
-  defp normalize_longitude(value) do
-    wrapped = :math.fmod(value + 180.0, 360.0)
-    wrapped = if wrapped < 0.0, do: wrapped + 360.0, else: wrapped
-    wrapped - 180.0
-  end
 
   @doc "Maximum viewport area (square degrees) a single client may subscribe to."
   @spec max_viewport_area() :: float()
@@ -206,13 +177,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   honoring antimeridian wrap (`west > east` spans the date line).
   """
   @spec viewport_area(map()) :: float()
-  def viewport_area(%{north: north, south: south, east: east, west: west}) do
-    lat_span = max(north - south, 0.0)
-    lon_span = if west > east, do: east - west + 360.0, else: east - west
-    max(lat_span, 0.0) * max(lon_span, 0.0)
-  end
-
-  def viewport_area(_), do: 0.0
+  defdelegate viewport_area(bounds), to: Aprsme.Bounds, as: :area
 
   @doc """
   Clamp a bounds map to the canonical range. Used defensively by the historical
@@ -232,54 +197,8 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
   # --- Private helpers ---
 
-  defp coordinate(bounds, atom_key, string_key) do
-    case Map.fetch(bounds, atom_key) do
-      {:ok, value} ->
-        parse_coordinate(value)
-
-      :error ->
-        case Map.fetch(bounds, string_key) do
-          {:ok, value} -> parse_coordinate(value)
-          :error -> :error
-        end
-    end
-  end
-
-  defp parse_coordinate(value) do
-    case coerce_finite(value) do
-      nil -> :error
-      float -> {:ok, float}
-    end
-  end
-
-  # Erlang floats are always finite — NaN and infinity cannot be represented,
-  # and their textual forms fail Float.parse — so a successful coercion is
-  # inherently finite.
-  defp coerce_finite(value) when is_integer(value), do: value * 1.0
-  defp coerce_finite(value) when is_float(value), do: value
-
-  defp coerce_finite(value) when is_binary(value) do
-    case Float.parse(value) do
-      {float, ""} -> float
-      _ -> nil
-    end
-  end
-
-  defp coerce_finite(_), do: nil
-
-  defp canonical?(%{north: n, south: s, east: e, west: w}) do
-    latitude?(n) and latitude?(s) and s <= n and longitude?(e) and longitude?(w)
-  end
-
-  defp latitude?(value), do: value >= -90.0 and value <= 90.0
-
-  defp longitude?(value), do: value >= -180.0 and value <= 180.0
-
   defp clamp_coordinate(value, lower, upper) do
-    case coerce_finite(value) do
-      nil -> 0.0
-      float -> float |> max(lower) |> min(upper)
-    end
+    Aprsme.Bounds.clamp_coordinate(value, lower, upper)
   end
 
   defp handle_valid_bounds_update(map_bounds, socket) do

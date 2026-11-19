@@ -1,9 +1,9 @@
-defmodule AprsmeWeb.MapLive.PacketUtilsTest do
+defmodule AprsmeWeb.MapLive.WeatherQueriesTest do
   use Aprsme.DataCase, async: true
 
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
-  alias AprsmeWeb.MapLive.PacketUtils
+  alias AprsmeWeb.MapLive.WeatherQueries
 
   describe "weather popup generation" do
     test "generates weather popup with actual weather data" do
@@ -311,23 +311,23 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
     test "has_weather_packets? matches a stored weather packet case-insensitively" do
       insert_weather_packet!("W5ISP-1", has_weather: true)
 
-      assert PacketUtils.has_weather_packets?("w5isp-1")
+      assert WeatherQueries.has_weather_packets?("w5isp-1")
     end
 
     test "has_weather_packets? ignores stations whose packets carry no weather" do
       insert_weather_packet!("W5ISP-2", has_weather: false)
 
-      refute PacketUtils.has_weather_packets?("W5ISP-2")
+      refute WeatherQueries.has_weather_packets?("W5ISP-2")
     end
 
     test "has_weather_packets? returns false for a callsign with no packets" do
-      refute PacketUtils.has_weather_packets?("NONEXISTENT")
+      refute WeatherQueries.has_weather_packets?("NONEXISTENT")
     end
 
     test "has_weather_packets? handles invalid input gracefully" do
-      refute PacketUtils.has_weather_packets?(nil)
-      refute PacketUtils.has_weather_packets?("")
-      refute PacketUtils.has_weather_packets?(123)
+      refute WeatherQueries.has_weather_packets?(nil)
+      refute WeatherQueries.has_weather_packets?("")
+      refute WeatherQueries.has_weather_packets?(123)
     end
   end
 
@@ -340,10 +340,10 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         wind_speed: 10.0
       }
 
-      assert PacketUtils.get_weather_field(packet, :temperature) == 72.0
-      assert PacketUtils.get_weather_field(packet, :humidity) == 45.0
-      assert PacketUtils.get_weather_field(packet, :wind_direction) == 180
-      assert PacketUtils.get_weather_field(packet, :wind_speed) == 10.0
+      assert WeatherQueries.get_weather_field(packet, :temperature) == 72.0
+      assert WeatherQueries.get_weather_field(packet, :humidity) == 45.0
+      assert WeatherQueries.get_weather_field(packet, :wind_direction) == 180
+      assert WeatherQueries.get_weather_field(packet, :wind_speed) == 10.0
     end
 
     test "extracts weather fields from data_extended" do
@@ -354,16 +354,16 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         }
       }
 
-      assert PacketUtils.get_weather_field(packet, :temperature) == 75.0
-      assert PacketUtils.get_weather_field(packet, :humidity) == 50.0
+      assert WeatherQueries.get_weather_field(packet, :temperature) == 75.0
+      assert WeatherQueries.get_weather_field(packet, :humidity) == 50.0
     end
 
     test "returns N/A for missing weather fields" do
       packet = %{}
 
-      assert PacketUtils.get_weather_field(packet, :temperature) == "N/A"
-      assert PacketUtils.get_weather_field(packet, :humidity) == "N/A"
-      assert PacketUtils.get_weather_field(packet, :wind_direction) == "N/A"
+      assert WeatherQueries.get_weather_field(packet, :temperature) == "N/A"
+      assert WeatherQueries.get_weather_field(packet, :humidity) == "N/A"
+      assert WeatherQueries.get_weather_field(packet, :wind_direction) == "N/A"
     end
 
     test "handles string keys in data_extended" do
@@ -374,8 +374,8 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         }
       }
 
-      assert PacketUtils.get_weather_field(packet, :temperature) == 80.0
-      assert PacketUtils.get_weather_field(packet, :humidity) == 55.0
+      assert WeatherQueries.get_weather_field(packet, :temperature) == 80.0
+      assert WeatherQueries.get_weather_field(packet, :humidity) == 55.0
     end
 
     test "handles string keys in packet" do
@@ -384,8 +384,8 @@ defmodule AprsmeWeb.MapLive.PacketUtilsTest do
         "humidity" => 60.0
       }
 
-      assert PacketUtils.get_weather_field(packet, :temperature) == 85.0
-      assert PacketUtils.get_weather_field(packet, :humidity) == 60.0
+      assert WeatherQueries.get_weather_field(packet, :temperature) == 85.0
+      assert WeatherQueries.get_weather_field(packet, :humidity) == 60.0
     end
   end
 

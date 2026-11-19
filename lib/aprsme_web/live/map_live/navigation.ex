@@ -5,9 +5,9 @@ defmodule AprsmeWeb.MapLive.Navigation do
 
   import Phoenix.Component, only: [assign: 3]
 
-  alias Aprsme.Packets
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
+  alias AprsmeWeb.Live.Shared.TrackedCallsign
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.UrlParams
   alias Phoenix.LiveView
@@ -60,16 +60,15 @@ defmodule AprsmeWeb.MapLive.Navigation do
   def handle_callsign_tracking(_, map_center, map_zoom, true), do: {map_center, map_zoom}
 
   def handle_callsign_tracking(tracked_callsign, map_center, map_zoom, false) do
-    case Packets.get_latest_positioned_packet_for_callsign(tracked_callsign) do
+    # The newest packet may be a status/object/item packet without a
+    # position; prefer the latest positioned packet for centering.
+    case TrackedCallsign.positioned_packet(tracked_callsign) do
       %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
         {%{lat: lat, lng: lon}, 12}
 
       _ ->
         {map_center, map_zoom}
     end
-  rescue
-    # Handle database connection errors gracefully (especially in tests).
-    _error -> {map_center, map_zoom}
   end
 
   @doc """

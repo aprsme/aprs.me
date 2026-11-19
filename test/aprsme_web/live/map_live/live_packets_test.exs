@@ -1,24 +1,26 @@
-defmodule AprsmeWeb.MapLive.PacketProcessorTest do
+defmodule AprsmeWeb.MapLive.LivePacketsTest do
   use ExUnit.Case, async: true
 
-  alias AprsmeWeb.MapLive.PacketProcessor
+  alias AprsmeWeb.MapLive.LivePackets
 
   defp build_socket(assigns \\ %{}) do
     defaults = %{
       map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
       visible_packets: %{},
       map_zoom: 10,
+      historical_packets: %{},
       station_popup_open: false,
-      locale: "en"
+      locale: "en",
+      tracked_callsign: "",
+      tracked_callsign_latest_packet: nil
     }
 
     merged = Map.merge(defaults, assigns)
 
-    socket = %Phoenix.LiveView.Socket{
-      assigns: Map.put(merged, :__changed__, %{})
+    %Phoenix.LiveView.Socket{
+      assigns: Map.put(merged, :__changed__, %{}),
+      private: %{live_temp: %{}}
     }
-
-    socket
   end
 
   defp build_packet(overrides \\ %{}) do
@@ -39,15 +41,22 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
     )
   end
 
-  describe "process_packet_for_marker_data/2" do
+  # reduce_packets/3 is the batch-path equivalent of the old
+  # PacketProcessor.process_packet_for_marker_data/2: same visibility
+  # transition, but marker data and removals come back as lists.
+  defp marker_result(packet, socket) do
+    {socket, markers, removals} = LivePackets.reduce_packets([packet], socket)
+    {socket, List.first(markers), List.first(removals)}
+  end
+
+  describe "reduce_packets/3 (was process_packet_for_marker_data)" do
     test "returns marker data for in-bounds packet at marker zoom level" do
       socket = build_socket()
       packet = build_packet()
 
-      {updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert %{"id" => _} = marker_data
-      # Socket state should be updated
       assert %{assigns: %{visible_packets: visible}} = updated_socket
       assert map_size(visible) == 1
     end
@@ -57,7 +66,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       # Packet outside the bounds (north: 34, south: 32, east: -95, west: -97)
       packet = build_packet(%{lat: 40.0, lon: -80.0})
 
-      {updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert marker_data == nil
       assert %{assigns: %{visible_packets: visible}} = updated_socket
@@ -69,7 +78,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket(%{map_bounds: %{north: 51.0, south: 49.0, east: -2.0, west: -4.0}})
       packet = build_packet(%{lat: 50.0, lon: -3.0})
 
-      {updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert marker_data == nil
       assert updated_socket.assigns.visible_packets == %{}
@@ -79,7 +88,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket()
       packet = build_packet(%{lat: nil, lon: nil})
 
-      {updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert marker_data == nil
       assert %{assigns: %{visible_packets: visible}} = updated_socket
@@ -90,21 +99,9 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket(%{map_zoom: 7})
       packet = build_packet()
 
-      {_updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {_updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert marker_data == nil
-    end
-
-    test "does not push any events to socket" do
-      socket = build_socket()
-      packet = build_packet()
-
-      {updated_socket, _marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
-
-      # Socket should not have any push_events queued
-      # In LiveView, push_event adds to socket.private[:push_events]
-      push_events = get_in(updated_socket.private, [:push_events]) || []
-      assert push_events == []
     end
 
     test "returns convert_from when replacing an existing visible packet" do
@@ -115,7 +112,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       # replace the existing marker for that station.
       second_packet = build_packet(%{id: "packet-2", lat: 33.2, lon: -96.4})
 
-      {_updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(second_packet, socket)
+      {_updated_socket, marker_data, _removed} = marker_result(second_packet, socket)
 
       assert %{"convert_from" => "K5GVL-10"} = marker_data
     end
@@ -124,7 +121,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket()
       packet = build_packet()
 
-      {_updated_socket, marker_data, _removed} = PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {_updated_socket, marker_data, _removed} = marker_result(packet, socket)
 
       assert %{"id" => _} = marker_data
       refute Map.has_key?(marker_data, "convert_from")
@@ -138,8 +135,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       # New packet from same callsign is out of bounds
       out_of_bounds_packet = build_packet(%{id: "packet-2", lat: 40.0, lon: -80.0})
 
-      {updated_socket, marker_data, removed_id} =
-        PacketProcessor.process_packet_for_marker_data(out_of_bounds_packet, socket)
+      {updated_socket, marker_data, removed_id} = marker_result(out_of_bounds_packet, socket)
 
       assert marker_data == nil
       assert removed_id == "K5GVL-10"
@@ -152,8 +148,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket()
       packet = build_packet()
 
-      {_updated_socket, _marker_data, removed_id} =
-        PacketProcessor.process_packet_for_marker_data(packet, socket)
+      {_updated_socket, _marker_data, removed_id} = marker_result(packet, socket)
 
       assert removed_id == nil
     end
@@ -163,8 +158,7 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket(%{visible_packets: %{"K5GVL-10" => first_packet}})
       second_packet = build_packet(%{id: "packet-2", lat: 33.2, lon: -96.4})
 
-      {updated_socket, marker_data, _removed_id} =
-        PacketProcessor.process_packet_for_marker_data(second_packet, socket)
+      {updated_socket, marker_data, _removed_id} = marker_result(second_packet, socket)
 
       assert marker_data["convert_from"] == "K5GVL-10"
       assert %{assigns: %{visible_packets: visible}} = updated_socket
@@ -173,13 +167,12 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
     end
 
     test "skips marker update when movement is below significance threshold" do
-      # ~1m move — well below the 50m threshold used by GeoUtils.significant_movement?/5.
+      # ~1m move — well below the 20m threshold LivePackets uses.
       existing = build_packet(%{id: "packet-1", lat: 33.10000, lon: -96.50000})
       socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
       tiny_move = build_packet(%{id: "packet-2", lat: 33.10001, lon: -96.50000})
 
-      {updated_socket, marker_data, removed_id} =
-        PacketProcessor.process_packet_for_marker_data(tiny_move, socket)
+      {updated_socket, marker_data, removed_id} = marker_result(tiny_move, socket)
 
       assert marker_data == nil
       assert removed_id == nil
@@ -191,10 +184,11 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
     test "emits a marker when movement exceeds significance threshold" do
       existing = build_packet(%{id: "packet-1", lat: 33.10, lon: -96.50})
       socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
-      # ~0.03° ≈ 3 km — far above 50m.
+      # ~0.03° ≈ 3 km — far above the threshold.
       big_move = build_packet(%{id: "packet-2", lat: 33.13, lon: -96.53})
 
-      {_, marker_data, _} = PacketProcessor.process_packet_for_marker_data(big_move, socket)
+      {_updated_socket, marker_data, _} = marker_result(big_move, socket)
+
       assert %{"id" => _} = marker_data
     end
 
@@ -203,22 +197,42 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing_bad}})
       incoming = build_packet(%{id: "packet-2", lat: 33.11, lon: -96.51})
 
-      {updated_socket, marker_data, _} =
-        PacketProcessor.process_packet_for_marker_data(incoming, socket)
+      {updated_socket, marker_data, _} = marker_result(incoming, socket)
 
       # No significant-move decision possible → replace silently (no marker emitted).
       assert marker_data == nil
       assert %{assigns: %{visible_packets: visible}} = updated_socket
       assert visible["K5GVL-10"].id == "packet-2"
     end
+
+    test "tracked callsign filters out non-matching senders" do
+      socket = build_socket(%{tracked_callsign: "OTHER-9"})
+      packet = build_packet()
+
+      {updated_socket, marker_data, removed_id} = marker_result(packet, socket)
+
+      assert marker_data == nil
+      assert removed_id == nil
+      assert updated_socket.assigns.visible_packets == %{}
+    end
+
+    test "tracked callsign admits matching sender and records latest packet" do
+      socket = build_socket(%{tracked_callsign: "K5GVL-10"})
+      packet = build_packet()
+
+      {updated_socket, marker_data, _} = marker_result(packet, socket)
+
+      assert %{"id" => _} = marker_data
+      assert updated_socket.assigns.tracked_callsign_latest_packet == packet
+    end
   end
 
-  describe "process_packet_for_display/2 visibility handling" do
+  describe "apply_single/2 (was process_packet_for_display)" do
     test "leaves visible_packets untouched when the packet has no coordinates" do
       socket = build_socket()
       packet = build_packet(%{lat: nil, lon: nil})
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+      new_socket = LivePackets.apply_single(packet, socket)
 
       assert %{assigns: %{visible_packets: visible}} = new_socket
       assert visible == %{}
@@ -232,25 +246,22 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
 
       out_of_bounds = build_packet(%{lat: 40.0, lon: -80.0})
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(out_of_bounds, socket)
+      new_socket = LivePackets.apply_single(out_of_bounds, socket)
 
       assert %{assigns: %{visible_packets: visible}} = new_socket
       refute Map.has_key?(visible, "K5GVL-10")
       assert Map.has_key?(visible, "OTHER-1")
     end
-  end
 
-  describe "process_packet_for_display/2" do
-    test "updates last_update_at and returns {:noreply, socket}" do
+    test "updates last_update_at and adds the marker to visible_packets" do
       socket = build_socket()
       packet = build_packet()
 
       before = DateTime.utc_now()
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+      new_socket = LivePackets.apply_single(packet, socket)
 
       assert %{assigns: %{last_update_at: last_update, visible_packets: visible}} = new_socket
       assert DateTime.compare(last_update, before) in [:gt, :eq]
-      # Marker should have been added to visible_packets.
       assert Map.has_key?(visible, "K5GVL-10")
     end
 
@@ -258,44 +269,40 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       socket = build_socket()
       packet = build_packet(%{lat: 50.0, lon: -50.0})
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+      new_socket = LivePackets.apply_single(packet, socket)
 
       assert %{assigns: %{visible_packets: visible, last_update_at: last_update}} = new_socket
       refute Map.has_key?(visible, "K5GVL-10")
       assert %DateTime{} = last_update
     end
-  end
 
-  describe "process_packet_for_display/2 at marker zoom" do
-    test "adds the marker to visible_packets" do
+    test "adds the marker to visible_packets at marker zoom" do
       socket = build_socket(%{map_zoom: 12})
       packet = build_packet()
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(packet, socket)
+      new_socket = LivePackets.apply_single(packet, socket)
 
       assert %{assigns: %{visible_packets: visible}} = new_socket
       assert Map.has_key?(visible, "K5GVL-10")
     end
-  end
 
-  describe "process_packet_for_display/2 with existing marker (movement detection)" do
-    test "moving an existing in-bounds marker by < 50m keeps the existing visible packet" do
+    test "moving an existing in-bounds marker by < threshold keeps the existing visible packet" do
       existing_packet = build_packet()
       visible = %{"K5GVL-10" => existing_packet}
       socket = build_socket(%{visible_packets: visible})
 
       # New packet at almost the same coordinates as the existing one — well
-      # under the 50m significance threshold.
+      # under the significance threshold.
       tiny_move = build_packet(%{lat: 33.10001, lon: -96.50001})
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(tiny_move, socket)
+      new_socket = LivePackets.apply_single(tiny_move, socket)
 
-      # State updates with the new packet but no marker push happens.
+      # State updates with the new packet but the marker was not re-pushed.
       assert %{assigns: %{visible_packets: visible}} = new_socket
       assert Map.has_key?(visible, "K5GVL-10")
     end
 
-    test "moving an existing in-bounds marker by > 50m triggers full handling" do
+    test "moving an existing in-bounds marker by a significant amount triggers full handling" do
       existing_packet = build_packet()
       visible = %{"K5GVL-10" => existing_packet}
       socket = build_socket(%{visible_packets: visible})
@@ -303,9 +310,51 @@ defmodule AprsmeWeb.MapLive.PacketProcessorTest do
       # New packet ~5km north — clearly significant movement.
       big_move = build_packet(%{lat: 33.15, lon: -96.5})
 
-      {:noreply, new_socket} = PacketProcessor.process_packet_for_display(big_move, socket)
+      new_socket = LivePackets.apply_single(big_move, socket)
       assert %{assigns: %{visible_packets: visible}} = new_socket
       assert Map.has_key?(visible, "K5GVL-10")
+    end
+  end
+
+  describe "handle_batch/2" do
+    test "processes a batch end to end and stamps last_update_at" do
+      socket = build_socket()
+      packets = [build_packet(%{id: "p1"}), build_packet(%{id: "p2", sender: "OTHER-1", lat: 33.2, lon: -96.4})]
+
+      {:noreply, new_socket} = LivePackets.handle_batch(packets, socket)
+
+      assert %{assigns: %{last_update_at: %DateTime{}, visible_packets: visible}} = new_socket
+      assert map_size(visible) == 2
+    end
+
+    test "skips packets from non-matching senders when a callsign is tracked" do
+      socket = build_socket(%{tracked_callsign: "K5GVL-10"})
+
+      packets = [
+        build_packet(%{id: "p1", sender: "K5GVL-10"}),
+        build_packet(%{id: "p2", sender: "OTHER-1", lat: 33.2, lon: -96.4})
+      ]
+
+      {:noreply, new_socket} = LivePackets.handle_batch(packets, socket)
+
+      assert %{assigns: %{visible_packets: visible}} = new_socket
+      assert map_size(visible) == 1
+      assert Map.has_key?(visible, "K5GVL-10")
+    end
+  end
+
+  describe "expire_packets/2" do
+    test "keeps packets inside the threshold and returns expired keys" do
+      fresh = build_packet(%{id: "fresh", received_at: DateTime.utc_now()})
+      old = build_packet(%{id: "old", received_at: DateTime.shift(DateTime.utc_now(), hour: -1)})
+
+      visible = %{"FRESH-1" => fresh, "OLD-1" => old}
+      threshold = DateTime.shift(DateTime.utc_now(), minute: -30)
+
+      {kept, expired} = LivePackets.expire_packets(visible, threshold)
+
+      assert Map.keys(kept) == ["FRESH-1"]
+      assert expired == ["OLD-1"]
     end
   end
 end

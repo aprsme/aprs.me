@@ -6,9 +6,9 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   import Phoenix.LiveView, only: [push_event: 3, connected?: 1]
 
   alias Aprsme.Callsign
-  alias AprsmeWeb.MapLive.PacketUtils
+  alias AprsmeWeb.Live.Shared.PacketUtils
+  alias AprsmeWeb.MapLive.WeatherQueries
   alias AprsmeWeb.TimeHelpers
-  alias AprsmeWeb.TimeUtils
   alias AprsmeWeb.WeatherUnits
 
   # The charts and their text-table alternative cover the same window as default_time_range/0.
@@ -214,7 +214,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   end
 
   defp default_time_range do
-    TimeUtils.time_range(:last_two_days)
+    TimeHelpers.time_range(:last_two_days)
   end
 
   defp calc_dew_point(temp, humidity) when is_number(temp) and is_number(humidity) do
@@ -320,7 +320,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
   # Checks if a weather field has a valid value (not nil, "N/A", or empty).
   defp has_weather_field?(packet, field) do
-    value = PacketUtils.get_weather_field(packet, field)
+    value = WeatherQueries.get_weather_field(packet, field)
 
     case value do
       "N/A" -> false
@@ -331,7 +331,7 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
   # Formats weather values with appropriate units based on locale.
   defp format_weather_value(packet, key, locale) do
-    value = PacketUtils.get_weather_field(packet, key)
+    value = WeatherQueries.get_weather_field(packet, key)
 
     case value do
       v when v == "N/A" or is_nil(v) ->

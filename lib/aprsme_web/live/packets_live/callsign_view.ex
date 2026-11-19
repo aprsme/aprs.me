@@ -3,11 +3,12 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   use AprsmeWeb, :live_view
 
   alias Aprsme.Callsign
+  alias Aprsme.DeviceEnrichment
   alias Aprsme.DeviceParser
   alias Aprsme.EncodingUtils
   alias Aprsme.Packets
+  alias AprsmeWeb.Live.Shared.PacketBuffer
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
-  alias AprsmeWeb.Live.SharedPacketHandler
 
   @flush_interval_ms 150
 
@@ -41,8 +42,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     |> assign(:live_packets, [])
     |> assign(:all_packets, stored)
     |> assign(:error, nil)
-    |> put_private(:packet_buffer, [])
-    |> put_private(:flush_timer, nil)
+    |> PacketBuffer.init()
   end
 
   defp assign_invalid(socket, callsign) do
@@ -60,50 +60,37 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     # Buffer in socket.private to avoid triggering a rerender on every packet.
     # A periodic flush timer drains the buffer and updates assigns in one batch,
     # which keeps client-side morphdom from being overwhelmed during high-traffic bursts.
-    socket = update_in(socket.private.packet_buffer, &[payload | &1])
-    socket = ensure_flush_timer(socket)
-    {:noreply, socket}
+    {:noreply, PacketBuffer.enqueue(socket, payload, @flush_interval_ms)}
   end
 
   @impl true
   def handle_info(:flush_packets, socket) do
-    packets = Enum.reverse(socket.private.packet_buffer)
-    socket = put_private(socket, :packet_buffer, [])
-    socket = put_private(socket, :flush_timer, nil)
-
-    {updated_stored, updated_live} =
-      packets
-      # Sanitize encoding first, then batch enrich with device info
-      # (enrich_packets_with_device_info batches device lookups internally)
-      |> Enum.map(&EncodingUtils.sanitize_packet/1)
-      |> SharedPacketHandler.enrich_packets_with_device_info()
-      # Add canonical device identifier per-packet
-      |> Enum.map(&enrich_packet_with_device_identifier/1)
-      # Accumulate through the packet list update logic
-      |> Enum.reduce({socket.assigns.packets, socket.assigns.live_packets}, fn enriched, {stored, live} ->
-        update_packet_lists(stored, live, enriched)
-      end)
-
-    all_packets = get_all_packets_list(updated_stored, updated_live)
-
     {:noreply,
-     assign(socket,
-       packets: updated_stored,
-       live_packets: updated_live,
-       all_packets: all_packets
-     )}
+     PacketBuffer.flush(socket, fn socket, packets ->
+       {updated_stored, updated_live} =
+         packets
+         # Sanitize encoding first, then batch enrich with device info
+         # (enrich_packets_with_device_info batches device lookups internally)
+         |> Enum.map(&EncodingUtils.sanitize_packet/1)
+         |> DeviceEnrichment.enrich_packets_with_device_info()
+         # Add canonical device identifier per-packet
+         |> Enum.map(&enrich_packet_with_device_identifier/1)
+         # Accumulate through the packet list update logic
+         |> Enum.reduce({socket.assigns.packets, socket.assigns.live_packets}, fn enriched, {stored, live} ->
+           update_packet_lists(stored, live, enriched)
+         end)
+
+       all_packets = get_all_packets_list(updated_stored, updated_live)
+
+       assign(socket,
+         packets: updated_stored,
+         live_packets: updated_live,
+         all_packets: all_packets
+       )
+     end)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
-
-  defp ensure_flush_timer(socket) do
-    if socket.private.flush_timer do
-      socket
-    else
-      timer = Process.send_after(self(), :flush_packets, @flush_interval_ms)
-      put_private(socket, :flush_timer, timer)
-    end
-  end
 
   defp enrich_packet_with_device_identifier(sanitized_payload) do
     device_identifier =
@@ -127,7 +114,7 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     callsign
     |> Packets.get_packets_for_callsign(limit)
     |> Enum.map(&EncodingUtils.sanitize_packet/1)
-    |> SharedPacketHandler.enrich_packets_with_device_info()
+    |> DeviceEnrichment.enrich_packets_with_device_info()
   rescue
     error ->
       require Logger

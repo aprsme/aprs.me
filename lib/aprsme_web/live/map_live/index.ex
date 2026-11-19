@@ -1,40 +1,42 @@
 defmodule AprsmeWeb.MapLive.Index do
   @moduledoc """
-  LiveView for displaying real-time APRS packets on a map
+  LiveView for displaying real-time APRS packets on a map.
+
+  Routing + assigns + render shell: mount orchestration, `handle_event`
+  delegation to `Events`, `handle_info` dispatch to the owning modules
+  (`BoundsUpdater`, `HistoricalLoader`, `LivePackets`, `DisplayManager`),
+  and the HEEX shell. Packet-batch assembly lives in `LivePackets`;
+  tracked-callsign data lives in `TrackedCallsign`; viewport subscription
+  lifecycle lives in `Subscriptions`/`ViewportSubscription`.
   """
   use AprsmeWeb, :live_view
 
   import AprsmeWeb.MapLive.Components
-  import AprsmeWeb.TimeHelpers, only: [time_ago_in_words: 1]
+  import AprsmeWeb.MapLive.Controls
 
   import Phoenix.LiveView,
     only: [push_event: 3, put_flash: 3]
 
   alias Aprsme.Packets
-  alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
+  alias AprsmeWeb.Live.Shared.TrackedCallsign
   alias AprsmeWeb.MapLive.BoundsUpdater
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.Events
   alias AprsmeWeb.MapLive.HistoricalLoader
+  alias AprsmeWeb.MapLive.LivePackets
   alias AprsmeWeb.MapLive.Navigation
   alias AprsmeWeb.MapLive.PacketBatcher
-  alias AprsmeWeb.MapLive.PacketProcessor
   alias AprsmeWeb.MapLive.State
   alias AprsmeWeb.MapLive.Subscriptions
   alias AprsmeWeb.MapLive.UrlParams
-  alias AprsmeWeb.TimeUtils
-  alias Phoenix.LiveView.JS
 
   require Logger
 
   @impl true
   def mount(params, session, socket) do
-    # Basic setup
-    one_day_ago = TimeUtils.hours_ago(24)
-
     # Parse and determine map location
     {map_center, map_zoom, should_skip_initial_url_update} = Navigation.determine_map_location(params, session)
 
@@ -47,8 +49,6 @@ defmodule AprsmeWeb.MapLive.Index do
     packet_age_threshold = DateTime.shift(DateTime.utc_now(), hour: -hours)
 
     # Setup defaults with parsed values
-    socket = State.default(socket, packet_age_threshold)
-
     socket =
       assign(socket,
         initial_historical_completed: false,
@@ -74,15 +74,16 @@ defmodule AprsmeWeb.MapLive.Index do
     # Store client IP for rate-limiting in event handlers
     socket = Events.store_client_ip(socket)
 
-    # Final socket assignment
+    # Final socket assignment — State.setup merges the old default/2 +
+    # finalize/2 into a single pass.
     {:ok,
-     State.finalize(socket, %{
+     State.setup(socket, %{
+       packet_age_threshold: packet_age_threshold,
        initial_bounds: initial_bounds,
        final_map_center: final_map_center,
        final_map_zoom: final_map_zoom,
        should_skip_initial_url_update: should_skip_initial_url_update,
-       tracked_callsign: tracked_callsign,
-       one_day_ago: one_day_ago
+       tracked_callsign: tracked_callsign
      })}
   end
 
@@ -286,14 +287,8 @@ defmodule AprsmeWeb.MapLive.Index do
     if callsign == socket.assigns.tracked_callsign do
       {socket, map_center, map_zoom}
     else
-      {latest_packet, other_ssids} = fetch_tracked_callsign_data(callsign)
-
-      socket =
-        assign(socket,
-          tracked_callsign: callsign,
-          tracked_callsign_latest_packet: latest_packet,
-          other_ssids: other_ssids
-        )
+      tracked = TrackedCallsign.fetch(callsign)
+      socket = TrackedCallsign.apply(socket, tracked)
 
       socket = push_event(socket, "set_tracked_callsign", %{callsign: callsign})
 
@@ -312,28 +307,19 @@ defmodule AprsmeWeb.MapLive.Index do
       # With no explicit coordinates in the URL, center on the tracked
       # station's latest packet — the same behavior mount applies.
       {map_center, map_zoom} =
-        center_on_latest_packet(callsign, params, latest_packet, map_center, map_zoom)
+        center_on_latest_packet(callsign, params, tracked, map_center, map_zoom)
 
       {socket, map_center, map_zoom}
     end
   end
 
-  defp fetch_tracked_callsign_data(""), do: {nil, []}
+  defp center_on_latest_packet("", _params, _tracked, map_center, map_zoom), do: {map_center, map_zoom}
 
-  defp fetch_tracked_callsign_data(callsign) do
-    {Packets.get_latest_packet_for_callsign(callsign), Packets.get_other_ssids(callsign)}
-  rescue
-    # Handle database connection errors gracefully (especially in tests)
-    _ -> {nil, []}
-  end
-
-  defp center_on_latest_packet("", _params, _latest_packet, map_center, map_zoom), do: {map_center, map_zoom}
-
-  defp center_on_latest_packet(callsign, params, latest_packet, map_center, map_zoom) do
+  defp center_on_latest_packet(callsign, params, tracked, map_center, map_zoom) do
     if UrlParams.has_explicit_url_params?(params) do
       {map_center, map_zoom}
     else
-      case positioned_packet_for_centering(callsign, latest_packet) do
+      case positioned_packet_for_centering(callsign, tracked) do
         %{lat: lat, lon: lon} when is_number(lat) and is_number(lon) ->
           {%{lat: lat, lng: lon}, 12}
 
@@ -345,13 +331,8 @@ defmodule AprsmeWeb.MapLive.Index do
 
   # The newest packet may be a status/object/item packet without a position;
   # fall back to the latest positioned packet for centering.
-  defp positioned_packet_for_centering(_callsign, %{lat: lat, lon: lon} = packet)
-       when is_number(lat) and is_number(lon), do: packet
-
-  defp positioned_packet_for_centering(callsign, _latest_packet) do
-    Packets.get_latest_positioned_packet_for_callsign(callsign)
-  rescue
-    _ -> nil
+  defp positioned_packet_for_centering(_callsign, tracked) do
+    TrackedCallsign.positioned_for_centering(tracked)
   end
 
   defp maybe_push_map_update(socket, map_center, map_zoom, hours, previous_map_center, previous_map_zoom, trail_changed) do
@@ -391,15 +372,7 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info(:reload_historical_packets, socket), do: handle_reload_historical_packets(socket)
 
   def handle_info({:spatial_packet, packet}, socket) do
-    # Add packet to batcher instead of processing immediately
-    _ =
-      if socket.assigns[:batcher_pid] do
-        PacketBatcher.add_packet(socket.assigns.batcher_pid, packet)
-      else
-        handle_info_postgres_packet(packet, socket)
-      end
-
-    {:noreply, socket}
+    LivePackets.handle_packet(packet, socket)
   end
 
   # Retained for targeted callsign topics used by non-map LiveViews and for
@@ -409,16 +382,7 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   def handle_info({:packet_batch, packets}, socket) do
-    {socket, marker_data_list, removal_ids} = process_packet_batch(packets, socket)
-
-    socket =
-      socket
-      |> remove_markers_if_needed(removal_ids)
-      |> assign(:last_update_at, DateTime.utc_now())
-      |> update_display_for_batch(marker_data_list)
-      |> DisplayManager.track_live_low_zoom(packets)
-
-    {:noreply, socket}
+    LivePackets.handle_batch(packets, socket)
   end
 
   def handle_info(:low_zoom_refresh, socket), do: {:noreply, DisplayManager.refresh_low_zoom(socket)}
@@ -501,6 +465,7 @@ defmodule AprsmeWeb.MapLive.Index do
       socket =
         socket
         |> assign(:historical_loading, false)
+        # credo:disable-for-next-line
         |> assign(:loading_batch, socket.assigns.total_batches || 1)
 
       {:noreply, socket}
@@ -513,13 +478,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info({:show_error, message}, socket) do
     socket = put_flash(socket, :error, message)
     {:noreply, socket}
-  end
-
-  defp prepare_markers_for_push(markers, popup_open?) do
-    Enum.map(markers, fn data ->
-      data = Map.delete(data, "convert_from")
-      if popup_open?, do: Map.put(data, :openPopup, false), else: data
-    end)
   end
 
   defp handle_info_process_bounds_update(map_bounds, socket) do
@@ -555,111 +513,6 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
-  # Fallback path: only reached when PacketBatcher is not running (e.g., during
-  # batcher restart window). In normal operation, packets route through the batcher.
-  defp handle_info_postgres_packet(packet, socket) do
-    # Check if we're tracking a specific callsign
-    # Only process if this packet is from the tracked callsign
-    if socket.assigns.tracked_callsign == "" do
-      # No tracking - show all packets
-      process_packet_for_display(packet, socket)
-    else
-      packet_sender = Map.get(packet, :sender, Map.get(packet, "sender", ""))
-
-      if String.upcase(packet_sender) == String.upcase(socket.assigns.tracked_callsign) do
-        socket =
-          assign(
-            socket,
-            :tracked_callsign_latest_packet,
-            preferred_tracked_packet(socket.assigns.tracked_callsign_latest_packet, packet)
-          )
-
-        process_packet_for_display(packet, socket)
-      else
-        {:noreply, socket}
-      end
-    end
-  end
-
-  defp process_packet_for_display(packet, socket) do
-    PacketProcessor.process_packet_for_display(packet, socket)
-  end
-
-  defp process_packet_for_batch(packet, socket) do
-    if socket.assigns.tracked_callsign == "" do
-      PacketProcessor.process_packet_for_marker_data(packet, socket)
-    else
-      packet_sender = Map.get(packet, :sender, Map.get(packet, "sender", ""))
-
-      if String.upcase(packet_sender) == String.upcase(socket.assigns.tracked_callsign) do
-        socket =
-          assign(
-            socket,
-            :tracked_callsign_latest_packet,
-            preferred_tracked_packet(socket.assigns.tracked_callsign_latest_packet, packet)
-          )
-
-        PacketProcessor.process_packet_for_marker_data(packet, socket)
-      else
-        {socket, nil, nil}
-      end
-    end
-  end
-
-  defp process_packet_batch(packets, socket) do
-    # Build marker/removal lists by prepending (O(1)) then reverse at the end.
-    # Batch size is capped at 10, so the double-pass cost is negligible.
-    Enum.reduce(packets, {socket, [], []}, fn packet, {acc_socket, markers, removals} ->
-      {new_socket, marker_data, removed_id} = process_packet_for_batch(packet, acc_socket)
-      markers = if marker_data, do: [marker_data | markers], else: markers
-      removals = if removed_id, do: [removed_id | removals], else: removals
-      {new_socket, markers, removals}
-    end)
-  end
-
-  defp remove_markers_if_needed(socket, []), do: socket
-
-  defp remove_markers_if_needed(socket, removal_ids) do
-    DisplayManager.remove_markers_batch(socket, removal_ids)
-  end
-
-  defp update_display_for_batch(socket, []), do: socket
-
-  # PacketProcessor.build_marker_data returns nil when zoom <= 8, so by the time
-  # marker_data_list is non-empty here, zoom is always > 8. Heat-map / trail-line
-  # rendering for low-zoom packet batches happens inside the per-packet handler.
-  defp update_display_for_batch(socket, marker_data_list), do: send_marker_batch(socket, marker_data_list)
-
-  defp send_marker_batch(socket, marker_data_list) do
-    reversed = Enum.reverse(marker_data_list)
-
-    # Deduplicate by callsign_group — when multiple senders track the same
-    # object (e.g. two stations reporting the same radiosonde), keep only
-    # the most recent packet per group to avoid duplicate "current" markers.
-    deduped =
-      reversed
-      |> Enum.reduce(%{}, fn marker, acc ->
-        group = marker["callsign_group"] || marker["callsign"]
-        Map.put(acc, group, marker)
-      end)
-      |> Map.values()
-
-    # Send callsign_groups so the frontend can look up existing markers
-    # via its callsignIndex (keyed by callsign_group, not by packet UUID)
-    convert_to_historical =
-      deduped
-      |> Enum.map(fn m -> m["callsign_group"] || m["callsign"] end)
-      |> Enum.filter(& &1)
-      |> Enum.uniq()
-
-    markers = prepare_markers_for_push(deduped, socket.assigns.station_popup_open)
-
-    push_event(socket, "new_packets", %{
-      packets: markers,
-      convert_to_historical: convert_to_historical
-    })
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -688,458 +541,9 @@ defmodule AprsmeWeb.MapLive.Index do
     """
   end
 
-  # Additional component functions that weren't extracted yet
-  defp locate_button(assigns) do
-    ~H"""
-    <button
-      type="button"
-      class="locate-button"
-      phx-click="locate_me"
-      aria-label={gettext("Locate me")}
-      title={gettext("Locate me")}
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
-        fill="currentColor"
-        aria-hidden="true"
-      >
-        <path
-          fill-rule="evenodd"
-          d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z"
-          clip-rule="evenodd"
-        />
-      </svg>
-    </button>
-    """
-  end
-
-  # Shared drawer side effects. `#aprs-map` is `phx-update="ignore"`, so the class
-  # toggling and the resize dispatch have to happen client-side on every toggle.
-  defp slideover_toggle_js(js) do
-    js
-    |> JS.push("toggle_slideover")
-    |> JS.toggle_class("slideover-open", to: "#aprs-map")
-    |> JS.toggle_class("slideover-closed", to: "#aprs-map")
-    |> JS.dispatch("phx:map-resize", to: "#aprs-map")
-  end
-
-  # Opening is only ever user-initiated (the toggle button), so moving focus into
-  # the drawer never steals focus on the initial desktop render.
-  defp open_slideover_js do
-    %JS{}
-    |> slideover_toggle_js()
-    |> JS.focus_first(to: "#slideover-panel")
-  end
-
-  # Every close path (toggle, header close button, backdrop, Escape) returns focus
-  # to the toggle. `JS.pop_focus/1` is not enough here: when Escape fires the
-  # focused element is inside the drawer that is about to become `inert`, and the
-  # browser drops focus to `<body>` instead of restoring the opener.
-  defp close_slideover_js do
-    %JS{}
-    |> slideover_toggle_js()
-    |> JS.focus(to: ".slideover-toggle")
-  end
-
-  defp slideover_toggle_label(true), do: gettext("Hide controls")
-  defp slideover_toggle_label(false), do: gettext("Show controls")
-
-  # The drawer is a persistent sidebar at `lg` and above but a true modal below it.
-  # The viewport is unknowable server-side, so the server renders the honest
-  # non-modal default (`role="complementary"`, no focus trap) and the `MapDrawer`
-  # hook upgrades it to `role="dialog"` + `aria-modal` + a Tab trap only while the
-  # `lg:hidden` backdrop is actually present. Trapping focus or setting
-  # `aria-modal` unconditionally would strand keyboard users in the desktop
-  # sidebar and hide the map from assistive technology.
-  defp bottom_controls(assigns) do
-    ~H"""
-    <!-- Slideover Toggle Button -->
-    <button
-      type="button"
-      class={["slideover-toggle", if(@slideover_open, do: "slideover-open", else: "slideover-closed")]}
-      phx-click={if @slideover_open, do: close_slideover_js(), else: open_slideover_js()}
-      aria-label={slideover_toggle_label(@slideover_open)}
-      aria-expanded={to_string(@slideover_open)}
-      aria-controls="slideover-panel"
-      title={slideover_toggle_label(@slideover_open)}
-    >
-      <%= if @slideover_open do %>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m9 18 6-6-6-6" />
-        </svg>
-      <% else %>
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          width="20"
-          height="20"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <path d="m15 18-6-6 6-6" />
-        </svg>
-      <% end %>
-    </button>
-
-    <!-- Loading Indicator -->
-    <%= if @historical_loading do %>
-      <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 z-[1000]
-                  bg-white rounded-lg shadow-lg px-4 py-2 flex items-center space-x-2">
-        <div class="animate-spin rounded-full h-4 w-4 border-b-2 border-indigo-600"></div>
-        <span class="text-sm text-gray-600">
-          {gettext("Loading historical data...")}
-          <%= if @loading_batch && @total_batches do %>
-            ({@loading_batch}/{@total_batches})
-          <% end %>
-        </span>
-      </div>
-    <% end %>
-
-    <!-- Mobile Backdrop -->
-    <%= if @slideover_open do %>
-      <div
-        class="absolute inset-0 bg-black bg-opacity-50 z-[999] lg:hidden"
-        phx-click={close_slideover_js()}
-        aria-hidden="true"
-      >
-      </div>
-    <% end %>
-
-    <!-- Control Panel Overlay -->
-    <div
-      id="slideover-panel"
-      class={[
-        "slideover-panel",
-        if(@slideover_open, do: "slideover-open", else: "slideover-closed")
-      ]}
-      role="complementary"
-      aria-labelledby="slideover-title"
-      aria-hidden={!@slideover_open && "true"}
-      inert={!@slideover_open}
-      phx-hook="MapDrawer"
-      data-slideover-open={to_string(@slideover_open)}
-      phx-window-keydown={@slideover_open && close_slideover_js()}
-      phx-key="escape"
-    >
-      <div class="flex min-h-0 flex-1 flex-col">
-        <!-- Header -->
-        <div class="bg-indigo-700 px-5 py-5 dark:bg-indigo-800">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-              <svg
-                class="h-5 w-5 text-indigo-200"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9.348 14.651a3.75 3.75 0 010-5.303m5.304 0a3.75 3.75 0 010 5.303m-7.425 2.122a6.75 6.75 0 010-9.546m9.546 0a6.75 6.75 0 010 9.546M5.106 18.894c-3.808-3.808-3.808-9.98 0-13.789m13.788 0c3.808 3.808 3.808 9.981 0 13.79M12 12h.008v.007H12V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"
-                />
-              </svg>
-              <h2 id="slideover-title" class="text-base font-semibold text-white">APRS.me</h2>
-            </div>
-            <button
-              type="button"
-              class="relative rounded-md text-indigo-200 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:hidden"
-              phx-click={close_slideover_js()}
-              aria-label={gettext("Close controls")}
-              title={gettext("Close controls")}
-            >
-              <span class="absolute -inset-2.5"></span>
-              <svg
-                class="h-6 w-6"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <path d="M6 18 18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-            </button>
-          </div>
-          <p class="mt-1 text-sm text-indigo-300 dark:text-indigo-200">
-            {gettext("Real-time APRS packet tracking")}
-          </p>
-        </div>
-
-        <!-- Content -->
-        <div class="relative flex-1 overflow-y-auto bg-white px-5 py-5 dark:bg-gray-800 dark:after:absolute dark:after:inset-y-0 dark:after:left-0 dark:after:w-px dark:after:bg-white/10">
-          <div class="space-y-5">
-            <!-- Callsign Search -->
-            <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
-              <label
-                for="callsign-search"
-                class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
-              >
-                <svg
-                  class="h-3.5 w-3.5 text-indigo-500"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                  />
-                </svg>
-                {gettext("Search Callsign")}
-              </label>
-              <form
-                phx-submit="track_callsign"
-                phx-change="update_callsign"
-                id="track-callsign-form"
-                class="space-y-2"
-              >
-                <div class="flex gap-2">
-                  <input
-                    id="callsign-search"
-                    type="text"
-                    name="callsign"
-                    value={@tracked_callsign || @overlay_callsign}
-                    placeholder={gettext("Enter callsign...")}
-                    class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 placeholder:text-gray-400 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 uppercase dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:placeholder:text-gray-500 dark:focus:outline-indigo-500"
-                  />
-                  <button
-                    type="submit"
-                    class="rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 whitespace-nowrap flex-shrink-0 dark:bg-indigo-500 dark:hover:bg-indigo-400"
-                  >
-                    {gettext("Track")}
-                  </button>
-                </div>
-                <%= if @tracked_callsign != "" do %>
-                  <div class="flex items-center justify-between rounded-md bg-indigo-50 px-3 py-2 dark:bg-indigo-500/10">
-                    <span class="text-sm text-indigo-700 font-medium dark:text-indigo-300">
-                      {gettext("Tracking:")}
-                      <span class="font-bold font-mono">{@tracked_callsign}</span>
-                    </span>
-                    <button
-                      type="button"
-                      phx-click="clear_tracking"
-                      class="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20"
-                    >
-                      {gettext("Clear")}
-                    </button>
-                  </div>
-                <% end %>
-              </form>
-            </div>
-
-            <!-- Other SSIDs -->
-            <%= if @tracked_callsign != "" and @other_ssids != [] do %>
-              <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
-                <h3 class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  <svg
-                    class="h-3.5 w-3.5 text-purple-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                    aria-hidden="true"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
-                    />
-                  </svg>
-                  {gettext("Other SSIDs")}
-                </h3>
-                <div class="space-y-1">
-                  <%= for ssid_info <- @other_ssids do %>
-                    <div class="group flex items-center justify-between rounded-md bg-white px-3 py-2 text-sm ring-1 ring-gray-950/5 hover:ring-indigo-300 dark:bg-gray-800 dark:ring-white/10 dark:hover:ring-indigo-500/50">
-                      <button
-                        phx-click="track_callsign"
-                        phx-value-callsign={ssid_info.callsign}
-                        class="font-semibold font-mono text-indigo-600 group-hover:text-indigo-500 cursor-pointer dark:text-indigo-400 dark:group-hover:text-indigo-300"
-                      >
-                        {ssid_info.callsign}
-                      </button>
-                      <div class="flex items-center gap-2">
-                        <%= if ssid_info.received_at do %>
-                          <span class="text-xs text-gray-500 dark:text-gray-400">
-                            {time_ago_in_words(ssid_info.received_at)}
-                          </span>
-                        <% end %>
-                        <.link
-                          navigate={~p"/info/#{ssid_info.callsign}"}
-                          class="text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400"
-                          aria-label={gettext("Station info for %{callsign}", callsign: ssid_info.callsign)}
-                          title={gettext("Station info")}
-                        >
-                          <svg
-                            class="h-4 w-4"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                          >
-                            <path
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                              stroke-width="2"
-                              d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                            />
-                          </svg>
-                        </.link>
-                      </div>
-                    </div>
-                  <% end %>
-                </div>
-              </div>
-            <% end %>
-
-            <!-- Trail Duration -->
-            <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
-              <label
-                for="trail-duration"
-                class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
-              >
-                <svg
-                  class="h-3.5 w-3.5 text-emerald-500"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                {gettext("Trail Duration")}
-              </label>
-              <p id="trail-duration-hint" class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                {gettext("How much of each station's track stays drawn on the map.")}
-              </p>
-              <form id="trail-duration-form" phx-change="update_trail_duration">
-                <select
-                  id="trail-duration"
-                  name="trail_duration"
-                  aria-describedby="trail-duration-hint"
-                  class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
-                >
-                  <option value="1" selected={@trail_duration == "1"}>
-                    {ngettext("1 Hour", "%{count} Hours", 1)}
-                  </option>
-                  <option value="6" selected={@trail_duration == "6"}>
-                    {ngettext("1 Hour", "%{count} Hours", 6)}
-                  </option>
-                  <option value="12" selected={@trail_duration == "12"}>
-                    {ngettext("1 Hour", "%{count} Hours", 12)}
-                  </option>
-                  <option value="24" selected={@trail_duration == "24"}>
-                    {ngettext("1 Hour", "%{count} Hours", 24)}
-                  </option>
-                  <option value="48" selected={@trail_duration == "48"}>
-                    {ngettext("1 Hour", "%{count} Hours", 48)}
-                  </option>
-                  <option value="168" selected={@trail_duration == "168"}>
-                    {gettext("1 Week")}
-                  </option>
-                </select>
-              </form>
-            </div>
-
-            <!-- Historical Data -->
-            <div class="rounded-lg bg-gray-50 p-4 ring-1 ring-gray-950/5 dark:bg-gray-900/50 dark:ring-white/10">
-              <label
-                for="historical-hours"
-                class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400"
-              >
-                <svg
-                  class="h-3.5 w-3.5 text-amber-500"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                {gettext("Historical Data")}
-              </label>
-              <p id="historical-hours-hint" class="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                {gettext("How far back to load stored packets when the map moves.")}
-              </p>
-              <form id="historical-hours-form" phx-change="update_historical_hours">
-                <select
-                  id="historical-hours"
-                  name="historical_hours"
-                  aria-describedby="historical-hours-hint"
-                  class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
-                >
-                  <option value="1" selected={@historical_hours == "1"}>
-                    {ngettext("1 Hour", "%{count} Hours", 1)}
-                  </option>
-                  <option value="3" selected={@historical_hours == "3"}>
-                    {ngettext("1 Hour", "%{count} Hours", 3)}
-                  </option>
-                  <option value="6" selected={@historical_hours == "6"}>
-                    {ngettext("1 Hour", "%{count} Hours", 6)}
-                  </option>
-                  <option value="12" selected={@historical_hours == "12"}>
-                    {ngettext("1 Hour", "%{count} Hours", 12)}
-                  </option>
-                  <option value="24" selected={@historical_hours == "24"}>
-                    {ngettext("1 Hour", "%{count} Hours", 24)}
-                  </option>
-                </select>
-              </form>
-            </div>
-
-            <!-- Live feed heartbeat: proof the stream is actually flowing. -->
-            <div class="flex items-baseline justify-between gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
-              <div class="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                {gettext("Last Update")}
-              </div>
-              <div class="text-right text-xs text-gray-600 dark:text-gray-300">
-                <%= if @last_update_at do %>
-                  <span class="font-mono font-medium">{time_ago_in_words(@last_update_at)}</span>
-                  <span class="font-mono text-gray-400 dark:text-gray-500">
-                    ({Calendar.strftime(@last_update_at, "%H:%M UTC")})
-                  </span>
-                <% else %>
-                  <span class="font-mono text-gray-400">--</span>
-                <% end %>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    """
-  end
+  # Fallback path: only reached when PacketBatcher is not running (e.g., during
+  # batcher restart window). In normal operation, packets route through the batcher.
+  # (Moved to LivePackets.apply_single/2 — see LivePackets.handle_packet/2.)
 
   # Clean up expired markers from visible_packets and client, but do not re-query the DB
   defp handle_cleanup_old_packets(socket) do
@@ -1158,14 +562,7 @@ defmodule AprsmeWeb.MapLive.Index do
     socket = assign(socket, :packet_age_threshold, threshold)
 
     # Partition visible_packets into kept and expired
-    {kept, expired_keys} =
-      Enum.reduce(socket.assigns.visible_packets, {%{}, []}, fn {key, packet}, {kept_acc, expired_acc} ->
-        if SharedPacketUtils.packet_within_time_threshold?(packet, threshold) do
-          {Map.put(kept_acc, key, packet), expired_acc}
-        else
-          {kept_acc, [key | expired_acc]}
-        end
-      end)
+    {kept, expired_keys} = LivePackets.expire_packets(socket.assigns.visible_packets, threshold)
 
     socket = DisplayManager.remove_markers_batch(socket, expired_keys)
 
@@ -1198,41 +595,6 @@ defmodule AprsmeWeb.MapLive.Index do
       Logger.debug("Skipping historical reload - conditions not met")
       {:noreply, socket}
     end
-  end
-
-  defp preferred_tracked_packet(nil, packet), do: packet
-
-  defp preferred_tracked_packet(current_packet, incoming_packet) do
-    cond do
-      CoordinateUtils.has_position_data?(incoming_packet) ->
-        incoming_packet
-
-      CoordinateUtils.has_position_data?(current_packet) ->
-        current_packet
-
-      newer_packet?(incoming_packet, current_packet) ->
-        incoming_packet
-
-      true ->
-        current_packet
-    end
-  end
-
-  defp newer_packet?(left, right) do
-    case {packet_received_at(left), packet_received_at(right)} do
-      {%DateTime{} = left_dt, %DateTime{} = right_dt} ->
-        DateTime.after?(left_dt, right_dt)
-
-      {%NaiveDateTime{} = left_dt, %NaiveDateTime{} = right_dt} ->
-        NaiveDateTime.after?(left_dt, right_dt)
-
-      _ ->
-        false
-    end
-  end
-
-  defp packet_received_at(packet) do
-    Map.get(packet, :received_at)
   end
 
   @impl true

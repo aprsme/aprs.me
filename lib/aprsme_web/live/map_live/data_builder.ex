@@ -94,7 +94,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       symbol_code = get_packet_field(packet, :symbol_code, ">")
 
       callsign = display_name(packet)
-      label = map_label(packet)
+      label = display_name(packet)
 
       raw_comment = get_packet_field(packet, :comment, "")
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
@@ -230,7 +230,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
     if is_weather do
       %{
-        callsign: map_label(packet),
+        callsign: display_name(packet),
         comment: nil,
         timestamp_dt: get_packet_received_at(packet),
         cache_buster: System.system_time(:millisecond),
@@ -256,7 +256,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
 
       %{
-        callsign: map_label(packet),
+        callsign: display_name(packet),
         comment: clean_comment,
         timestamp_dt: get_packet_received_at(packet),
         cache_buster: System.system_time(:millisecond),
@@ -321,7 +321,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
 
     %{
-      callsign: map_label(packet),
+      callsign: display_name(packet),
       callsign_group: display_name(packet),
       symbol_table_id: get_packet_field(packet, :symbol_table_id, "/"),
       symbol_code: get_packet_field(packet, :symbol_code, ">"),
@@ -502,11 +502,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   @spec display_name(map()) :: String.t()
   defp display_name(packet) do
     SharedPacketUtils.display_name(packet)
-  end
-
-  @spec map_label(map()) :: String.t()
-  defp map_label(packet) do
-    SharedPacketUtils.map_label(packet)
   end
 
   @spec has_weather_packets?(String.t()) :: boolean()

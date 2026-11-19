@@ -26,6 +26,11 @@
   # guard in the && expression can't match binary(), but the function can receive nil in practice
   {"lib/aprsme_web/live/info_live/show.ex", :guard_fail},
 
+  # False positive: the fallback clauses (matches?/2 and tracking?/1 on nil)
+  # are defensive — callers pass only %TrackedCallsign{} today, but the specs
+  # allow nil and the clauses guard the contract
+  {"lib/aprsme_web/live/shared/tracked_callsign.ex", :pattern_match},
+
   # Mix.Task PLT limitations: Mix.Task behaviour types and Mix.shell/0 are not
   # available in the dialyzer PLT
   {"lib/mix/tasks/aprsme.user_role.ex"}

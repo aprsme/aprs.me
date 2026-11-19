@@ -109,8 +109,9 @@ defmodule AprsmeWeb.Live.Shared.ParamUtils do
   """
   @spec valid_callsign?(binary()) :: boolean()
   def valid_callsign?(callsign) when is_binary(callsign) do
-    # Basic callsign validation - alphanumeric with optional dash and suffix
-    String.match?(callsign, ~r/^[A-Z0-9]{1,6}(-[A-Z0-9]{1,2})?$/i)
+    # The strict AX.25 gate lives in Aprsme.Callsign; `routable_callsign?/1`
+    # below stays the separate URL-safety check.
+    Aprsme.Callsign.valid_ax25?(callsign)
   end
 
   def valid_callsign?(_), do: false

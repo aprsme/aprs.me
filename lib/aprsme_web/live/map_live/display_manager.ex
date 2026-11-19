@@ -5,6 +5,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
   import Phoenix.Component, only: [assign: 3]
 
+  alias Aprsme.Callsign
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.PacketUtils
@@ -148,10 +149,8 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
   defp tracked_live_packets(packets, tracked) do
     Enum.filter(packets, fn packet ->
-      case PacketUtils.get_packet_field(packet, :sender) do
-        sender when is_binary(sender) -> String.upcase(sender) == tracked
-        _ -> false
-      end
+      sender = PacketUtils.get_packet_field(packet, :sender)
+      Callsign.matches?(sender, tracked, :exact)
     end)
   end
 
@@ -302,7 +301,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
         false
 
       received_at ->
-        String.upcase(sender) == String.upcase(callsign) &&
+        Callsign.matches?(sender, callsign, :exact) &&
           DateTime.compare(received_at, threshold) != :lt
     end
   end

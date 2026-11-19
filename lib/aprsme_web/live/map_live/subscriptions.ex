@@ -4,9 +4,10 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   Extracted from Index to reduce module size.
   """
 
-  import Phoenix.Component, only: [assign: 2]
+  import Phoenix.Component, only: [assign: 2, assign: 3]
   import Phoenix.LiveView, only: [connected?: 1, put_flash: 3]
 
+  alias AprsmeWeb.Live.Shared.ViewportSubscription
   alias Phoenix.LiveView.Socket
   alias Phoenix.PubSub
 
@@ -39,36 +40,13 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   @spec update_viewport(Socket.t(), map()) :: :ok | nil
   def update_viewport(socket, map_bounds) do
     if socket.assigns[:spatial_client_id] do
-      update_or_re_register(socket.assigns.spatial_client_id, map_bounds)
-    end
-  end
+      case ViewportSubscription.update_viewport(socket.assigns.spatial_client_id, map_bounds, resubscribe: true) do
+        :ok ->
+          :ok
 
-  defp update_or_re_register(client_id, map_bounds) do
-    case Aprsme.SpatialPubSub.update_viewport(client_id, map_bounds) do
-      :ok ->
-        :ok
-
-      {:error, :not_registered} ->
-        re_register_viewport(client_id, map_bounds)
-
-      {:error, reason} ->
-        Logger.warning("Spatial viewport update failed: #{inspect(reason)}")
-    end
-  end
-
-  # Registers a view that SpatialPubSub does not know: either its initial
-  # registration failed (see do_setup/3) or SpatialPubSub restarted and lost it.
-  # The topic is derived from the client id, so in the restart case this process
-  # is already subscribed; unsubscribing first keeps the subscription single
-  # instead of delivering every packet twice.
-  defp re_register_viewport(client_id, map_bounds) do
-    case Aprsme.SpatialPubSub.register_viewport(client_id, map_bounds) do
-      {:ok, spatial_topic} ->
-        :ok = PubSub.unsubscribe(Aprsme.PubSub, spatial_topic)
-        PubSub.subscribe(Aprsme.PubSub, spatial_topic)
-
-      {:error, reason} ->
-        Logger.warning("Spatial re-register failed: #{inspect(reason)}")
+        {:error, reason} ->
+          Logger.warning("Spatial viewport update failed: #{inspect(reason)}")
+      end
     end
   end
 
@@ -92,7 +70,7 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
       end
 
     # Generate a unique client ID for this LiveView instance
-    client_id = "liveview_#{System.unique_integer([:positive])}"
+    client_id = ViewportSubscription.mint_client_id("liveview_")
 
     # Draining views are not counted against the node, and unregister_connection
     # in teardown mirrors that.
@@ -108,16 +86,17 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
     # The client id is assigned even when registration fails: update_viewport/2
     # retries registration (and the topic subscription) on the next viewport
     # change instead of leaving the view without live packets for good.
-    case Aprsme.SpatialPubSub.register_viewport(client_id, initial_bounds) do
-      {:ok, spatial_topic} ->
-        :ok = PubSub.subscribe(Aprsme.PubSub, spatial_topic)
+    socket =
+      case ViewportSubscription.subscribe_viewport(socket, client_id, initial_bounds, :spatial_client_id) do
+        {:ok, socket} ->
+          socket
 
-      {:error, reason} ->
-        Logger.warning("Spatial registration failed: #{inspect(reason)}")
-    end
+        {:error, reason, socket} ->
+          Logger.warning("Spatial registration failed: #{inspect(reason)}")
+          assign(socket, :spatial_client_id, client_id)
+      end
 
     assign(socket,
-      spatial_client_id: client_id,
       connection_draining: draining?,
       cleanup_timer: cleanup_timer
     )

@@ -80,4 +80,65 @@ defmodule Aprsme.Callsign do
   end
 
   def extract_parts(_callsign), do: {"", "0"}
+
+  @doc """
+  Whether a packet's callsign field matches a tracked pattern.
+
+  Two matching rules exist in the codebase and are kept as explicit variants:
+
+    * `:exact` — the web map's tracked-callsign display. The packet's
+      `:sender` must equal the tracked callsign after normalization. An
+      untracked (`""`/`nil`) pattern never matches.
+
+    * `:base_or_prefix` — the mobile channel's live filter. A tracked
+      pattern containing `*` matches any callsign starting with the literal
+      prefix; otherwise the packet matches when its callsign equals the
+      pattern or extends it with an SSID (`TRACKED-1` matches `TRACKED`).
+      A pattern that reduces to an empty literal prefix never matches.
+
+  Both inputs are normalized (trimmed, upcased) before comparison, so raw
+  packet senders and user-typed patterns compare consistently.
+  """
+  @spec matches?(term(), term(), :exact | :base_or_prefix) :: boolean()
+  def matches?(packet_callsign, tracked, :exact) do
+    case normalize(packet_callsign) do
+      "" -> false
+      normalized -> normalized == normalize(tracked)
+    end
+  end
+
+  def matches?(packet_callsign, tracked, :base_or_prefix) do
+    packet = normalize(packet_callsign)
+    pattern = normalize(tracked)
+
+    cond do
+      packet == "" or pattern == "" -> false
+      String.contains?(pattern, "*") -> prefix_match?(packet, pattern)
+      true -> packet == pattern or String.starts_with?(packet, pattern <> "-")
+    end
+  end
+
+  defp prefix_match?(packet, pattern) do
+    prefix = pattern |> String.split("*", parts: 2) |> hd()
+
+    prefix != "" and String.starts_with?(packet, prefix)
+  end
+
+  @doc """
+  Whether `callsign` is a well-formed AX.25-style identifier: 1-6
+  alphanumerics, optionally followed by a `-` and a 1-2 character SSID.
+
+  This is the stricter gate the map's track/search forms apply — narrower
+  than `valid?/1`, which accepts the broader transport-safe identifier set
+  (long tactical names, object names) that APRS-IS actually carries. Case is
+  normalized before matching.
+  """
+  @spec valid_ax25?(term()) :: boolean()
+  def valid_ax25?(callsign) when is_binary(callsign) do
+    callsign
+    |> normalize()
+    |> String.match?(~r/^[A-Z0-9]{1,6}(-[A-Z0-9]{1,2})?$/)
+  end
+
+  def valid_ax25?(_callsign), do: false
 end

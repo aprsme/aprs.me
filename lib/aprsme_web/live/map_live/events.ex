@@ -15,6 +15,7 @@ defmodule AprsmeWeb.MapLive.Events do
   alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
+  alias AprsmeWeb.Live.Shared.TrackedCallsign
   alias AprsmeWeb.MapLive.BoundsUpdater
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.DisplayManager
@@ -198,17 +199,11 @@ defmodule AprsmeWeb.MapLive.Events do
   # first would poison every later URL update. Same contract as the search box.
   defp track_validated_callsign(callsign, socket) do
     if ParamUtils.valid_callsign?(callsign) do
-      other_ssids = Packets.get_other_ssids(callsign)
-      latest_packet = Packets.get_latest_packet_for_callsign(callsign)
+      socket = TrackedCallsign.apply(socket, TrackedCallsign.fetch(callsign))
 
       socket =
         socket
-        |> assign(
-          tracked_callsign: callsign,
-          other_ssids: other_ssids,
-          tracked_callsign_latest_packet: latest_packet
-        )
-        |> zoom_to_latest_packet(latest_packet)
+        |> zoom_to_latest_packet(socket.assigns.tracked_callsign_latest_packet)
         |> push_event("set_tracked_callsign", %{callsign: callsign})
         |> DisplayManager.reload_historical_packets()
 

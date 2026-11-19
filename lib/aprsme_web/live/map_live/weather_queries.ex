@@ -1,4 +1,4 @@
-defmodule AprsmeWeb.MapLive.PacketUtils do
+defmodule AprsmeWeb.MapLive.WeatherQueries do
   @moduledoc """
   Map-specific packet utilities. Provides weather-check queries against the
   database and a convenience wrapper for weather field display.

@@ -1,6 +1,11 @@
-defmodule AprsmeWeb.Live.SharedPacketHandler do
+defmodule Aprsme.DeviceEnrichment do
   @moduledoc """
-  Shared device-info enrichment for packets rendered by LiveView modules.
+  Device-info enrichment for packets rendered by LiveView modules.
+
+  Lives in the `aprsme` context (not `aprsme_web`) because it is a pure
+  domain concern — it reads `Aprsme.DeviceCache` and writes four packet
+  fields — and both web consumers (info show, packets callsign view) used to
+  reach across the context boundary for it.
   """
 
   alias Aprsme.DeviceCache
@@ -23,6 +28,7 @@ defmodule AprsmeWeb.Live.SharedPacketHandler do
   @doc """
   Batch enrich multiple packets with device info for better performance.
   """
+  @spec enrich_packets_with_device_info([map()]) :: [map()]
   def enrich_packets_with_device_info(packets) when is_list(packets) do
     # Get unique device identifiers from all packets
     device_identifiers =

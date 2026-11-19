@@ -18,7 +18,7 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
   @doc """
   Check if a packet is within the specified bounds.
   """
-  @spec within_bounds?(map() | struct() | tuple(), map()) :: boolean()
+  @spec within_bounds?({number(), number()} | map(), map()) :: boolean()
   def within_bounds?({lat, lon}, bounds) when is_number(lat) and is_number(lon) do
     check_coordinate_bounds(lat, lon, bounds)
   end
@@ -75,8 +75,8 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
     %{
       north: clamp_latitude(center.lat + lat_offset),
       south: clamp_latitude(center.lat - lat_offset),
-      east: wrap_longitude(center.lng + lng_offset),
-      west: wrap_longitude(center.lng - lng_offset)
+      east: Aprsme.Bounds.normalize_longitude(center.lng + lng_offset),
+      west: Aprsme.Bounds.normalize_longitude(center.lng - lng_offset)
     }
   end
 
@@ -84,16 +84,9 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
 
   defp clamp_latitude(lat) when is_number(lat), do: lat |> max(-90.0) |> min(90.0)
 
-  # Fold an out-of-range longitude back into [-180, 180]. The generated spans
-  # are always well under 360 degrees, so wrapping preserves the viewport's
-  # width and only changes which side of the antimeridian each edge sits on.
-  defp wrap_longitude(lng) when is_number(lng) and lng >= -180.0 and lng <= 180.0, do: lng
-
-  defp wrap_longitude(lng) when is_number(lng) do
-    shifted = :math.fmod(lng + 180.0, 360.0)
-    positive = if shifted < 0.0, do: shifted + 360.0, else: shifted
-    positive - 180.0
-  end
+  # Longitude wrapping for generated bounds is delegated to
+  # Aprsme.Bounds.normalize_longitude/1 (used in
+  # calculate_bounds_from_center_and_zoom/2 above).
 
   defp compare_bounds_maps(b1, b2) do
     Enum.all?([:north, :south, :east, :west], fn key ->
@@ -101,27 +94,10 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtils do
     end)
   end
 
-  defp check_coordinate_bounds(nil, _, _), do: false
-  defp check_coordinate_bounds(_, nil, _), do: false
-
   defp check_coordinate_bounds(lat, lon, bounds) do
-    # Check latitude bounds (straightforward)
-    lat_in_bounds = lat >= bounds.south && lat <= bounds.north
-
-    # Check longitude bounds (handle potential wrapping)
-    lng_in_bounds = check_longitude_bounds(lon, bounds.west, bounds.east)
-
-    lat_in_bounds && lng_in_bounds
-  end
-
-  defp check_longitude_bounds(lon, west, east) when west <= east do
-    # Normal case: bounds don't cross antimeridian
-    lon >= west && lon <= east
-  end
-
-  defp check_longitude_bounds(lon, west, east) do
-    # Bounds cross antimeridian (e.g., west=170, east=-170)
-    lon >= west || lon <= east
+    # Latitude and longitude membership — including the antimeridian wrap —
+    # live in Aprsme.Bounds so every consumer shares one definition.
+    Aprsme.Bounds.point_in_bounds?(lat, lon, bounds)
   end
 
   defp calculate_degrees_per_pixel(zoom) when zoom >= 15, do: 0.000005

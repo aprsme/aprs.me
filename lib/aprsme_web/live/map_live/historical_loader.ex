@@ -283,31 +283,18 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   end
 
   defp query_historical_packets(query_params, batch_offset) do
-    packets_module = Application.get_env(:aprsme, :packets_module, Packets)
+    params = build_query_params(query_params)
+    Logger.debug("HistoricalLoader: Querying packets with params: #{inspect(params)}")
 
-    try do
-      if packets_module == Packets do
-        params = build_query_params(query_params)
-        Logger.debug("HistoricalLoader: Querying packets with params: #{inspect(params)}")
+    recent_packets = Packets.get_recent_packets_for_map(params)
+    Logger.debug("HistoricalLoader: Got #{length(recent_packets)} packets")
 
-        recent_packets = Packets.get_recent_packets_for_map(params)
-        Logger.debug("HistoricalLoader: Got #{length(recent_packets)} packets")
-
-        maybe_include_latest_packet(recent_packets, query_params.callsign, batch_offset)
-      else
-        # Fallback for testing
-        packets_module.get_recent_packets(%{
-          bounds: query_params.bounds,
-          limit: query_params.limit,
-          cursor: query_params.cursor
-        })
-      end
-    rescue
-      error ->
-        Logger.error("Error loading historical packets: #{inspect(error)}")
-        send(self(), {:show_error, "Failed to load historical data. Please try again."})
-        []
-    end
+    maybe_include_latest_packet(recent_packets, query_params.callsign, batch_offset)
+  rescue
+    error ->
+      Logger.error("Error loading historical packets: #{inspect(error)}")
+      send(self(), {:show_error, "Failed to load historical data. Please try again."})
+      []
   end
 
   defp build_query_params(query_params) do

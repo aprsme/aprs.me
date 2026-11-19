@@ -219,11 +219,19 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
   end
 
   @doc """
-  Returns the display name for a packet.
+  Get the display name for a packet.
 
-  For APRS objects, returns the object_name.
-  For APRS items, returns the item_name.
-  Otherwise, falls back to the sender callsign.
+  For APRS objects, returns the object_name. For APRS items, returns the
+  item_name. Otherwise, falls back to the sender callsign.
+
+  For objects and items, show the object/item name to distinguish them from
+  the station that created them. For example, a repeater object should show
+  the repeater name, not the station that's reporting it.
+
+  Keyed off the name fields rather than `data_type`: the map query selects
+  `object_name`/`item_name` but not `data_type`, and falling back to the
+  sender there would label every object a gateway beacons with the gateway's
+  own callsign, stacking them all on one label.
   """
   @spec display_name(map()) :: String.t()
   def display_name(packet) do
@@ -236,23 +244,6 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
       true -> get_packet_field(packet, :sender, "")
     end
   end
-
-  @doc """
-  Get the map label for a packet.
-
-  For objects and items, show the object/item name to distinguish them from
-  the station that created them. For example, a repeater object should show
-  the repeater name, not the station that's reporting it.
-
-  For position packets, show the sender callsign.
-
-  Keyed off the name fields rather than `data_type`: the map query selects
-  `object_name`/`item_name` but not `data_type`, and falling back to the
-  sender there would label every object a gateway beacons with the gateway's
-  own callsign, stacking them all on one label.
-  """
-  @spec map_label(map()) :: String.t()
-  def map_label(packet), do: display_name(packet)
 
   defp non_empty_string?(value) when is_binary(value), do: String.trim(value) != ""
   defp non_empty_string?(_), do: false

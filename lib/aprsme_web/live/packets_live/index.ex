@@ -4,6 +4,7 @@ defmodule AprsmeWeb.PacketsLive.Index do
   use Gettext, backend: AprsmeWeb.Gettext
 
   alias Aprsme.EncodingUtils
+  alias AprsmeWeb.Live.Shared.PacketBuffer
 
   require Logger
 
@@ -28,8 +29,7 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
     {:ok,
      socket
-     |> put_private(:packet_buffer, [])
-     |> put_private(:flush_timer, nil)
+     |> PacketBuffer.init()
      |> put_private(:last_announce_at, nil)
      |> assign(:page_title, gettext("Live packets"))
      |> assign(:packet_count, 0)
@@ -44,37 +44,32 @@ defmodule AprsmeWeb.PacketsLive.Index do
     # Buffer in socket.private to avoid triggering a rerender on every packet.
     # A periodic flush timer drains the buffer and batch-inserts into the stream,
     # which keeps client-side morphdom from being overwhelmed during high-traffic bursts.
-    socket = update_in(socket.private.packet_buffer, &[payload | &1])
-    socket = ensure_flush_timer(socket)
-    {:noreply, socket}
+    {:noreply, PacketBuffer.enqueue(socket, payload, @flush_interval_ms)}
   end
 
   @impl true
   def handle_info(:flush_packets, socket) do
-    packets = Enum.reverse(socket.private.packet_buffer)
-    socket = put_private(socket, :packet_buffer, [])
-    socket = put_private(socket, :flush_timer, nil)
+    {:noreply,
+     PacketBuffer.flush(socket, fn socket, packets ->
+       # Batch insert all accumulated packets into the stream. Processing
+       # newest-first with at: 0 preserves descending-chronological order, and the
+       # positive :limit tells LiveView to keep only the first @max_stream_size
+       # rows. The bound has to be expressed as an insert option: a LiveStream is
+       # only enumerable from a template for-comprehension, so the stream cannot be
+       # listed and trimmed from handle_info.
+       socket =
+         Enum.reduce(packets, socket, fn payload, s ->
+           sanitized = EncodingUtils.sanitize_packet(payload)
+           stream_insert(s, :packets, sanitized, at: 0, limit: @max_stream_size)
+         end)
 
-    # Batch insert all accumulated packets into the stream. Processing
-    # newest-first with at: 0 preserves descending-chronological order, and the
-    # positive :limit tells LiveView to keep only the first @max_stream_size
-    # rows. The bound has to be expressed as an insert option: a LiveStream is
-    # only enumerable from a template for-comprehension, so the stream cannot be
-    # listed and trimmed from handle_info.
-    socket =
-      Enum.reduce(packets, socket, fn payload, s ->
-        sanitized = EncodingUtils.sanitize_packet(payload)
-        stream_insert(s, :packets, sanitized, at: 0, limit: @max_stream_size)
-      end)
+       # Track the visible row count for the page's aria-live status region. The
+       # stream itself only carries pending inserts between renders, so it cannot
+       # be counted directly.
+       socket = update(socket, :packet_count, &min(&1 + length(packets), @max_stream_size))
 
-    # Track the visible row count for the page's aria-live status region. The
-    # stream itself only carries pending inserts between renders, so it cannot
-    # be counted directly.
-    socket = update(socket, :packet_count, &min(&1 + length(packets), @max_stream_size))
-
-    socket = maybe_announce_count(socket)
-
-    {:noreply, socket}
+       maybe_announce_count(socket)
+     end)}
   end
 
   # Refresh the announced count at most once every 5s regardless of flush rate.
@@ -88,15 +83,6 @@ defmodule AprsmeWeb.PacketsLive.Index do
       |> assign(:announced_packet_count, socket.assigns.packet_count)
     else
       socket
-    end
-  end
-
-  defp ensure_flush_timer(socket) do
-    if socket.private.flush_timer do
-      socket
-    else
-      timer = Process.send_after(self(), :flush_packets, @flush_interval_ms)
-      put_private(socket, :flush_timer, timer)
     end
   end
 
