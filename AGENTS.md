@@ -163,3 +163,17 @@ The project uses ExUnit with database sandboxing; aliases ensure `ecto.create` a
 
 ## Commit & Pull Request Guidelines
 Commit history favors short, imperative subjects with optional Conventional Commit prefixes (`fix:`, `refactor:`). Keep each commit focused, formatted, and passing the suite. PRs should outline the change, reference related issues, note DB or config impacts, and include screenshots or logs for UI-facing updates. Confirm that formatting, tests, and static analysis commands above complete successfully before requesting review.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as Forgejo issues on git.mcintire.me (repo `graham/aprs.me`), accessed via the mounted Forgejo MCP tools. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical label vocabulary. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
