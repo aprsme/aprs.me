@@ -231,7 +231,10 @@ spec:
               memory: "512Mi"
               cpu: "500m"
             limits:
-              memory: "1Gi"
+              # Live usage sits at ~975Mi against a 1Gi limit and the pod was
+              # being OOMKilled (see infra#209). The BEAM's footprint grows with
+              # the packet rate and the ETS caches; 2Gi gives it headroom.
+              memory: "2Gi"
           startupProbe:
             httpGet:
               path: /startup
