@@ -165,7 +165,7 @@ defmodule Aprsme.PacketProducer do
 
         :telemetry.execute(
           [:aprsme, :packet_producer, :backpressure],
-          %{buffer_size: size},
+          %{count: 1, buffer_size: size},
           %{action: :activate}
         )
 
@@ -189,7 +189,7 @@ defmodule Aprsme.PacketProducer do
 
     :telemetry.execute(
       [:aprsme, :packet_producer, :backpressure],
-      %{buffer_size: size},
+      %{count: 1, buffer_size: size},
       %{action: :deactivate}
     )
 

@@ -221,6 +221,45 @@ defmodule Aprsme.PacketProducerBackpressureTest do
     end
   end
 
+  describe "backpressure telemetry" do
+    test "activation and deactivation carry the count measurement the counters read" do
+      test_pid = self()
+      handler_id = "bp-test-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler_id,
+        [:aprsme, :packet_producer, :backpressure],
+        fn _event, measurements, metadata, _config ->
+          send(test_pid, {:bp_event, measurements, metadata})
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      buffer = build_queue(799)
+      state = base_state(800, 300, buffer: buffer, buffer_size: 799)
+
+      {:noreply, [], state} =
+        PacketProducer.handle_cast({:packet, %{sender: "TRIGGER"}}, state)
+
+      assert_received {:bp_event, %{count: 1, buffer_size: 800}, %{action: :activate}}
+
+      # Buffer at 301, demand of 2 drains to 299 (below low_water 300).
+      buffer = build_queue(301)
+
+      state = %{
+        state
+        | buffer: buffer,
+          buffer_size: 301
+      }
+
+      {:noreply, _events, _state} = PacketProducer.handle_demand(2, state)
+
+      assert_received {:bp_event, %{count: 1, buffer_size: 299}, %{action: :deactivate}}
+    end
+  end
+
   # Helper to build a queue of N dummy packets
   defp build_queue(n) do
     Enum.reduce(1..n, :queue.new(), fn i, q ->
