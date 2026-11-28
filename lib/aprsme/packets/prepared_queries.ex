@@ -171,6 +171,11 @@ defmodule Aprsme.Packets.PreparedQueries do
     base_query =
       from(p in Packet,
         where: p.has_position == true,
+        # Object and item packets carry the object's position, not the
+        # beaconing station's: including them would place the station at
+        # wherever it parked an object.
+        where: p.is_object == false,
+        where: p.is_item == false,
         where: p.received_at >= ^cutoff_time,
         where: not is_nil(p.location),
         where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),

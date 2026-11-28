@@ -283,6 +283,39 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       assert "INSIDE-1" in callsigns
       refute "OUTSIDE-1" in callsigns
     end
+
+    test "an object packet does not move the beaconing station onto the object's position" do
+      # The station's own position, ~130km from the query point.
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OBJBEACON-10",
+          base_callsign: "OBJBEACON",
+          ssid: "10",
+          lat: Decimal.new("33.9000"),
+          lon: Decimal.new("-96.9000"),
+          received_at: DateTime.shift(DateTime.utc_now(), minute: -10)
+        })
+
+      # A newer object beacon parked right next to the query point. Being the
+      # newest positioned packet it would otherwise win the DISTINCT ON.
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OBJBEACON-10",
+          base_callsign: "OBJBEACON",
+          ssid: "10",
+          is_object: true,
+          object_name: "146.94-TX",
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100")
+        })
+
+      result = PreparedQueries.get_nearby_stations_knn(33.0, -96.0, nil, %{limit: 5})
+
+      [station] = Enum.filter(result, &(&1.callsign == "OBJBEACON-10"))
+      # The distance reflects the station's own far position, not the ~1km
+      # object position.
+      assert station.distance > 50_000
+    end
   end
 
   describe "get_latest_positions_for_callsigns/1" do
