@@ -343,3 +343,42 @@ jobs:
             .
           docker push "git.mcintire.me/graham/aprs.me:${{ steps.tag.outputs.tag }}"
           docker push "git.mcintire.me/graham/aprs.me:latest"
+
+      # The manifest's image tag is the source of truth for anyone applying
+      # k8s/ by hand or recreating the ArgoCD Application, so keep it naming
+      # the image this job just shipped. The bump branches from the latest
+      # origin/main rather than the triggering commit so a racing push never
+      # produces a stale manifest. The push goes out with the workflow token
+      # that actions/checkout persisted, and Forgejo never triggers workflows
+      # for changes authored with that token, so the bump commit cannot
+      # retrigger CI. Keep it on that token: pushing with a PAT instead would
+      # rerun the whole workflow on every bump.
+      - name: Write the tag back to the manifest
+        env:
+          IMAGE: git.mcintire.me/graham/aprs.me:${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "aprs-ci"
+          git config user.email "ci@mcintire.me"
+          git fetch --depth 1 origin main
+          git checkout -B bump-image-tag FETCH_HEAD
+          sed -i \
+            "s|git\.mcintire\.me/graham/aprs\.me:[A-Za-z0-9._-]*|git.mcintire.me/graham/aprs.me:${{ steps.tag.outputs.tag }}|g" \
+            k8s/deployment.yaml
+          # sed exits 0 even when its pattern matches nothing, so prove every
+          # image reference now names the pushed tag before treating "no diff"
+          # as "already current".
+          refs="$(grep -oE 'git\.mcintire\.me/graham/aprs\.me:[A-Za-z0-9._-]*' k8s/deployment.yaml | sort -u || true)"
+          if [ "$refs" != "$IMAGE" ]; then
+            echo "::error::k8s/deployment.yaml does not name only $IMAGE (found: ${refs:-nothing})"
+            exit 1
+          fi
+          git add k8s/deployment.yaml
+          if git diff --cached --quiet; then
+            echo "manifest already at ${{ steps.tag.outputs.tag }}"
+          else
+            git commit -m "chore(deploy): bump image tag to ${{ steps.tag.outputs.tag }}"
+            git push origin HEAD:main || {
+              git pull --rebase origin main && git push origin HEAD:main
+            }
+          fi

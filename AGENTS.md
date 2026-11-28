@@ -24,7 +24,7 @@ mix credo --strict
 mix dialyzer
 ```
 
-A Nix dev shell is available (`flake.nix` / `shell.nix`). Deployment is Kubernetes via ArgoCD (`k8s/`); image tags are picked up automatically, no manifest commits needed.
+A Nix dev shell is available (`flake.nix` / `shell.nix`). Deployment is Kubernetes via ArgoCD (`k8s/`); the build job writes each pushed image tag back to `k8s/deployment.yaml` itself, so never hand-edit the tag there.
 
 ## Architecture
 

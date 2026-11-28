@@ -23,7 +23,7 @@ Ready to run in production? Please [check our deployment guides](https://hexdocs
 
 ## Deployment
 
-This application is deployed to a Kubernetes cluster using ArgoCD. The Kubernetes manifests are in the `k8s/` directory and are reconciled automatically when changes are pushed to the main branch. New container image tags are picked up by `argocd-image-updater` (no commits to `k8s/deployment.yaml` required).
+This application is deployed to a Kubernetes cluster using ArgoCD. The Kubernetes manifests are in the `k8s/` directory and are reconciled automatically when changes are pushed to the main branch. New container image tags are picked up by `argocd-image-updater`, and the build job also writes each pushed tag back to `k8s/deployment.yaml`, so the manifest always names a deployable image.
 
 ## Learn more
 
