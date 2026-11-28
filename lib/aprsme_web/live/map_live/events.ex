@@ -95,16 +95,11 @@ defmodule AprsmeWeb.MapLive.Events do
     trail_hours = SharedPacketUtils.parse_trail_duration(socket.assigns.trail_duration)
     socket = push_event(socket, "update_trail_duration", %{duration_hours: trail_hours})
 
-    default_center = UrlParams.default_center()
-
-    socket =
-      if socket.assigns.map_center.lat == default_center.lat and
-           socket.assigns.map_center.lng == default_center.lng do
-        socket
-      else
-        Navigation.zoom_to_current_location(socket)
-      end
-
+    # The client already opened at the mount-provided center and zoom (and
+    # reports its current view via update_map_state), so map_ready must not
+    # animate back to the server's stored center. After a reconnect that
+    # center is stale and the push would jump the map to where it was when
+    # the connection dropped.
     socket =
       if socket.assigns.tracked_callsign != "" and socket.assigns.tracked_callsign_latest_packet do
         packet = socket.assigns.tracked_callsign_latest_packet

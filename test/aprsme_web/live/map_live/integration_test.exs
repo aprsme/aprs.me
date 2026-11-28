@@ -268,6 +268,17 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render_hook(view, "clear_and_reload_markers", %{})
     end
 
+    test "map_ready does not push a zoom_to_location at the stored center", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33&lng=-97&z=12", on_error: :warn)
+
+      # The client opens at the mount-provided center and zoom already; a
+      # zoom_to_location push here would animate the map back to stale
+      # coordinates after a reconnect.
+      render_hook(view, "map_ready", %{})
+
+      refute_push_event(view, "zoom_to_location", %{})
+    end
+
     test "update_map_state with center and zoom", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})

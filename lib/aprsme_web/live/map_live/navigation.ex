@@ -112,16 +112,4 @@ defmodule AprsmeWeb.MapLive.Navigation do
     |> LiveView.push_event("zoom_to_location", %{lat: lat, lng: lng, zoom: zoom})
     |> DisplayManager.apply_zoom_change(old_zoom, zoom)
   end
-
-  @doc """
-  Zoom to current location stored in socket.
-  """
-  @spec zoom_to_current_location(Socket.t()) :: Socket.t()
-  def zoom_to_current_location(socket) do
-    LiveView.push_event(socket, "zoom_to_location", %{
-      lat: socket.assigns.map_center.lat,
-      lng: socket.assigns.map_center.lng,
-      zoom: socket.assigns.map_zoom
-    })
-  end
 end
