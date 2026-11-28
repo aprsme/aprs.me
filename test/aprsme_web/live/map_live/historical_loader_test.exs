@@ -11,6 +11,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
   alias Aprsme.PacketsFixtures
   alias Aprsme.Repo
   alias AprsmeWeb.MapLive.HistoricalLoader
+  alias AprsmeWeb.MapLive.Index
   alias Ecto.Adapters.SQL.Sandbox
   alias Phoenix.LiveView.Socket
 
@@ -931,6 +932,97 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
       socket = HistoricalLoader.load_historical_batch(socket, 1, 1)
       refute Enum.any?(packets_for_batch(socket, 1), &(&1["callsign_group"] == "STILL-1"))
+    end
+  end
+
+  describe "history marker expiry" do
+    test "cleanup sweep removes pushed history markers older than the trail window" do
+      now = DateTime.utc_now()
+
+      # A 6-hour history window loads a packet the 1-hour trail window then
+      # expires on the next sweep.
+      PacketsFixtures.packet_fixture(%{
+        sender: "AGED-1",
+        lat: @packet_coords.lat,
+        lon: @packet_coords.lon,
+        received_at: DateTime.shift(now, hour: -3)
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "FRESH-1",
+        lat: @packet_coords.lat,
+        lon: @packet_coords.lon,
+        received_at: DateTime.shift(now, minute: -30)
+      })
+
+      socket =
+        build_socket(%{
+          map_bounds: @map_bounds,
+          map_zoom: 12,
+          total_batches: 4,
+          historical_hours: "6",
+          trail_duration: "1",
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      socket = HistoricalLoader.load_historical_batch(socket, 0, 1)
+
+      batch0 = packets_for_batch(socket, 0)
+      aged_id = Enum.find_value(batch0, &if(current_marker?(&1, "AGED-1"), do: &1["id"]))
+      fresh_id = Enum.find_value(batch0, &if(current_marker?(&1, "FRESH-1"), do: &1["id"]))
+      assert aged_id && fresh_id
+
+      {:noreply, socket} = Index.handle_info(:cleanup_old_packets, socket)
+
+      push_events = get_in(socket.private, [:live_temp, :push_events]) || []
+
+      removed_ids =
+        Enum.find_value(push_events, [], fn
+          ["remove_markers_batch", %{ids: ids}] -> ids
+          _ -> nil
+        end)
+
+      assert aged_id in removed_ids
+      refute fresh_id in removed_ids
+    end
+
+    test "clearing history markers also forgets their tracked ids" do
+      seed_packet(%{sender: "PAN-1"})
+
+      socket =
+        build_socket(%{
+          map_bounds: @map_bounds,
+          map_zoom: 12,
+          total_batches: 4,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      socket = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert map_size(socket.assigns.historical_marker_times) > 0
+
+      socket = HistoricalLoader.clear_historical_markers(socket)
+
+      assert socket.assigns.historical_marker_times == %{}
+      assert pushed_event?(socket, "clear_historical_packets")
+    end
+
+    test "a pan that clears the map does not keep the previous window's ids" do
+      socket =
+        build_socket(%{
+          map_bounds: @map_bounds,
+          historical_marker_times: %{"hist_old_1" => System.system_time(:millisecond)},
+          initial_historical_completed: true,
+          initial_bounds_loaded: true,
+          needs_initial_historical_load: false,
+          map_ready: true
+        })
+
+      {:noreply, socket} = Index.handle_info(:reload_historical_packets, socket)
+
+      refute Map.has_key?(socket.assigns.historical_marker_times, "hist_old_1")
+      assert pushed_event?(socket, "clear_historical_packets")
     end
   end
 end

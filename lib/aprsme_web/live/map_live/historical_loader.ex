@@ -469,11 +469,41 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   end
 
   defp push_historical_batch(socket, packet_data_list, batch_offset, is_final_batch) do
-    LiveView.push_event(socket, "add_historical_packets_batch", %{
+    socket
+    |> record_historical_markers(packet_data_list)
+    |> LiveView.push_event("add_historical_packets_batch", %{
       packets: packet_data_list,
       batch: batch_offset,
       is_final: is_final_batch
     })
+  end
+
+  @doc """
+  Tell the client to drop its history markers and forget the ids tracked for
+  expiry. The two must happen together: the client discards the markers, so
+  keeping their ids would grow `:historical_marker_times` on every pan and
+  make the cleanup sweep push removals for markers that are long gone.
+  """
+  @spec clear_historical_markers(Socket.t()) :: Socket.t()
+  def clear_historical_markers(socket) do
+    socket
+    |> LiveView.push_event("clear_historical_packets", %{})
+    |> assign(:historical_marker_times, %{})
+  end
+
+  # History markers never land in visible_packets, so the periodic cleanup
+  # sweep would never expire them. Track each pushed marker's id and timestamp
+  # here; the sweep removes ids older than the trail window.
+  defp record_historical_markers(socket, packet_data_list) do
+    times =
+      Enum.reduce(packet_data_list, Map.get(socket.assigns, :historical_marker_times, %{}), fn packet, acc ->
+        case {packet["id"], packet["timestamp"]} do
+          {id, ts} when is_binary(id) and is_integer(ts) -> Map.put(acc, id, ts)
+          _ -> acc
+        end
+      end)
+
+    assign(socket, :historical_marker_times, times)
   end
 
   @doc """

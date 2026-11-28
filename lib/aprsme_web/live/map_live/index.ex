@@ -543,7 +543,11 @@ defmodule AprsmeWeb.MapLive.Index do
     # Partition visible_packets into kept and expired
     {kept, expired_keys} = LivePackets.expire_packets(socket.assigns.visible_packets, threshold)
 
-    socket = DisplayManager.remove_markers_batch(socket, expired_keys)
+    # History markers are not in visible_packets; their pushed ids expire here
+    # on the same schedule so silent stations do not linger.
+    {socket, expired_history_ids} = expire_historical_markers(socket, threshold)
+
+    socket = DisplayManager.remove_markers_batch(socket, expired_keys ++ expired_history_ids)
 
     {:noreply, assign(socket, :visible_packets, kept)}
   end
@@ -557,6 +561,22 @@ defmodule AprsmeWeb.MapLive.Index do
     end
   end
 
+  # Marker ids pushed by HistoricalLoader live in :historical_marker_times as
+  # %{id => timestamp_ms}; entries older than the trail window come back as
+  # removal ids and drop off the tracking map.
+  defp expire_historical_markers(socket, threshold) do
+    threshold_ms = DateTime.to_unix(threshold, :millisecond)
+
+    {fresh, stale} =
+      socket.assigns
+      |> Map.get(:historical_marker_times, %{})
+      |> Enum.split_with(fn {_id, ts} -> ts >= threshold_ms end)
+
+    expired_ids = Enum.map(stale, &elem(&1, 0))
+
+    {assign(socket, :historical_marker_times, Map.new(fresh)), expired_ids}
+  end
+
   defp handle_reload_historical_packets(socket) do
     Logger.debug(
       "handle_reload_historical_packets called - map_ready: #{socket.assigns.map_ready}, map_bounds: #{inspect(socket.assigns.map_bounds)}"
@@ -564,7 +584,7 @@ defmodule AprsmeWeb.MapLive.Index do
 
     if socket.assigns.map_ready and socket.assigns.map_bounds do
       # Clear existing historical packets
-      socket = push_event(socket, "clear_historical_packets", %{})
+      socket = HistoricalLoader.clear_historical_markers(socket)
 
       # Start progressive loading using LiveView's efficient batching
       socket = HistoricalLoader.start_progressive_historical_loading(socket)
