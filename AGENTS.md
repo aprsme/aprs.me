@@ -18,7 +18,7 @@ mix test test/path/to/file_test.exs        # single file
 mix test test/path/to/file_test.exs:42     # single test by line
 mix test.watch               # rerun on file change
 mix test.cover               # coverage (87% threshold enforced)
-mix precommit                # format --check-formatted + credo --strict + test (mirrors CI)
+mix precommit                # format --check-formatted + credo --strict + deps.audit + test (mirrors CI)
 mix format                   # required after any Elixir change (Styler plugin, 120-char lines)
 mix credo --strict
 mix dialyzer
@@ -159,7 +159,7 @@ Run `mix setup` once to fetch dependencies and prepare the Postgres database. Us
 Follow idiomatic Elixir with 2-space indentation and modules in `PascalCase`. The top-level `.formatter.exs` enforces a 120-character line limit, imports Phoenix HTML formatting, and loads the Styler plugin—always run `mix format` before committing. Keep function names in `snake_case`, LiveView hooks under `assets/js` in `camelCase`, and CSS utilities organized by Tailwind conventions. Prefer contexts for new domain modules and colocate schemas with their contexts inside `lib/aprsme`.
 
 ## Testing Guidelines
-The project uses ExUnit with database sandboxing; aliases ensure `ecto.create` and `ecto.migrate` run before tests. Property-based tests live alongside unit tests using `StreamData`. Name test files `<feature>_test.exs` and ensure async-friendly tests opt in with `use ExUnit.Case, async: true`. Check coverage locally with `mix coveralls.html` and review the generated report in `cover/`.
+The project uses ExUnit with database sandboxing; aliases ensure `ecto.create` and `ecto.migrate` run before tests. Property-based tests live alongside unit tests using `StreamData`. Name test files `<feature>_test.exs` and ensure async-friendly tests opt in with `use ExUnit.Case, async: true`. Check coverage locally with `mix test.cover`; the 87% threshold is enforced.
 
 ## Commit & Pull Request Guidelines
 Commit history favors short, imperative subjects with optional Conventional Commit prefixes (`fix:`, `refactor:`). Keep each commit focused, formatted, and passing the suite. PRs should outline the change, reference related issues, note DB or config impacts, and include screenshots or logs for UI-facing updates. Confirm that formatting, tests, and static analysis commands above complete successfully before requesting review.
@@ -176,4 +176,4 @@ Default canonical label vocabulary. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the repo root. See `docs/agents/domain.md`.

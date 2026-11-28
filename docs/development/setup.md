@@ -2,10 +2,9 @@
 
 ## Prerequisites
 
-- Elixir 1.17+
-- Erlang/OTP 26+
-- PostgreSQL 16+ with PostGIS extension
-- Node.js 20+ (for asset compilation)
+- Elixir ~> 1.20
+- Erlang/OTP 29 (matching the CI and Docker image)
+- PostgreSQL 17 with PostGIS extension
 
 ## Quick Start
 
@@ -35,7 +34,7 @@ nix develop
 direnv allow
 ```
 
-This provides all required tooling (Elixir, Erlang, PostgreSQL, Node.js) without manual installation.
+This provides all required tooling (Elixir, Erlang, PostgreSQL with PostGIS) without manual installation.
 
 ## Database Setup
 
@@ -65,9 +64,8 @@ mix test
 # Watch mode (auto-rerun on changes)
 mix test.watch
 
-# Coverage report
-mix coveralls.html
-# View at cover/excoveralls.html
+# Coverage report (console summary; the 87% threshold is enforced)
+mix test.cover
 ```
 
 ## Code Quality
@@ -86,11 +84,11 @@ mix dialyzer
 
 ## Asset Compilation
 
-Frontend assets use ESBuild + Tailwind CSS v4:
+Frontend assets use ESBuild + Tailwind CSS v4. In development the esbuild
+and tailwind watchers run automatically with `mix phx.server`, so no
+separate asset command is needed.
 
 ```bash
-# Development (watch mode)
-mix assets.build
 
 # Production
 MIX_ENV=prod mix assets.deploy
@@ -115,7 +113,7 @@ CSS: Tailwind v4 in `assets/css/app.css` with custom dark mode and Leaflet overr
 | `mix format` | Format Elixir code |
 | `mix credo --strict` | Lint check |
 | `mix dialyzer` | Type checking |
-| `mix coveralls.html` | Test coverage report |
+| `mix test.cover` | Test coverage report (87% threshold) |
 | `mix phx.routes` | List all routes |
 | `mix ecto.migrate` | Run pending migrations |
 | `mix ecto.rollback` | Rollback last migration |

@@ -59,5 +59,5 @@ Configuration: `error_tracker` hex package.
 
 ## Signal Handling
 
-- `Aprsme.SignalHandler` — OS signal handling (SIGTERM, SIGINT)
+- `Aprsme.SignalHandler` — OS signal handling (SIGTERM, SIGUSR1, SIGQUIT)
 - `Aprsme.ShutdownHandler` — Graceful shutdown coordination

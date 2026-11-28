@@ -8,7 +8,7 @@ Real-time visualization of APRS (Automatic Packet Reporting System) packets on a
 
 | Layer | Technology |
 |---|---|
-| Language | Elixir 1.17+ |
+| Language | Elixir ~> 1.20 |
 | Web Framework | Phoenix 1.8 + LiveView 1.2 |
 | Database | PostgreSQL + PostGIS |
 | APRS Parsing | `aprs` (Gleam BEAM library) |

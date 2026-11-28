@@ -51,7 +51,10 @@ mix release
 
 ### Database Migrations
 
-`Aprsme.Release` module handles migrations during release startup.
+Migrations run in the `migrate` initContainer (`/app/bin/migrate`) before the
+app pods start. `Aprsme.Application.migrate/0` can also run at app boot for
+non-clustered deploys, but it is skipped when `cluster_enabled` is set, which
+production enables.
 
 <!-- TODO: Document migration strategy (rolling updates, advisory locks) -->
 

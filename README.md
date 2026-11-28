@@ -3,7 +3,7 @@
 ## Prerequisites
 
 Before setting up the project, ensure you have the following installed:
-- Elixir 1.17+
+- Elixir ~> 1.20
 - Erlang/OTP
 - PostgreSQL with PostGIS extension
 
