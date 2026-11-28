@@ -81,11 +81,71 @@ defmodule Aprsme.ConnectionMonitorTest do
       assert ConnectionMonitor.accepting_connections?() == false
     end
 
+    test "a single node never drains even at high CPU", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 10} end)
+
+      GenServer.cast(pid, {:load_check_complete, %{Node.self() => %{connections: 10, cpu: 0.9}}})
+
+      # get_stats/0 queues behind the cast, so draining reflects the analysis.
+      assert ConnectionMonitor.get_stats().draining == false
+    end
+
+    test "the busy node drains when a lighter peer exists", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 10} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 10, cpu: 0.1},
+        :peer@host => %{connections: 0, cpu: 0.1}
+      }
+
+      GenServer.cast(pid, {:load_check_complete, node_stats})
+
+      assert ConnectionMonitor.get_stats().draining == true
+    end
+
+    test "a busy node does not drain when every peer is saturated", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 10} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 10, cpu: 0.9},
+        :peer@host => %{connections: 2, cpu: 0.85}
+      }
+
+      GenServer.cast(pid, {:load_check_complete, node_stats})
+
+      assert ConnectionMonitor.get_stats().draining == false
+    end
+
     test ":check_load handler keeps process alive", %{pid: pid} do
       send(pid, :check_load)
       # Give it time to process
       _ = ConnectionMonitor.get_stats()
       assert Process.alive?(pid)
+    end
+
+    test ":check_load measures CPU over the interval, crossing the threshold under saturation", %{pid: pid} do
+      # Start the interval now so earlier idle time does not dilute it.
+      send(pid, :check_load)
+      _ = :sys.get_state(pid)
+
+      spinners =
+        for _ <- 1..System.schedulers_online() do
+          spawn(fn -> spin() end)
+        end
+
+      Process.sleep(500)
+      send(pid, :check_load)
+      busy_cpu = :sys.get_state(pid).cpu_usage
+      Enum.each(spinners, &Process.exit(&1, :kill))
+
+      assert busy_cpu > 0.7
+      # get_stats/0 reports the value measured at the last check.
+      assert ConnectionMonitor.get_stats().cpu == busy_cpu
+
+      # An idle interval right after the spike reads low: not a lifetime average.
+      Process.sleep(200)
+      send(pid, :check_load)
+      assert :sys.get_state(pid).cpu_usage < 0.5
     end
 
     test "get_stats/0 returns cpu and memory fields", %{pid: _pid} do
@@ -179,4 +239,6 @@ defmodule Aprsme.ConnectionMonitorTest do
       assert state.node_stats[Node.self()].connections == 2
     end
   end
+
+  defp spin, do: spin()
 end

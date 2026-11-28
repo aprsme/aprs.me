@@ -20,7 +20,9 @@ defmodule Aprsme.ConnectionMonitor do
     :local_connections,
     :draining,
     :last_check,
-    :monitors
+    :monitors,
+    :cpu_sample,
+    cpu_usage: 0.0
   ]
 
   @type t :: %__MODULE__{
@@ -28,7 +30,9 @@ defmodule Aprsme.ConnectionMonitor do
           local_connections: non_neg_integer(),
           draining: boolean(),
           last_check: integer(),
-          monitors: %{optional(pid()) => {reference(), non_neg_integer()}}
+          monitors: %{optional(pid()) => {reference(), non_neg_integer()}},
+          cpu_sample: term(),
+          cpu_usage: float()
         }
 
   def start_link(opts) do
@@ -39,8 +43,8 @@ defmodule Aprsme.ConnectionMonitor do
   def init(_opts) do
     # Only start if clustering is enabled
     if cluster_enabled?() do
-      # Enable scheduler wall time once so the CPU fallback in get_cpu_usage/0
-      # actually has data to measure (idempotent flag).
+      # Enable scheduler wall time so sample_cpu/1 has data to measure. The
+      # flag stays on for as long as this (long-lived) process is alive.
       _ = :erlang.system_flag(:scheduler_wall_time, true)
 
       schedule_check()
@@ -51,7 +55,11 @@ defmodule Aprsme.ConnectionMonitor do
          local_connections: 0,
          draining: false,
          last_check: System.monotonic_time(:second),
-         monitors: %{}
+         monitors: %{},
+         # Baseline sample so the first check measures a real interval rather
+         # than the whole window since the flag was enabled.
+         cpu_sample: take_cpu_sample(),
+         cpu_usage: 0.0
        }}
     else
       :ignore
@@ -146,7 +154,10 @@ defmodule Aprsme.ConnectionMonitor do
   def handle_call(:get_stats, _from, state) do
     stats = %{
       connections: state.local_connections,
-      cpu: get_cpu_usage(),
+      # The value measured at the last :check_load. Sampling here would be
+      # wrong: this call arrives via :rpc.call from a peer, and a fresh sample
+      # needs a previous one to diff against.
+      cpu: state.cpu_usage,
       memory: get_memory_usage(),
       draining: state.draining
     }
@@ -156,10 +167,10 @@ defmodule Aprsme.ConnectionMonitor do
 
   @impl true
   def handle_info(:check_load, state) do
-    # Sample CPU in this long-lived process: :cpu_sup.util/0 measures since the
-    # caller's previous call, so a first call from a fresh Task returns the
-    # lifetime-average and is meaningless. Memory has no such state.
-    local_cpu = get_cpu_usage()
+    # Measure CPU over the interval since the previous check by diffing the
+    # stored scheduler sample against a fresh one. Memory has no such state.
+    state = sample_cpu(state)
+    local_cpu = state.cpu_usage
 
     # Run the cluster stats gather in a separate task so slow/unreachable
     # nodes don't block this GenServer (callers use 5s GenServer.call timeouts
@@ -225,23 +236,35 @@ defmodule Aprsme.ConnectionMonitor do
     local_stats = Map.get(state.node_stats, Node.self(), %{})
     cpu_usage = Map.get(local_stats, :cpu, 0.0)
 
-    # Calculate average connections across cluster
-    total_connections = Enum.sum(for {_, stats} <- state.node_stats, do: Map.get(stats, :connections, 0))
-    node_count = map_size(state.node_stats)
-    avg_connections = if node_count > 0, do: total_connections / node_count, else: 0
+    # Draining only helps when a peer can absorb the shed viewers: one that is
+    # below the CPU threshold and not already draining. With no absorbing peer
+    # (single replica, or every peer saturated) a drain reconnects viewers to
+    # this same busy node and adds load, so never drain.
+    absorbing_connections =
+      for {node, stats} <- state.node_stats,
+          node != Node.self(),
+          Map.get(stats, :cpu, 0.0) <= @cpu_threshold,
+          Map.get(stats, :draining, false) != true do
+        Map.get(stats, :connections, 0)
+      end
 
-    # Determine if we should be draining
     should_drain =
       cond do
-        # High CPU usage
+        absorbing_connections == [] ->
+          false
+
+        # High CPU usage: shed connections toward the lighter peer.
         cpu_usage > @cpu_threshold ->
           Logger.info("Node #{Node.self()} CPU usage high: #{Float.round(cpu_usage * 100, 1)}%")
           true
 
-        # Too many connections compared to average
-        node_count > 1 and state.local_connections > avg_connections * @connection_imbalance_ratio ->
+        # This node holds far more connections than its peers. Comparing to
+        # the peer average lets the rule fire: the old cluster average
+        # included local, so with two nodes `local > local + peer` was never
+        # true.
+        state.local_connections > avg(absorbing_connections) * @connection_imbalance_ratio ->
           Logger.info(
-            "Node #{Node.self()} has #{state.local_connections} connections, avg: #{Float.round(avg_connections, 1)}"
+            "Node #{Node.self()} has #{state.local_connections} connections, peer avg: #{Float.round(avg(absorbing_connections), 1)}"
           )
 
           true
@@ -253,6 +276,8 @@ defmodule Aprsme.ConnectionMonitor do
 
     %{state | draining: should_drain}
   end
+
+  defp avg(list), do: Enum.sum(list) / length(list)
 
   defp maybe_trigger_draining(%{draining: true, local_connections: connections} = state) when connections > 0 do
     # Broadcast the percentage of connections each LiveView should drop.
@@ -274,27 +299,41 @@ defmodule Aprsme.ConnectionMonitor do
 
   defp maybe_trigger_draining(state), do: state
 
-  defp get_cpu_usage do
-    # Get CPU usage from scheduler utilization
-    # Use Erlang's cpu_sup if available, otherwise estimate from scheduler utilization
-    case :cpu_sup.util() do
-      util when is_number(util) ->
-        util / 100.0
+  # Updates `cpu_usage` with BEAM scheduler utilization over the interval since
+  # the stored `cpu_sample`, and stores a fresh sample for the next interval.
+  #
+  # Deliberately not :cpu_sup.util/0, which reports host-wide CPU; the database
+  # runs on the same host, so Postgres load would drain web viewers that have
+  # nowhere else to go anyway. Deliberately not a raw
+  # :erlang.statistics(:scheduler_wall_time_all) ratio either: that includes
+  # dirty I/O schedulers (which stay idle and cap the ratio well below the
+  # threshold) and is a lifetime average since the flag was enabled, so a real
+  # spike barely moves it.
+  @spec sample_cpu(t()) :: t()
+  defp sample_cpu(state) do
+    current = take_cpu_sample()
+    %{state | cpu_sample: current, cpu_usage: cpu_utilization(state.cpu_sample, current)}
+  end
 
-      _ ->
-        # Fallback to scheduler wall time
-        :scheduler_wall_time_all
-        |> :erlang.statistics()
-        |> Enum.map(&calculate_scheduler_utilization/1)
-        |> Enum.sum()
-        |> Kernel./(System.schedulers_online())
+  defp take_cpu_sample do
+    :scheduler.get_sample()
+  rescue
+    _ -> :undefined
+  end
+
+  defp cpu_utilization(:undefined, _current), do: 0.0
+  defp cpu_utilization(_previous, :undefined), do: 0.0
+  defp cpu_utilization(nil, _current), do: 0.0
+
+  defp cpu_utilization(previous, current) do
+    # :weighted covers normal and dirty CPU schedulers, weighted against the
+    # CPU time actually available, and excludes dirty I/O schedulers.
+    case List.keyfind(:scheduler.utilization(previous, current), :weighted, 0) do
+      {:weighted, util, _percent} when is_number(util) -> util / 1
+      _ -> 0.0
     end
   rescue
     _ -> 0.0
-  end
-
-  defp calculate_scheduler_utilization({_, active, total}) do
-    if total > 0, do: active / total, else: 0.0
   end
 
   defp get_memory_usage do
