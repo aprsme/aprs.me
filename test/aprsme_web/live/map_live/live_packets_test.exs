@@ -144,6 +144,30 @@ defmodule AprsmeWeb.MapLive.LivePacketsTest do
       refute Map.has_key?(visible, "K5GVL-10")
     end
 
+    test "killed packet removes the existing marker instead of redrawing it" do
+      existing = build_packet(%{id: "packet-1"})
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+      kill = build_packet(%{id: "packet-2", is_killed: true})
+
+      {updated_socket, marker_data, removed_id} = marker_result(kill, socket)
+
+      assert marker_data == nil
+      assert removed_id == "K5GVL-10"
+      assert %{assigns: %{visible_packets: visible}} = updated_socket
+      refute Map.has_key?(visible, "K5GVL-10")
+    end
+
+    test "killed object packet removes the marker keyed by object name" do
+      existing = build_packet(%{id: "packet-1", object_name: "MYOBJECT"})
+      socket = build_socket(%{visible_packets: %{"MYOBJECT" => existing}})
+      kill = build_packet(%{id: "packet-2", sender: "OWNER", object_name: "MYOBJECT", is_object: true, is_killed: true})
+
+      {_updated_socket, marker_data, removed_id} = marker_result(kill, socket)
+
+      assert marker_data == nil
+      assert removed_id == "MYOBJECT"
+    end
+
     test "returns nil removed_id for normal in-bounds packets" do
       socket = build_socket()
       packet = build_packet()

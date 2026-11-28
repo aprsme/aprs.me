@@ -337,7 +337,8 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   defp maybe_include_latest_packet(recent_packets, callsign, 0) do
     latest_packet = Packets.get_latest_packet_for_callsign(callsign)
 
-    if latest_packet && not Enum.any?(recent_packets, &(&1.id == latest_packet.id)) do
+    if latest_packet && latest_packet.is_killed != true &&
+         not Enum.any?(recent_packets, &(&1.id == latest_packet.id)) do
       [latest_packet | recent_packets]
     else
       recent_packets

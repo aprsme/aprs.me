@@ -190,6 +190,7 @@ defmodule Aprsme.Packets.PreparedQueries do
         # wherever it parked an object.
         where: p.is_object == false,
         where: p.is_item == false,
+        where: p.is_killed == false,
         where: p.received_at >= ^cutoff_time,
         where: not is_nil(p.location),
         where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),

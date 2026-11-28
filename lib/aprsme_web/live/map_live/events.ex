@@ -9,7 +9,6 @@ defmodule AprsmeWeb.MapLive.Events do
   import Phoenix.Component, only: [assign: 2, assign: 3]
   import Phoenix.LiveView, only: [push_event: 3, push_patch: 2]
 
-  alias Aprsme.Packets
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
   alias AprsmeWeb.Live.Shared.CoordinateUtils
@@ -548,7 +547,7 @@ defmodule AprsmeWeb.MapLive.Events do
       if latest_packet.lat && latest_packet.lon do
         latest_packet
       else
-        Packets.get_latest_positioned_packet_for_callsign(socket.assigns.tracked_callsign)
+        TrackedCallsign.positioned_packet(socket.assigns.tracked_callsign)
       end
 
     if latest_packet && latest_packet.lat && latest_packet.lon do

@@ -41,8 +41,8 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
   def fetch(callsign) when is_binary(callsign) do
     %__MODULE__{
       callsign: Callsign.normalize(callsign),
-      latest_packet: Packets.get_latest_packet_for_callsign(callsign),
-      positioned_packet: Packets.get_latest_positioned_packet_for_callsign(callsign),
+      latest_packet: callsign |> Packets.get_latest_packet_for_callsign() |> reject_killed(),
+      positioned_packet: positioned_packet(callsign),
       other_ssids: Packets.get_other_ssids(callsign)
     }
   rescue
@@ -96,7 +96,9 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
   """
   @spec positioned_packet(binary()) :: Aprsme.Packet.t() | nil
   def positioned_packet(callsign) when is_binary(callsign) do
-    Packets.get_latest_positioned_packet_for_callsign(callsign)
+    callsign
+    |> Packets.get_latest_positioned_packet_for_callsign()
+    |> reject_killed()
   rescue
     _ -> nil
   end
@@ -113,6 +115,8 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
 
   def preferred_latest(current_packet, incoming_packet) do
     cond do
+      killed?(incoming_packet) -> current_packet
+      killed?(current_packet) -> incoming_packet
       positioned?(incoming_packet) -> incoming_packet
       positioned?(current_packet) -> current_packet
       newer?(incoming_packet, current_packet) -> incoming_packet
@@ -126,7 +130,11 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
   """
   @spec positioned_for_centering(t()) :: map() | nil
   def positioned_for_centering(%__MODULE__{latest_packet: latest, positioned_packet: positioned}) do
-    if positioned?(latest), do: latest, else: positioned
+    cond do
+      killed?(latest) -> nil
+      positioned?(latest) -> latest
+      true -> positioned
+    end
   end
 
   defp packet_sender(packet) when is_map(packet) do
@@ -138,6 +146,16 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
   end
 
   defp packet_sender(_), do: nil
+
+  defp reject_killed(nil), do: nil
+  defp reject_killed(packet), do: if(killed?(packet), do: nil, else: packet)
+
+  defp killed?(nil), do: false
+
+  defp killed?(packet) when is_map(packet),
+    do: Map.get(packet, :is_killed) == true or Map.get(packet, "is_killed") == true
+
+  defp killed?(_), do: false
 
   # preferred_latest/2 mirrors the old Index.preferred_tracked_packet/2:
   # CoordinateUtils.has_position_data?/1 accepts atom or string keys and a

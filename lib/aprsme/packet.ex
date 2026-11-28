@@ -62,6 +62,7 @@ defmodule Aprsme.Packet do
     field(:object_name, :string)
     field(:is_item, :boolean, default: false)
     field(:is_object, :boolean, default: false)
+    field(:is_killed, :boolean, default: false)
   end
 
   @type t :: %__MODULE__{}
@@ -184,8 +185,10 @@ defmodule Aprsme.Packet do
     Map.put(remaining, :data, Map.merge(existing_data, data_values))
   end
 
-  # Dead parser compat fields — never read, safe to strip
-  @dead_fields ~w[srccallsign dstcallsign origpacket body header alive
+  # Dead parser compat fields, never read and safe to strip. `alive` is NOT
+  # here: PacketIngest reads it to flag killed objects/items before the
+  # field whitelist drops it (it is not a column).
+  @dead_fields ~w[srccallsign dstcallsign origpacket body header
     posambiguity symboltable symbolcode messaging]a
 
   defp strip_dead_fields(attrs) do

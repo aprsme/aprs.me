@@ -11,7 +11,6 @@ defmodule Aprsme.EnhancedParserTest do
         body: "!1234.56N/12345.67W-Test",
         origpacket: "W1AW>APRS:!1234.56N/12345.67W-Test",
         header: "W1AW>APRS",
-        alive: 1,
         posambiguity: 0,
         symboltable: "/",
         symbolcode: "-",
@@ -32,11 +31,28 @@ defmodule Aprsme.EnhancedParserTest do
       refute Map.has_key?(result, :body)
       refute Map.has_key?(result, :origpacket)
       refute Map.has_key?(result, :header)
-      refute Map.has_key?(result, :alive)
       refute Map.has_key?(result, :posambiguity)
       refute Map.has_key?(result, :symboltable)
       refute Map.has_key?(result, :symbolcode)
       refute Map.has_key?(result, :messaging)
+    end
+
+    test "preserves parser liveness fields for ingest kill detection" do
+      attrs = %{
+        alive: 0,
+        live_killed: "_",
+        sender: "W1AW",
+        base_callsign: "W1AW",
+        ssid: "0",
+        destination: "APRS",
+        data_type: "object",
+        received_at: DateTime.utc_now()
+      }
+
+      result = Packet.extract_additional_data(attrs, "W1AW>APRS:;OBJECT   _192200z3500.00N/07500.00W#Test")
+
+      assert result[:alive] == 0
+      assert result[:live_killed] == "_"
     end
 
     test "extracts radio range into data map" do

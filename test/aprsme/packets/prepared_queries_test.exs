@@ -279,6 +279,48 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       assert "OTHER-1" in callsigns
     end
 
+    test "keeps a station visible using its latest non-kill packet" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OBJ-1",
+          base_callsign: "OBJ",
+          ssid: "1",
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100"),
+          received_at: DateTime.shift(now, minute: -2)
+        })
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OBJ-1",
+          base_callsign: "OBJ",
+          ssid: "1",
+          is_killed: true,
+          lat: Decimal.new("33.0100"),
+          lon: Decimal.new("-96.0100"),
+          received_at: now
+        })
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "ALIVE-1",
+          base_callsign: "ALIVE",
+          ssid: "1",
+          lat: Decimal.new("33.0200"),
+          lon: Decimal.new("-96.0200"),
+          received_at: now
+        })
+
+      result = PreparedQueries.get_nearby_stations_knn(33.0, -96.0, nil, %{limit: 5})
+
+      callsigns = Enum.map(result, & &1.callsign)
+      assert "OBJ-1" in callsigns
+      assert "ALIVE-1" in callsigns
+      assert Enum.find(result, &(&1.callsign == "OBJ-1")).received_at == DateTime.shift(now, minute: -2)
+    end
+
     test "honors :max_radius_km option" do
       # Within 10km of (33.0, -96.0): ~1km offset
       {:ok, _} =

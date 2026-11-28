@@ -40,12 +40,13 @@ defmodule Aprsme.PacketIngest do
     # Detect and set item/object fields
     attrs = detect_item_or_object(attrs)
 
-    # Object/item detection is the last reader of `information_field`. Drop it
-    # here rather than in the insert whitelist: `base_attrs` below feeds both
-    # the insert row and the broadcast payload, and that payload is copied once
-    # per BEAM `send` on the way to every connected client. It is derived from
-    # `raw_packet` on read via `Aprsme.Packet.information_field/1`.
-    attrs = Map.drop(attrs, [:information_field, "information_field"])
+    # Object/item detection is the last reader of `information_field`, `alive`,
+    # and `live_killed`. Drop them here rather than in the insert whitelist:
+    # `base_attrs` below feeds both the insert row and the broadcast payload,
+    # and that payload is copied once per BEAM `send` on the way to every
+    # connected client. `information_field` is derived from `raw_packet` on read
+    # via `Aprsme.Packet.information_field/1`.
+    attrs = Map.drop(attrs, [:information_field, "information_field", :alive, "alive", :live_killed, "live_killed"])
 
     # Sanitize packet data (truncate + encoding) in one pass
     attrs = Aprsme.PacketSanitizer.sanitize_packet_with_encoding(attrs)
@@ -251,11 +252,33 @@ defmodule Aprsme.PacketIngest do
   # Detect if packet is an item or object and set appropriate fields
   defp detect_item_or_object(attrs) do
     cond do
-      object_packet?(attrs) -> apply_object_fields(attrs)
-      item_packet?(attrs) -> apply_item_fields(attrs)
+      object_packet?(attrs) -> attrs |> apply_object_fields() |> mark_killed()
+      item_packet?(attrs) -> attrs |> apply_item_fields() |> mark_killed()
       true -> attrs
     end
   end
+
+  # An owner kills an object/item by replacing the `*` after its name with
+  # `_`. The parser reports that as live_killed: "_" / alive: 0; fall back to
+  # the raw information_field marker whenever live_killed is absent, since a
+  # malformed kill can still carry the parser's default alive: 1.
+  defp mark_killed(attrs) do
+    killed? =
+      cond do
+        attrs[:live_killed] == "_" -> true
+        attrs[:alive] in [0, "0", false] -> true
+        is_nil(attrs[:live_killed]) -> killed_marker?(attrs[:information_field])
+        true -> false
+      end
+
+    if killed?, do: Map.put(attrs, :is_killed, true), else: attrs
+  end
+
+  defp killed_marker?(info) when is_binary(info) do
+    String.match?(info, ~r/^;.{9}_/) or String.match?(info, ~r/^\).{1,9}_/)
+  end
+
+  defp killed_marker?(_info), do: false
 
   # The parser hands us `information_field` at the top level; the field
   # whitelist strips it before insert because it is derived from `raw_packet`

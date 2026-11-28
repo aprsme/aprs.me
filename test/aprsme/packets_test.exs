@@ -187,6 +187,31 @@ defmodule Aprsme.PacketsTest do
       assert length(results) == 1
       assert hd(results).sender == "TARGET"
     end
+
+    test "excludes killed object and item packets for mobile and map readers" do
+      PacketsFixtures.packet_fixture(%{
+        sender: "KILL-1",
+        lat: 39.0,
+        lon: -98.0,
+        is_killed: true,
+        received_at: DateTime.utc_now()
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "LIVE-1",
+        lat: 39.1,
+        lon: -98.1,
+        received_at: DateTime.utc_now()
+      })
+
+      recent_senders = Enum.map(Packets.get_recent_packets(%{hours_back: 1}), & &1.sender)
+      map_senders = Enum.map(Packets.get_recent_packets_for_map(%{hours_back: 1}), & &1.sender)
+
+      refute "KILL-1" in recent_senders
+      refute "KILL-1" in map_senders
+      assert "LIVE-1" in recent_senders
+      assert "LIVE-1" in map_senders
+    end
   end
 
   describe "get_recent_packets_for_map/1 bogus default positions" do

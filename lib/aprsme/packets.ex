@@ -240,6 +240,7 @@ defmodule Aprsme.Packets do
 
     # Filter for weather packets at the database level
     base_query
+    |> where([p], p.is_killed == false)
     |> maybe_filter_end_time(Map.get(opts, :end_time))
     |> maybe_filter_by_callsign(opts)
     |> maybe_filter_by_bounds(bounds)

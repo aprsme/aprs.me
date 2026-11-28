@@ -148,8 +148,21 @@ defmodule AprsmeWeb.MapLive.LivePackets do
   end
 
   defp do_visibility_transition(packet, socket) do
-    {lat, lon, _data_extended} = CoordinateUtils.get_coordinates(packet)
     callsign_key = SharedPacketUtils.get_callsign_key(packet)
+
+    if killed_packet?(packet) do
+      # A kill packet removes the object/item marker rather than redrawing
+      # it with a fresh timestamp.
+      {assign(socket, :visible_packets, Map.delete(socket.assigns.visible_packets, callsign_key)), nil, callsign_key}
+    else
+      position_transition(packet, socket, callsign_key)
+    end
+  end
+
+  defp killed_packet?(packet), do: SharedPacketUtils.get_packet_field(packet, :is_killed) == true
+
+  defp position_transition(packet, socket, callsign_key) do
+    {lat, lon, _data_extended} = CoordinateUtils.get_coordinates(packet)
 
     cond do
       is_nil(lat) or is_nil(lon) ->

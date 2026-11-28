@@ -53,6 +53,73 @@ defmodule Aprsme.PacketIngestTest do
       assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
       assert insert_attrs.is_object
       assert insert_attrs.object_name == "MYOBJECT"
+      refute Map.get(insert_attrs, :is_killed)
+    end
+
+    test "flags killed objects from the `_` marker in information_field" do
+      packet = %{
+        sender: "OBJ-1",
+        data_type: "object",
+        lat: 35.0,
+        lon: -75.0,
+        information_field: ";MYOBJECT _192200z3500.00N/07500.00W#Test",
+        raw_packet: "OBJ-1>APRS:;MYOBJECT _192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_object
+      assert insert_attrs.is_killed == true
+      assert bcast.payload[:is_killed] == true
+    end
+
+    test "flags killed objects reported by parser live_killed field" do
+      packet = %{
+        sender: "OBJ-2",
+        data_type: "object",
+        lat: 35.0,
+        lon: -75.0,
+        live_killed: "_",
+        information_field: ";MYOBJECT2_192200z3500.00N/07500.00W#Test",
+        raw_packet: "OBJ-2>APRS:;MYOBJECT2_192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_killed == true
+    end
+
+    test "falls back to the kill marker when parser output only seeds alive" do
+      packet = %{
+        sender: "OBJ-3",
+        data_type: "object",
+        lat: 35.0,
+        lon: -75.0,
+        alive: 1,
+        live_killed: nil,
+        information_field: ";MYOBJECT3_192200z3500.00N/07500.00W#Test",
+        raw_packet: "OBJ-3>APRS:;MYOBJECT3_192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_killed == true
+    end
+
+    test "drops parser liveness fields from both insert attrs and broadcast payload" do
+      packet = %{
+        sender: "OBJ-4",
+        data_type: "object",
+        lat: 35.0,
+        lon: -75.0,
+        alive: 0,
+        live_killed: "_",
+        information_field: ";MYOBJECT4_192200z3500.00N/07500.00W#Test",
+        raw_packet: "OBJ-4>APRS:;MYOBJECT4_192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      refute Map.has_key?(insert_attrs, :alive)
+      refute Map.has_key?(insert_attrs, :live_killed)
+      refute Map.has_key?(bcast.payload, :alive)
+      refute Map.has_key?(bcast.payload, :live_killed)
     end
 
     test "broadcast original_sender mirrors the stored sender verbatim, routing stays normalized" do
