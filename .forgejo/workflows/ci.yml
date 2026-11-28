@@ -92,9 +92,8 @@ jobs:
             build-essential curl git nodejs zstd
           rm -rf /var/lib/apt/lists/*
 
-      # Shallow, and without submodules on purpose: nothing in mix.exs, config/
-      # or the Dockerfile reads vendor/aprs or vendor/aprs-gleam — the parser is
-      # a Hex-style git dependency resolved by `mix deps.get` from GitHub.
+      # Shallow clone: the parser is a Hex-style git dependency resolved by
+      # `mix deps.get` from GitHub, not a submodule.
       - name: Clone repository
         run: |
           set -euo pipefail

@@ -15,7 +15,7 @@ Real-time visualization of APRS (Automatic Packet Reporting System) packets on a
 | Map Client | Leaflet (lazy-loaded) |
 | Charts | Chart.js (lazy-loaded) |
 | Metrics | PromEx + Telemetry |
-| Deployment | Kubernetes (ArgoCD), Fly.io, Docker |
+| Deployment | Kubernetes (ArgoCD), Docker |
 
 ## High-Level Data Flow
 

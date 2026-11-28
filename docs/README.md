@@ -22,7 +22,7 @@ APRS packet visualization and tracking platform built with Phoenix LiveView + Po
 
 ## Infrastructure
 
-- [Deployment](infrastructure/deployment.md) — Kubernetes (ArgoCD), Fly.io, Docker, Nix dev shell
+- [Deployment](infrastructure/deployment.md) — Kubernetes (ArgoCD), Docker, Nix dev shell
 - [Observability](infrastructure/observability.md) — PromEx metrics, error tracking, telemetry
 
 ## Development

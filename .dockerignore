@@ -50,7 +50,6 @@ log/
 erl_crash.dump
 *.ez
 *.beam
-!priv/gleam/*.beam
 
 # Phoenix specific
 priv/static/assets/

@@ -8,12 +8,6 @@ Primary production deployment target. Manifests in `k8s/`.
 
 <!-- TODO: Document cluster topology, resource requirements, scaling strategy -->
 
-### Fly.io
-
-Alternative deployment option. Configuration in `fly.toml`.
-
-<!-- TODO: Document Fly.io deployment steps -->
-
 ### Docker
 
 Multi-stage Docker build (`Dockerfile`).
