@@ -35,6 +35,14 @@ defmodule Aprsme.PromEx.Plugins.AprsmeTest do
       assert [:aprsme, :packet_pipeline, :batch, :success] in names
       assert [:aprsme, :packet_pipeline, :batch, :error] in names
       assert [:aprsme, :packet_pipeline, :batch, :duration_milliseconds] in names
+      assert [:aprsme, :packet_pipeline, :dropped, :count] in names
+    end
+
+    test "tags the pipeline drop counter by reason", %{groups: groups} do
+      group = find_group(groups, :aprsme_packet_pipeline_event_metrics)
+
+      assert %{tags: [:reason]} =
+               Enum.find(group.metrics, &(&1.name == [:aprsme, :packet_pipeline, :dropped, :count]))
     end
 
     test "exposes a producer backpressure group", %{groups: groups} do

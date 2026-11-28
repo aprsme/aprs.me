@@ -58,6 +58,13 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :error,
           description: "Total number of insert errors"
         ),
+        sum(
+          [:aprsme, :packet_pipeline, :dropped, :count],
+          event_name: [:aprsme, :packet_pipeline, :dropped],
+          measurement: :count,
+          tags: [:reason],
+          description: "Total number of packets dropped after bounded insert retries or per-row failures"
+        ),
         distribution(
           [:aprsme, :packet_pipeline, :batch, :duration_milliseconds],
           event_name: [:aprsme, :packet_pipeline, :batch],

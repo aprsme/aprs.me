@@ -1556,6 +1556,164 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "transient database failures" do
+    @retry_raw "RETRY-1>APRS,TCPIP*:!3240.46N/09657.49W-retry"
+    @drop_raw "DROP-1>APRS,TCPIP*:!3240.46N/09657.49W-drop"
+
+    defp parsed_position(raw) do
+      {:ok, parsed} = Aprs.parse(raw)
+
+      parsed
+      |> Map.put(:raw_packet, raw)
+      |> Map.put(:received_at, DateTime.truncate(parsed.received_at, :second))
+    end
+
+    defp run_event(event) do
+      state = consumer_state(batch_size: 1, batch_timeout: 1000, max_batch_size: 100)
+      {:noreply, [], _new_state} = PacketConsumer.handle_events([event], nil, state)
+    end
+
+    test "a transient database error retries the insert and the row is stored" do
+      test_pid = self()
+      # Raise once, then delegate to the real insert.
+      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
+        send(test_pid, :insert_attempt)
+
+        if Process.get(:insert_fun_raised) do
+          Repo.insert_all(schema, attrs, opts)
+        else
+          Process.put(:insert_fun_raised, true)
+          raise DBConnection.ConnectionError, "connection not available"
+        end
+      end)
+
+      run_event(parsed_position(@retry_raw))
+
+      assert_received :insert_attempt
+      assert_received :insert_attempt
+      refute_received :insert_attempt
+      assert Repo.exists?(from p in Packet, where: p.sender == "RETRY-1")
+    end
+
+    test "retries are bounded, then the chunk drops with telemetry" do
+      test_pid = self()
+
+      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+        send(test_pid, :insert_attempt)
+        raise DBConnection.ConnectionError, "connection not available"
+      end)
+
+      :telemetry.attach(
+        {__MODULE__, :dropped},
+        [:aprsme, :packet_pipeline, :dropped],
+        fn _event, measurements, metadata, pid ->
+          send(pid, {:packets_dropped, measurements.count, metadata.reason})
+        end,
+        test_pid
+      )
+
+      capture_log(fn -> run_event(parsed_position(@drop_raw)) end)
+
+      # Exactly @max_insert_attempts attempts, then the drop is counted.
+      for _ <- 1..3, do: assert_received(:insert_attempt)
+      refute_received :insert_attempt
+      assert_received {:packets_dropped, 1, :database_error}
+      refute Repo.exists?(from p in Packet, where: p.sender == "DROP-1")
+    after
+      :telemetry.detach({__MODULE__, :dropped})
+    end
+
+    test "a slow failure past the retry deadline is not retried" do
+      test_pid = self()
+      Process.put(:packet_insert_retry_deadline_ms, 10)
+
+      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+        send(test_pid, :insert_attempt)
+        Process.sleep(20)
+        raise DBConnection.ConnectionError, "checked out the connection for longer than 60000ms"
+      end)
+
+      capture_log(fn -> run_event(parsed_position(@drop_raw)) end)
+
+      assert_received :insert_attempt
+      refute_received :insert_attempt
+      refute Repo.exists?(from p in Packet, where: p.sender == "DROP-1")
+    end
+
+    test "a retry that would not fit before the deadline is not started" do
+      test_pid = self()
+      # Fails instantly, but the shortest backoff plus the minimum retry
+      # timeout already reach past a 300ms deadline.
+      Process.put(:packet_insert_retry_deadline_ms, 300)
+
+      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+        send(test_pid, :insert_attempt)
+        raise DBConnection.ConnectionError, "connection not available"
+      end)
+
+      capture_log(fn -> run_event(parsed_position(@drop_raw)) end)
+
+      assert_received :insert_attempt
+      refute_received :insert_attempt
+    end
+
+    test "a retry's statement timeout is cut to what is left of the deadline" do
+      test_pid = self()
+
+      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
+        send(test_pid, {:insert_timeout, opts[:timeout]})
+
+        if Process.get(:insert_fun_raised) do
+          Repo.insert_all(schema, attrs, opts)
+        else
+          Process.put(:insert_fun_raised, true)
+          raise DBConnection.ConnectionError, "connection not available"
+        end
+      end)
+
+      capture_log(fn -> run_event(parsed_position(@retry_raw)) end)
+
+      assert_received {:insert_timeout, 60_000}
+      assert_received {:insert_timeout, retry_timeout}
+      assert retry_timeout <= 1_500
+      assert Repo.exists?(from p in Packet, where: p.sender == "RETRY-1")
+    end
+
+    test "a missing partition is not retried and drops as :missing_partition" do
+      test_pid = self()
+
+      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+        send(test_pid, :insert_attempt)
+
+        raise %Postgrex.Error{
+          postgres: %{
+            code: :check_violation,
+            pg_code: "23514",
+            message: ~s(no partition of relation "packets" found for row)
+          }
+        }
+      end)
+
+      :telemetry.attach(
+        {__MODULE__, :dropped_partition},
+        [:aprsme, :packet_pipeline, :dropped],
+        fn _event, measurements, metadata, pid ->
+          send(pid, {:packets_dropped, measurements.count, metadata.reason})
+        end,
+        test_pid
+      )
+
+      capture_log(fn -> run_event(parsed_position(@drop_raw)) end)
+
+      assert_received :insert_attempt
+      refute_received :insert_attempt
+      assert_received {:packets_dropped, 1, :missing_partition}
+      refute Repo.exists?(from p in Packet, where: p.sender == "DROP-1")
+    after
+      :telemetry.detach({__MODULE__, :dropped_partition})
+    end
+  end
+
   # Mirrors the has_weather probe the weather read paths use (sender match is
   # case-insensitive on the uppercased sender column).
   defp has_weather_packets?(callsign) do
