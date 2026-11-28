@@ -17,6 +17,10 @@ defmodule AprsmeWeb.PageControllerTest do
     original = Application.get_env(:aprsme, :health_status)
     Application.put_env(:aprsme, :health_status, :healthy)
     on_exit(fn -> Application.put_env(:aprsme, :health_status, original || :healthy) end)
+
+    # /ready caches its database check; start every test without a cached result.
+    AprsmeWeb.PageController.reset_readiness_cache()
+    on_exit(fn -> AprsmeWeb.PageController.reset_readiness_cache() end)
     :ok
   end
 
@@ -53,6 +57,77 @@ defmodule AprsmeWeb.PageControllerTest do
       body = json_response(conn, 200)
       assert body["status"] == "ready"
       assert String.length(body["version"]) > 0
+    end
+
+    test "returns 503 when the database check raises" do
+      Process.put(:db_health_check, fn -> raise "connection refused" end)
+
+      result = AprsmeWeb.PageController.ready(build_conn(), %{})
+      assert result.status == 503
+      body = Jason.decode!(result.resp_body)
+      assert body["status"] == "unavailable"
+      assert body["message"] =~ "Database"
+    end
+
+    test "returns 503 when the database check reports unhealthy" do
+      Process.put(:db_health_check, fn -> false end)
+
+      result = AprsmeWeb.PageController.ready(build_conn(), %{})
+      assert result.status == 503
+      assert Jason.decode!(result.resp_body)["status"] == "unavailable"
+    end
+
+    test "reuses the cached database result within the TTL" do
+      parent = self()
+
+      Process.put(:db_health_check, fn ->
+        send(parent, :db_checked)
+        true
+      end)
+
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 200
+      assert_received :db_checked
+
+      # A database that dies inside the TTL window is not re-queried: the
+      # cached result answers, so public traffic cannot fan out to the pool.
+      Process.put(:db_health_check, fn ->
+        send(parent, :db_checked)
+        false
+      end)
+
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 200
+      refute_received :db_checked
+
+      # Once the cache entry is gone the next request checks again.
+      AprsmeWeb.PageController.reset_readiness_cache()
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 503
+      assert_received :db_checked
+    end
+
+    test "re-checks when the cached result has expired" do
+      stale = System.monotonic_time(:millisecond) - 60_000
+      true = :ets.insert(:readiness_cache, {:db, true, stale})
+      Process.put(:db_health_check, fn -> false end)
+
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 503
+    end
+
+    test "takes over a lock left behind by a dead request" do
+      stale = System.monotonic_time(:millisecond) - 60_000
+      true = :ets.insert(:readiness_cache, {:lock, stale})
+      Process.put(:db_health_check, fn -> true end)
+
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 200
+      assert :ets.lookup(:readiness_cache, :lock) == []
+    end
+
+    test "reuses the last result while another request holds the lock" do
+      now = System.monotonic_time(:millisecond)
+      true = :ets.insert(:readiness_cache, {:lock, now})
+      true = :ets.insert(:readiness_cache, {:db, true, now - 60_000})
+      Process.put(:db_health_check, fn -> flunk("must not query while another check is in flight") end)
+
+      assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 200
     end
   end
 

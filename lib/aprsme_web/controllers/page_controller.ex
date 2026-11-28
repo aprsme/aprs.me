@@ -60,10 +60,64 @@ defmodule AprsmeWeb.PageController do
     # Bound the probe: /health is polled hardest exactly when the DB is slow,
     # and an unbounded query would hold a pool connection for the full
     # DB_TIMEOUT (30s) per poll and starve packet writes.
-    _ = Aprsme.Repo.query!("SELECT 1", [], timeout: 1_000)
-    true
+    # :db_health_check in the process dictionary is the test seam for
+    # simulating a dead database; it returns the health boolean (or raises).
+    # Nothing outside tests sets it.
+    case Process.get(:db_health_check) do
+      nil -> match?(%{}, Aprsme.Repo.query!("SELECT 1", [], timeout: 1_000))
+      fun when is_function(fun, 0) -> fun.() == true
+    end
   rescue
     _ -> false
+  end
+
+  # /ready is public and unthrottled (kubelet probes must never be rate
+  # limited), so the DB check behind it is cached: anonymous traffic can cost
+  # at most one SELECT per TTL window instead of one pool checkout per request.
+  # The TTL is shorter than the probe period (5s), so every kubelet probe still
+  # sees a fresh result. A lock keeps a burst at TTL expiry from running the
+  # query concurrently; requests arriving mid-check reuse the last result.
+  @readiness_table :readiness_cache
+  @readiness_ttl_ms 2_000
+  # Longer than the 1s query timeout: a lock this old belongs to a request
+  # process that died mid-check, so it is taken over.
+  @readiness_stale_lock_ms 5_000
+
+  @doc false
+  def reset_readiness_cache do
+    _ = :ets.delete_all_objects(@readiness_table)
+    :ok
+  end
+
+  defp cached_db_healthy? do
+    now = System.monotonic_time(:millisecond)
+
+    case :ets.lookup(@readiness_table, :db) do
+      [{:db, healthy, checked_at}] when now - checked_at < @readiness_ttl_ms -> healthy
+      cached -> refresh_db_check(now, cached)
+    end
+  end
+
+  defp refresh_db_check(now, cached) do
+    stale_before = now - @readiness_stale_lock_ms
+    _ = :ets.select_delete(@readiness_table, [{{:lock, :"$1"}, [{:<, :"$1", stale_before}], [true]}])
+
+    if :ets.insert_new(@readiness_table, {:lock, now}) do
+      try do
+        healthy = db_healthy?()
+        true = :ets.insert(@readiness_table, {:db, healthy, System.monotonic_time(:millisecond)})
+        healthy
+      after
+        :ets.delete(@readiness_table, :lock)
+      end
+    else
+      # Another request is running the check. Reuse its last result; with none
+      # yet, report not ready (the next probe will see the fresh value).
+      case cached do
+        [{:db, healthy, _}] -> healthy
+        [] -> false
+      end
+    end
   end
 
   @sitemap_paths ~w(/ /about /api /status /packets)
@@ -118,9 +172,12 @@ defmodule AprsmeWeb.PageController do
   end
 
   def ready(conn, _params) do
-    # Cheap readiness check without database dependency. Unlike liveness,
-    # readiness must still observe drain/shutdown so Kubernetes stops sending
-    # new traffic before graceful termination.
+    # Readiness observes drain/shutdown AND the database: a pod that cannot
+    # reach Postgres 500s every page, so it must leave the Endpoints list
+    # instead of taking traffic. The query is bounded (1s) so a slow pool
+    # fails the probe fast rather than holding a connection, and its result is
+    # cached briefly (see cached_db_healthy?/0) so public traffic cannot drain
+    # the pool through this unthrottled route.
     version = :aprsme |> Application.spec(:vsn) |> List.to_string()
     respond_ready(conn, version, Application.get_env(:aprsme, :health_status, :healthy))
   end
@@ -130,14 +187,19 @@ defmodule AprsmeWeb.PageController do
   end
 
   defp respond_ready(conn, version, _status) do
-    if Aprsme.ShutdownHandler.shutting_down?() do
-      health_error(conn, version, "shutting_down", "Application is shutting down")
-    else
-      json(conn, %{
-        status: "ready",
-        version: version,
-        timestamp: DateTime.utc_now()
-      })
+    cond do
+      Aprsme.ShutdownHandler.shutting_down?() ->
+        health_error(conn, version, "shutting_down", "Application is shutting down")
+
+      not cached_db_healthy?() ->
+        health_error(conn, version, "unavailable", "Database is unreachable")
+
+      true ->
+        json(conn, %{
+          status: "ready",
+          version: version,
+          timestamp: DateTime.utc_now()
+        })
     end
   end
 

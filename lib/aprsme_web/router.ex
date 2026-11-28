@@ -129,7 +129,9 @@ defmodule AprsmeWeb.Router do
     end
   end
 
-  # Cheap readiness — no rate limiting to avoid false K8s probe failures.
+  # Readiness: no rate limiting to avoid false K8s probe failures. It does
+  # check the database, but the result is cached for a short TTL in the
+  # controller, so unthrottled traffic costs at most one SELECT per window.
   scope "/", AprsmeWeb do
     pipe_through :accepts_json
     get "/ready", PageController, :ready

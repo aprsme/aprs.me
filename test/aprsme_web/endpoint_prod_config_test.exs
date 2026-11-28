@@ -4,6 +4,8 @@ defmodule AprsmeWeb.EndpointProdConfigTest do
   # not run in parallel with them.
   use ExUnit.Case, async: false
 
+  alias Ecto.Adapters.SQL.Sandbox
+
   @prod_config Config.Reader.read!("config/prod.exs", env: :prod)
   @endpoint_config @prod_config |> Keyword.fetch!(:aprsme) |> Keyword.fetch!(AprsmeWeb.Endpoint)
   @ssl_options @endpoint_config |> Keyword.fetch!(:force_ssl) |> Plug.SSL.init()
@@ -12,6 +14,13 @@ defmodule AprsmeWeb.EndpointProdConfigTest do
     if pid = Process.whereis(Aprsme.ShutdownHandler) do
       :sys.replace_state(pid, fn state -> %{state | shutting_down: false} end)
     end
+
+    # /ready checks the database from the request process, which here is the
+    # test process (Endpoint.call/2 runs inline), so it needs a sandbox
+    # connection; and it must not answer from a result cached by another test.
+    :ok = Sandbox.checkout(Aprsme.Repo)
+    AprsmeWeb.PageController.reset_readiness_cache()
+    on_exit(fn -> AprsmeWeb.PageController.reset_readiness_cache() end)
 
     original = Application.get_env(:aprsme, :health_status)
     Application.put_env(:aprsme, :health_status, :healthy)
