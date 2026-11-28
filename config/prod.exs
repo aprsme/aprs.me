@@ -31,8 +31,8 @@ config :aprsme, AprsmeWeb.Endpoint,
   ]
 
 # RemoteIp trusted proxies are configured in config/runtime.exs: the Cloudflare
-# edge ranges plus TRUSTED_PROXY_CIDRS (the narrowly scoped ingress-nginx pod
-# network that is the app's immediate TCP peer).
+# edge ranges plus TRUSTED_PROXY_CIDRS (the narrowly scoped Traefik address
+# range that is the app's immediate TCP peer).
 
 # Do not print debug messages in production
 # of environment variables, is done on config/runtime.exs.

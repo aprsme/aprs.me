@@ -1,14 +1,17 @@
-# Admits Traefik (the k3s ingress controller, in kube-system) to the web port.
+# Admits Traefik to the web port.
 #
-# Replaces aprs-allow-cloudflared: the hz cluster moved off the Cloudflare
-# tunnel to Traefik + Let's Encrypt, so the connector namespace no longer
-# exists. Traefik pods run in kube-system (k3s bundles the chart there), and
-# NetworkPolicy is enforced for real on hz (kube-router), so without this rule
-# Traefik cannot reach TCP 4000 and every request returns a 502.
+# Traefik is the only ingress path to the app since the BunkerWeb hop was
+# removed (aeb0fca6). How it reaches the pod differs by cluster:
 #
-# The other policies do not cover it: aprs-allow-web admits only the
-# `ingress-nginx` namespace (which exists in neither cluster) and
-# aprs-allow-metrics is narrowed to Prometheus pods in `monitoring`.
+# - On d, Traefik runs with hostNetwork: true. Pod selectors never match
+#   host-network traffic, so it is admitted by source IP: connections arrive
+#   from the node's pod-network gateway, 10.42.0.1.
+# - On hz, k3s bundles Traefik as pods in the kube-system namespace, so the
+#   namespaceSelector covers it there.
+#
+# NetworkPolicy is enforced for real on hz (kube-router); on home-cluster the
+# CNI is plain Flannel, which does not implement NetworkPolicy, so these rules
+# are inert decoration there.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -22,6 +25,8 @@ spec:
     - Ingress
   ingress:
     - from:
+        - ipBlock:
+            cidr: 10.42.0.1/32
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kube-system

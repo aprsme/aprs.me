@@ -165,9 +165,11 @@ spec:
             - name: MIX_ENV
               value: "prod"
             - name: TRUSTED_PROXY_CIDRS
-              # Immediate ingress-nginx pod network. Narrow this to the
-              # ingress-nginx namespace's pod CIDR if it is smaller than the
-              # cluster pod range (10.0.0.0/8).
+              # Immediate Traefik proxy addresses. Traefik runs hostNetwork
+              # on d, so the app's immediate TCP peer there is the node's
+              # pod-network gateway (10.42.0.1); on hz it is the kube-system
+              # Traefik pod network. Narrow this if the proxy's address range
+              # is smaller than the cluster pod range (10.0.0.0/8).
               value: "10.0.0.0/8"
             - name: POOL_SIZE
               value: "25"

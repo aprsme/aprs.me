@@ -10,7 +10,7 @@ defmodule AprsmeWeb.Plugs.RemoteIp do
   connecting IP, before any header rewriting) is within a configured list of
   proxy CIDRs. There are two kinds:
 
-    * `:trusted_proxies` — hops we operate (the ingress-nginx pods). They only
+    * `:trusted_proxies` — hops we operate (the Traefik ingress). They only
       forward; they never originate a client address.
     * `:cdn_proxies` — the CDN edge (Cloudflare). Its address ranges are shared
       with every customer, including Workers and anything else that can make a

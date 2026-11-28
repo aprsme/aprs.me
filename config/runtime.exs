@@ -40,15 +40,16 @@ if config_env() == :test do
 end
 
 if config_env() == :prod do
-  # RemoteIp: trust the Cloudflare edge and the immediate ingress-nginx proxy
+  # RemoteIp: trust the Cloudflare edge and the immediate Traefik proxy
   # peers so forwarded client headers are respected. Cloudflare ranges are
   # `cdn_proxies`: a request can originate from inside them (e.g. a Worker) with
   # arbitrary headers, so the client behind such a hop comes from
   # CF-Connecting-IP, never from further left in X-Forwarded-For.
-  # TRUSTED_PROXY_CIDRS is a comma-separated list of additional CIDRs — set it
-  # to the narrowly scoped ingress-nginx pod network (the app's immediate TCP
-  # peer). Without it, the shared ingress proxy IP would become the rate-limit
-  # key for every client.
+  # TRUSTED_PROXY_CIDRS is a comma-separated list of additional CIDRs: set it
+  # to the narrowly scoped Traefik address range (the app's immediate TCP
+  # peer; Traefik runs hostNetwork on d and arrives from the node's
+  # pod-network gateway). Without it, the shared ingress proxy IP would become
+  # the rate-limit key for every client.
   cloudflare_cidrs = [
     "173.245.48.0/20",
     "103.21.244.0/22",

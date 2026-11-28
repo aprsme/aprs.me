@@ -8,7 +8,6 @@ resources:
   - service.yaml
   - service-headless.yaml
   - pdb.yaml
-  - networkpolicy-web.yaml
   - networkpolicy-cluster.yaml
   - networkpolicy-metrics.yaml
   - networkpolicy-traefik.yaml
