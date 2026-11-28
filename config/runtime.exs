@@ -281,8 +281,17 @@ if config_env() == :prod do
     # shared-egress false positive (CGNAT, office NAT) can be lifted without
     # a release.
     registration_ip_limit: String.to_integer(System.get_env("REGISTRATION_IP_LIMIT") || "20"),
-    # Packet retention period in days (default: 7 days)
-    packet_retention_days: String.to_integer(System.get_env("PACKET_RETENTION_DAYS") || "7"),
+    # Packet retention period in days (default: 7 days). Must be 1 or more:
+    # 0 or negative would drop current partitions and all stored history.
+    packet_retention_days:
+      (case Integer.parse(System.get_env("PACKET_RETENTION_DAYS") || "7") do
+         {days, ""} when days >= 1 ->
+           days
+
+         _ ->
+           raise ArgumentError,
+                 "PACKET_RETENTION_DAYS must be a positive integer, got: #{inspect(System.get_env("PACKET_RETENTION_DAYS"))}"
+       end),
     # Callsigns whose packets are preserved indefinitely (never pruned)
     protected_callsigns:
       (System.get_env("PACKET_PROTECTED_CALLSIGNS") || "W5ISP")

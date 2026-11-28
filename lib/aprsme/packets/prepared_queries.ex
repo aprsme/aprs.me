@@ -66,7 +66,14 @@ defmodule Aprsme.Packets.PreparedQueries do
   end
 
   defp retention_cutoff do
-    retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+    # A value below 1 is refused by the cleanup paths ("keep everything"),
+    # so reads must not turn it into a cutoff at or after today, which would
+    # hide every stored row. Fall back to the same default they use.
+    retention_days =
+      case Application.get_env(:aprsme, :packet_retention_days, 7) do
+        days when is_integer(days) and days >= 1 -> days
+        _ -> 7
+      end
 
     # Partitions drop on a UTC day boundary, so the oldest readable row is
     # the start of the oldest retained day, not this instant minus

@@ -159,17 +159,7 @@ defmodule Aprsme.PartitionManager do
       end
     end)
 
-    guarded("Partition drop", fn ->
-      case drop_old_partitions(retention_days) do
-        {:ok, []} ->
-          :ok
-
-        {:ok, dropped} ->
-          Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
-      end
-    end)
-
-    guarded("Default partition cleanup", fn -> clean_default_partition(retention_days) end)
+    run_retention_steps(retention_days)
 
     # Separately guarded rather than folded into the steps above: the fold
     # keeps the delta log small (and get_packet_count() cheap), so it must run
@@ -181,6 +171,30 @@ defmodule Aprsme.PartitionManager do
     # restart, tick immediately from init/1, and crash-loop through the
     # supervisor's max_restarts.
     guarded("Packet counter rollup", &roll_up_packet_counter/0)
+  end
+
+  # A retention of 0 or less means "keep everything" to an operator but
+  # "drop everything before tomorrow" to the cutoff below; refuse to run
+  # any retention step rather than destroy current partitions. Partition
+  # creation still runs so ingest is not blocked on the config fix.
+  defp run_retention_steps(retention_days) when is_integer(retention_days) and retention_days >= 1 do
+    guarded("Partition drop", fn ->
+      case drop_old_partitions(retention_days) do
+        {:ok, []} ->
+          :ok
+
+        {:ok, dropped} ->
+          Logger.info("Dropped #{length(dropped)} old partition(s): #{Enum.join(dropped, ", ")}")
+      end
+    end)
+
+    guarded("Default partition cleanup", fn -> clean_default_partition(retention_days) end)
+  end
+
+  defp run_retention_steps(retention_days) do
+    Logger.error(
+      "Skipping retention cleanup: packet_retention_days must be a positive integer, got #{inspect(retention_days)}"
+    )
   end
 
   defp guarded(step, fun) do

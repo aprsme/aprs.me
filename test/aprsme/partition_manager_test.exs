@@ -135,6 +135,18 @@ defmodule Aprsme.PartitionManagerTest do
     end
   end
 
+  describe "invalid packet_retention_days" do
+    test "refuses to drop partitions when retention is below 1" do
+      old = create_partition!(Date.add(Date.utc_today(), -40))
+      assert partition_exists?(old)
+
+      for days <- [0, -1] do
+        with_retention_days(days, &manage_partitions!/0)
+        assert partition_exists?(old), "partition was dropped with retention #{days}"
+      end
+    end
+  end
+
   describe "when a partition cannot be created" do
     setup do
       # A row sitting in packets_default inside today's range makes Postgres

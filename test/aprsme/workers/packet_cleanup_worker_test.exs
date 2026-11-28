@@ -1,5 +1,7 @@
 defmodule Aprsme.Workers.PacketCleanupWorkerTest do
-  use Aprsme.DataCase, async: true
+  # async: false because one test mutates the global
+  # :packet_retention_days application env, which other async suites read.
+  use Aprsme.DataCase, async: false
 
   alias Aprsme.BadPacket
   alias Aprsme.Workers.PacketCleanupWorker
@@ -26,6 +28,33 @@ defmodule Aprsme.Workers.PacketCleanupWorkerTest do
 
       # Only recent bad packet should remain
       assert Repo.aggregate(BadPacket, :count) == 1
+    end
+  end
+
+  describe "perform/1 with retention below 1" do
+    test "keeps bad packets instead of deleting everything" do
+      old_time =
+        DateTime.utc_now()
+        |> DateTime.shift(day: -30)
+        |> DateTime.truncate(:microsecond)
+
+      Repo.insert!(%BadPacket{raw_packet: "bad", error_message: "test", attempted_at: old_time})
+
+      original = Application.get_env(:aprsme, :packet_retention_days)
+
+      try do
+        for days <- [0, -1] do
+          Application.put_env(:aprsme, :packet_retention_days, days)
+          assert :ok = PacketCleanupWorker.perform(%{})
+          assert Repo.aggregate(BadPacket, :count) == 1
+        end
+      after
+        if is_nil(original) do
+          Application.delete_env(:aprsme, :packet_retention_days)
+        else
+          Application.put_env(:aprsme, :packet_retention_days, original)
+        end
+      end
     end
   end
 
