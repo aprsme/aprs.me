@@ -199,6 +199,7 @@
             <div
               id="temp-chart"
               phx-hook="ChartJSTempChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
@@ -215,6 +216,7 @@
             <div
               id="humidity-chart"
               phx-hook="ChartJSHumidityChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
@@ -231,6 +233,7 @@
             <div
               id="pressure-chart"
               phx-hook="ChartJSPressureChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
@@ -247,6 +250,7 @@
             <div
               id="wind-chart"
               phx-hook="ChartJSWindChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
@@ -263,6 +267,7 @@
             <div
               id="rain-chart"
               phx-hook="ChartJSRainChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
@@ -279,6 +284,7 @@
             <div
               id="luminosity-chart"
               phx-hook="ChartJSLuminosityChart"
+              phx-update="ignore"
               data-weather-history={@weather_history_json}
               data-chart-labels={Jason.encode!(@chart_labels)}
               class="bg-gray-100 dark:bg-gray-800 rounded-lg p-4 mb-4"
