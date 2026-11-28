@@ -25,6 +25,7 @@ export interface TrailState {
   dots?: CircleMarker[];
   color?: string;
   center?: { lat: number; lng: number } | null; // cached center, null = not computed
+  lastUpdate?: number; // newest position timestamp; drives cap eviction
 }
 
 export class TrailManager {
@@ -68,6 +69,11 @@ export class TrailManager {
   private lastHoveredPath?: string;
   private isDestroyed: boolean = false;
   private positionKeys: Map<string, Set<string>> = new Map(); // callsign -> Set<"lat,lng,ts">
+  // Callsigns seen at exactly one location so far. A fixed station reports
+  // the same coordinates forever, so it gets no trail slot until it reports
+  // a second distinct location; otherwise 500 idle stations would evict the
+  // trails of stations that are actually moving.
+  private pendingPositions: Map<string, PositionHistory> = new Map();
   // Reference-counted: the fallback in assignTrailColor hands out a colour that
   // another trail already owns, so a colour is free only when no trail holds it.
   private usedColors: Map<string, number> = new Map();
@@ -167,16 +173,24 @@ export class TrailManager {
 
     let trailState = this.trails.get(baseCallsign);
     if (!trailState) {
-      // Check if we've reached the maximum number of trails
-      if (this.trails.size >= this.maxTrails) {
-        // Remove the oldest trail (first in the Map)
-        const oldestKey = this.trails.keys().next().value;
-        if (oldestKey) {
-          this.removeTrail(oldestKey);
-        }
+      const position = { lat, lng, timestamp, path };
+      const pending = this.pendingPositions.get(baseCallsign);
+      if (!pending || this.sameLocation(pending, position)) {
+        // First sighting, or another report from the same spot: remember the
+        // location but spend no trail slot on a station that has not moved.
+        this.rememberPendingPosition(baseCallsign, position);
+        return;
       }
-      trailState = { positions: [] };
+
+      if (this.trails.size >= this.maxTrails) {
+        this.evictLeastRecentlyUpdatedTrail();
+      }
+
+      trailState = { positions: [pending], lastUpdate: pending.timestamp };
       this.trails.set(baseCallsign, trailState);
+      this.pendingPositions.delete(baseCallsign);
+      // Seed the dedup set so the carried-over point behaves like any other
+      this.positionKeys.set(baseCallsign, new Set([this.positionKey(pending)]));
     }
 
     // O(1) duplicate detection via position key set
@@ -203,6 +217,7 @@ export class TrailManager {
       trailState.positions.splice(low, 0, position);
       // Invalidate cached center on position change
       trailState.center = undefined;
+      trailState.lastUpdate = Math.max(trailState.lastUpdate ?? 0, timestamp);
       // Limit the number of positions per trail
       if (trailState.positions.length > this.maxPositionsPerTrail) {
         trailState.positions = trailState.positions.slice(-this.maxPositionsPerTrail);
@@ -255,6 +270,42 @@ export class TrailManager {
       baseCallsign,
       new Set(positions.map((position) => this.positionKey(position))),
     );
+  }
+
+  private sameLocation(a: PositionHistory, b: PositionHistory): boolean {
+    // Same rounding granularity as positionKey (~1m) so GPS jitter on a
+    // parked station does not look like movement.
+    return (
+      Math.round(a.lat * 100000) === Math.round(b.lat * 100000) &&
+      Math.round(a.lng * 100000) === Math.round(b.lng * 100000)
+    );
+  }
+
+  private rememberPendingPosition(callsign: string, position: PositionHistory) {
+    // Reinsert to keep the Map in last-seen order; the first key is the
+    // least recently seen when the pending pool needs trimming.
+    this.pendingPositions.delete(callsign);
+    this.pendingPositions.set(callsign, position);
+    if (this.pendingPositions.size > this.maxTrails) {
+      const oldest = this.pendingPositions.keys().next().value;
+      if (oldest) {
+        this.pendingPositions.delete(oldest);
+      }
+    }
+  }
+
+  private evictLeastRecentlyUpdatedTrail() {
+    let oldestKey: string | undefined;
+    let oldestUpdate = Infinity;
+    for (const [key, state] of this.trails) {
+      if ((state.lastUpdate ?? 0) < oldestUpdate) {
+        oldestUpdate = state.lastUpdate ?? 0;
+        oldestKey = key;
+      }
+    }
+    if (oldestKey) {
+      this.removeTrail(oldestKey);
+    }
   }
 
   private scheduleTrailUpdate(baseCallsign: string, isHistorical: boolean) {
@@ -657,6 +708,7 @@ export class TrailManager {
       if (trailState.color) this.releaseColor(trailState.color);
       this.positionKeys.delete(baseCallsign);
     }
+    this.pendingPositions.delete(baseCallsign);
   }
 
   clearAllTrails() {
@@ -668,6 +720,7 @@ export class TrailManager {
     this.lastHoveredPath = undefined;
     this.usedColors.clear();
     this.positionKeys.clear();
+    this.pendingPositions.clear();
     this.trails.forEach((_, markerId) => {
       this.removeTrail(markerId);
     });
