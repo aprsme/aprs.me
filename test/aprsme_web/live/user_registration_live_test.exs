@@ -109,24 +109,28 @@ defmodule AprsmeWeb.UserRegistrationLiveTest do
       refute_receive {:email, %Swoosh.Email{to: [{_, ^existing_email}]}}, 100
     end
 
-    test "does not disclose duplicate callsign (case-insensitive)", %{conn: conn} do
+    test "shows a field error for a taken callsign (case-insensitive)", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/users/register", on_error: :warn)
 
       _user = user_fixture(%{callsign: "W1AW"})
+      email = unique_user_email()
 
-      {:ok, conn} =
+      result =
         lv
         |> form("#registration_form",
           user: %{
-            "email" => unique_user_email(),
+            "email" => email,
             "callsign" => "w1aw",
             "password" => valid_user_password()
           }
         )
         |> render_submit()
-        |> follow_redirect(conn, ~p"/users/log_in")
 
-      refute get_session(conn, :user_token)
+      # No redirect, no account, no mail: the conflict renders on the field.
+      assert result =~ ~s(id="user_callsign-error")
+      assert result =~ "has already been taken"
+      refute Accounts.get_user_by_email(email)
+      refute_receive {:email, %Swoosh.Email{to: [{_, ^email}]}}, 100
     end
 
     test "refuses further registrations once the source budget is spent", %{conn: conn} do

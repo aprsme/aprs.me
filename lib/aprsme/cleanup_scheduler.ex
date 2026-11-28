@@ -8,6 +8,7 @@ defmodule Aprsme.CleanupScheduler do
 
   use GenServer
 
+  alias Aprsme.Accounts
   alias Aprsme.WeatherCache
   alias Aprsme.Workers.PacketCleanupWorker
 
@@ -42,6 +43,7 @@ defmodule Aprsme.CleanupScheduler do
     Logger.info("Running bad-packet cleanup task")
     _ = PacketCleanupWorker.perform(%{})
     _ = WeatherCache.evict_expired()
+    _ = purge_unconfirmed_users()
 
     schedule_next_cleanup(interval)
     {:noreply, state}
@@ -55,5 +57,13 @@ defmodule Aprsme.CleanupScheduler do
 
   defp schedule_next_cleanup(interval) do
     Process.send_after(self(), :schedule_cleanup, interval)
+  end
+
+  defp purge_unconfirmed_users do
+    Accounts.purge_unconfirmed_users()
+  rescue
+    error ->
+      Logger.error("Unconfirmed-account purge failed: #{inspect(error)}")
+      0
   end
 end

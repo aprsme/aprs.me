@@ -184,12 +184,16 @@ defmodule AprsmeWeb.UserRegistrationLive do
         {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        if Accounts.registration_conflict?(changeset) do
-          # A taken email/callsign returns the same generic response as a fresh
+        if Accounts.email_conflict?(changeset) do
+          # A taken email returns the same generic response as a fresh
           # registration, so the form is not an account-existence oracle.
+          # A taken callsign renders as an ordinary field error instead:
+          # callsign existence is already public (the settings form says
+          # "has already been taken"), and answering it like an email
+          # conflict would leave the user with no account and no mail.
           {:noreply, socket |> put_flash(:info, registration_notice()) |> redirect(to: ~p"/users/log_in")}
         else
-          {:noreply, assign(socket, :changeset, changeset)}
+          {:noreply, assign(socket, :changeset, Map.put(changeset, :action, :insert))}
         end
     end
   end

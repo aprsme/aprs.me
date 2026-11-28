@@ -728,6 +728,74 @@ defmodule Aprsme.AccountsTest do
     from(t in UserToken, where: t.user_id == ^user.id and t.context == "confirm")
   end
 
+  describe "purge_unconfirmed_users/0" do
+    test "deletes unconfirmed accounts older than the confirmation window" do
+      stale = unconfirmed_user_fixture()
+      cutoff = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() + 1))
+      {1, _} = Repo.update_all(User, set: [inserted_at: DateTime.truncate(cutoff, :second)])
+
+      assert Accounts.purge_unconfirmed_users() == 1
+      refute Repo.get(User, stale.id)
+    end
+
+    test "keeps recent unconfirmed and old confirmed accounts" do
+      fresh = unconfirmed_user_fixture()
+      confirmed = user_fixture()
+      cutoff = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() + 1))
+
+      {1, _} =
+        Repo.update_all(from(u in User, where: u.id == ^confirmed.id),
+          set: [inserted_at: DateTime.truncate(cutoff, :second)]
+        )
+
+      assert Accounts.purge_unconfirmed_users() == 0
+      assert Repo.get(User, fresh.id)
+      assert Repo.get(User, confirmed.id)
+    end
+
+    test "keeps an old unconfirmed account whose confirmation token was refreshed" do
+      stale = unconfirmed_user_fixture()
+      cutoff = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() + 1))
+
+      {1, _} =
+        Repo.update_all(from(u in User, where: u.id == ^stale.id),
+          set: [inserted_at: DateTime.truncate(cutoff, :second)]
+        )
+
+      {_encoded, fresh_token} = UserToken.build_email_token(stale, "confirm")
+      Repo.insert!(fresh_token)
+
+      assert Accounts.purge_unconfirmed_users() == 0
+      assert Repo.get(User, stale.id)
+    end
+
+    test "deletes an account older than twice the window even with a refreshed token" do
+      hoarder = unconfirmed_user_fixture()
+      old = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() * 2 + 1))
+
+      {1, _} =
+        Repo.update_all(from(u in User, where: u.id == ^hoarder.id),
+          set: [inserted_at: DateTime.truncate(old, :second)]
+        )
+
+      {_encoded, fresh_token} = UserToken.build_email_token(hoarder, "confirm")
+      Repo.insert!(fresh_token)
+
+      assert Accounts.purge_unconfirmed_users() == 1
+      refute Repo.get(User, hoarder.id)
+    end
+
+    test "frees a stale account's callsign for re-registration" do
+      unconfirmed_user_fixture(%{callsign: "K1ABC"})
+      cutoff = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() + 1))
+      {1, _} = Repo.update_all(User, set: [inserted_at: DateTime.truncate(cutoff, :second)])
+
+      assert Accounts.purge_unconfirmed_users() == 1
+      assert {:ok, user} = Accounts.register_user(valid_user_attributes(%{callsign: "K1ABC"}))
+      assert user.callsign == "K1ABC"
+    end
+  end
+
   defp confirmation_url(token), do: "https://aprs.me/users/confirm/#{token}"
 
   defp reset_tokens(user) do

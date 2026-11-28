@@ -139,17 +139,52 @@ defmodule Aprsme.Accounts do
   end
 
   @doc """
-  Returns `true` when a registration changeset failed only because the email
-  or callsign is already taken (a unique constraint violation). Used by the
-  registration form to return a generic response without revealing which
-  field already exists.
+  Returns `true` when a registration changeset failed because the email is
+  already taken (a unique constraint violation on `:email`). Used by the
+  registration form to return a generic response without revealing that the
+  address is registered.
+
+  Callsign conflicts are deliberately not covered: the settings form already
+  shows "has already been taken" for a callsign, so its existence is not
+  secret, and a callsign conflict renders as an ordinary field error.
   """
-  def registration_conflict?(%Ecto.Changeset{} = changeset) do
+  def email_conflict?(%Ecto.Changeset{} = changeset) do
     Enum.any?(changeset.errors, fn
-      {_field, {_msg, opts}} -> Keyword.get(opts, :constraint) == :unique
-      ## Settings
+      {:email, {_msg, opts}} -> Keyword.get(opts, :constraint) == :unique
       _ -> false
     end)
+  end
+
+  @doc """
+  Deletes unconfirmed accounts whose confirmation window has expired, freeing
+  their email and callsign for a fresh registration. Returns the number of
+  accounts deleted.
+
+  An account holding a confirmation token issued within the window is kept,
+  so a genuine late resend is not cut off. That grace is capped: once an
+  account is older than twice the window it is deleted regardless of how
+  recently a confirmation was re-sent, so repeated resends cannot hold a
+  callsign forever.
+  """
+  def purge_unconfirmed_users do
+    validity_days = UserToken.confirm_validity_in_days()
+    now = DateTime.utc_now()
+    cutoff = DateTime.shift(now, day: -validity_days)
+    hard_cutoff = DateTime.shift(now, day: -(validity_days * 2))
+
+    fresh_token_user_ids =
+      from(t in UserToken,
+        where: t.context == "confirm" and t.inserted_at >= ^cutoff,
+        select: t.user_id
+      )
+
+    {count, _} =
+      User
+      |> where([u], is_nil(u.confirmed_at) and u.inserted_at < ^cutoff)
+      |> where([u], u.id not in subquery(fresh_token_user_ids) or u.inserted_at < ^hard_cutoff)
+      |> Repo.delete_all()
+
+    count
   end
 
   @doc """

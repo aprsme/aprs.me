@@ -135,6 +135,12 @@ defmodule Aprsme.Accounts.UserToken do
   defp days_for_context("reset_password"), do: @reset_password_validity_in_days
 
   @doc """
+  Days a "confirm" token stays valid. Unconfirmed accounts older than this
+  are purged, freeing their email and callsign for a fresh registration.
+  """
+  def confirm_validity_in_days, do: @confirm_validity_in_days
+
+  @doc """
   Checks if the token is valid and returns its underlying lookup query.
 
   The query returns the user found by the token, if any.
