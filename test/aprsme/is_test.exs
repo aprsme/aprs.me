@@ -602,6 +602,33 @@ defmodule Aprsme.IsTest do
       cleanup.()
     end
 
+    test "records a disconnected event when stopping with an open socket" do
+      {client, listen, cleanup} = loopback_socket()
+      state = build_state(%{socket: client, buffer: ""})
+
+      capture_log(fn ->
+        assert Aprsme.Is.terminate(:shutdown, state) == :normal
+      end)
+
+      assert %Aprsme.ConnectionEvent{event: :disconnected, reason: reason} =
+               Repo.one(from e in Aprsme.ConnectionEvent, order_by: [desc: e.inserted_at], limit: 1)
+
+      assert reason =~ "process terminating"
+
+      :gen_tcp.close(listen)
+      cleanup.()
+    end
+
+    test "records no event when stopping without a socket" do
+      state = build_state(%{socket: nil})
+
+      capture_log(fn ->
+        assert Aprsme.Is.terminate(:normal, state) == :normal
+      end)
+
+      assert Repo.aggregate(Aprsme.ConnectionEvent, :count) == 0
+    end
+
     test "cancels safety_valve_timer on terminate" do
       safety_timer = Process.send_after(self(), :safety, to_timeout(minute: 5))
       state = build_state(%{socket: nil, safety_valve_timer: safety_timer})
@@ -1554,6 +1581,102 @@ defmodule Aprsme.IsTest do
 
         send(pid, :stop)
       end
+    end
+  end
+
+  describe "connection event recording" do
+    # Simulates a drop and a reconnect end to end: handle_info runs in the test
+    # process, so the ConnectionEvents.insert lands inside the sandbox.
+    setup do
+      {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+      {:ok, port} = :inet.port(listen)
+
+      spawn_link(fn ->
+        case :gen_tcp.accept(listen, 5_000) do
+          {:ok, srv} ->
+            _ = :gen_tcp.recv(srv, 0, 1_000)
+            _ = :gen_tcp.close(srv)
+
+          _ ->
+            :ok
+        end
+      end)
+
+      original_disabled = Application.get_env(:aprsme, :disable_aprs_connection, false)
+      original_env = Application.get_env(:aprsme, :env)
+
+      Application.put_env(:aprsme, :disable_aprs_connection, false)
+      Application.put_env(:aprsme, :env, :dev)
+
+      on_exit(fn ->
+        Application.put_env(:aprsme, :disable_aprs_connection, original_disabled)
+        Application.put_env(:aprsme, :env, original_env)
+        _ = :gen_tcp.close(listen)
+      end)
+
+      {:ok, port: port}
+    end
+
+    test "tcp_closed then reconnect appends disconnected and connected rows", %{port: port} do
+      state =
+        build_state(%{
+          server: ~c"127.0.0.1",
+          port: port,
+          socket: :fake_socket
+        })
+
+      capture_log(fn ->
+        send(self(), {:tcp_closed_result, Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)})
+      end)
+
+      {:noreply, state} =
+        receive do
+          {:tcp_closed_result, result} -> result
+        after
+          1_000 -> raise "handle_info(:tcp_closed) did not run"
+        end
+
+      disconnect =
+        Aprsme.Repo.one(
+          from e in Aprsme.ConnectionEvent,
+            where: e.event == :disconnected,
+            order_by: [desc: e.inserted_at],
+            limit: 1
+        )
+
+      assert %Aprsme.ConnectionEvent{} = disconnect
+      assert disconnect.reason == "tcp_closed"
+
+      capture_log(fn ->
+        send(self(), {:reconnect_result, Aprsme.Is.handle_info(:reconnect, state)})
+      end)
+
+      {:noreply, new_state} =
+        receive do
+          {:reconnect_result, result} -> result
+        after
+          5_000 -> raise "handle_info(:reconnect) did not run"
+        end
+
+      connect =
+        Aprsme.Repo.one(
+          from e in Aprsme.ConnectionEvent,
+            where: e.event == :connected,
+            order_by: [desc: e.inserted_at],
+            limit: 1
+        )
+
+      assert %Aprsme.ConnectionEvent{} = connect
+      assert connect.reason == "reconnect"
+      assert DateTime.after?(connect.inserted_at, disconnect.inserted_at)
+
+      outage = Aprsme.ConnectionEvents.last_outage()
+      refute outage.ongoing
+      assert outage.duration_seconds >= 0
+
+      if new_state.socket, do: :gen_tcp.close(new_state.socket)
+      if new_state.timer, do: Process.cancel_timer(new_state.timer)
+      if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
     end
   end
 end

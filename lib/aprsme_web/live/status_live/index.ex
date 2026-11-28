@@ -21,6 +21,7 @@ defmodule AprsmeWeb.StatusLive.Index do
       assign(socket,
         page_title: "System Status",
         aprs_status: aprs_status,
+        feed_history: get_cached_feed_history(),
         current_time: DateTime.utc_now(),
         deployed_at: Aprsme.Release.deployed_at(),
         health_score: calculate_health_score(aprs_status)
@@ -49,7 +50,7 @@ defmodule AprsmeWeb.StatusLive.Index do
         # cluster status path 12×/min.
         try do
           status = get_cached_aprs_status()
-          send(self_pid, {:status_updated, status})
+          send(self_pid, {:status_updated, status, get_cached_feed_history()})
         rescue
           error ->
             Logger.error("Failed to refresh APRS status: #{inspect(error)}")
@@ -83,6 +84,19 @@ defmodule AprsmeWeb.StatusLive.Index do
     socket =
       assign(socket,
         aprs_status: status,
+        feed_history: get_cached_feed_history(),
+        current_time: DateTime.utc_now(),
+        health_score: calculate_health_score(status)
+      )
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:status_updated, status, feed_history}, socket) do
+    socket =
+      assign(socket,
+        aprs_status: status,
+        feed_history: feed_history,
         current_time: DateTime.utc_now(),
         health_score: calculate_health_score(status)
       )
@@ -202,6 +216,40 @@ defmodule AprsmeWeb.StatusLive.Index do
                     )
                   ]}>
                     {format_uptime(@aprs_status.uptime_seconds)}
+                  </span>
+                </div>
+
+                <div class="flex items-center">
+                  <span class="text-sm font-medium text-gray-500 dark:text-gray-400 mr-2">
+                    {gettext("Last Outage:")}
+                  </span>
+                  <span class="text-sm text-gray-900 dark:text-white">
+                    <%= case @feed_history.last_outage do %>
+                      <% nil -> %>
+                        <span class="text-gray-400 dark:text-gray-500">{gettext("None recorded")}</span>
+                      <% outage -> %>
+                        {format_time_ago(outage.disconnected_at)}
+                        <%= if outage.ongoing do %>
+                          <span class="text-red-600 dark:text-red-400">
+                            ({gettext("ongoing")})
+                          </span>
+                        <% else %>
+                          ({gettext("for %{duration}", duration: format_uptime(outage.duration_seconds))})
+                        <% end %>
+                    <% end %>
+                  </span>
+                </div>
+
+                <div class="flex items-center">
+                  <span class="text-sm font-medium text-gray-500 dark:text-gray-400 mr-2">
+                    {gettext("24h Uptime:")}
+                  </span>
+                  <span class="text-sm font-mono text-gray-900 dark:text-white">
+                    <%= if @feed_history.uptime_24h do %>
+                      {:erlang.float_to_binary(@feed_history.uptime_24h * 100, decimals: 1)}%
+                    <% else %>
+                      <span class="text-gray-400 dark:text-gray-500">{gettext("No data")}</span>
+                    <% end %>
                   </span>
                 </div>
               </div>
@@ -423,6 +471,33 @@ defmodule AprsmeWeb.StatusLive.Index do
         _ = Cache.put(:query_cache, "aprs_status", status, ttl: Cache.to_timeout(second: 10))
         status
     end
+  end
+
+  defp get_cached_feed_history do
+    # Transition rows change only on a connect/disconnect, so a longer TTL than
+    # the live status is safe and keeps refresh cheap for every viewer.
+    case Cache.get(:query_cache, "aprs_feed_history") do
+      {:ok, history} when not is_nil(history) ->
+        history
+
+      _ ->
+        history = safe_feed_history()
+        _ = Cache.put(:query_cache, "aprs_feed_history", history, ttl: Cache.to_timeout(second: 30))
+        history
+    end
+  end
+
+  # Like get_aprs_status/0, degrade instead of raising so the status page
+  # still renders while the database is unreachable.
+  defp safe_feed_history do
+    %{
+      last_outage: Aprsme.ConnectionEvents.last_outage(),
+      uptime_24h: Aprsme.ConnectionEvents.uptime_fraction(24)
+    }
+  rescue
+    error ->
+      Logger.error("Failed to read feed history: #{inspect(error)}")
+      %{last_outage: nil, uptime_24h: nil}
   end
 
   defp default_status do

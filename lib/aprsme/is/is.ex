@@ -2,6 +2,7 @@ defmodule Aprsme.Is do
   @moduledoc false
   use GenServer
 
+  alias Aprsme.ConnectionEvents
   alias Aprsme.Is.LoginParams
   alias Aprsme.Is.PacketStats
 
@@ -122,6 +123,7 @@ defmodule Aprsme.Is do
       {:ok, socket} ->
         case send_login_string(socket, aprs_user_id, aprs_passcode, default_filter) do
           :ok ->
+            _ = ConnectionEvents.record(:connected, "initial connect")
             {timer, timer_token} = create_timer(@aprs_timeout)
             {keepalive_timer, keepalive_token} = create_keepalive_timer(@keepalive_interval)
 
@@ -395,7 +397,7 @@ defmodule Aprsme.Is do
   @impl true
   def handle_info({:tcp_closed, socket}, %{socket: socket} = state) do
     Logger.warning("Socket has been closed by remote server - will reconnect")
-    {:noreply, disconnect_and_reconnect(state)}
+    {:noreply, disconnect_and_reconnect(state, "tcp_closed")}
   end
 
   # Close notification for a stale socket — a reconnect is already pending.
@@ -406,7 +408,7 @@ defmodule Aprsme.Is do
   @impl true
   def handle_info({:tcp_error, socket, reason}, %{socket: socket} = state) do
     Logger.error("Connection error: #{inspect(reason)} - will reconnect")
-    {:noreply, disconnect_and_reconnect(state)}
+    {:noreply, disconnect_and_reconnect(state, "tcp_error: #{reason}")}
   end
 
   # Error notification for a stale socket — a reconnect is already pending.
@@ -428,6 +430,7 @@ defmodule Aprsme.Is do
              ) do
           :ok ->
             Logger.info("Successfully reconnected to APRS-IS")
+            _ = ConnectionEvents.record(:connected, "reconnect")
             {timer, timer_token} = create_timer(@aprs_timeout)
             {keepalive_timer, keepalive_token} = create_keepalive_timer(@keepalive_interval)
 
@@ -529,12 +532,14 @@ defmodule Aprsme.Is do
 
     if state.socket, do: :gen_tcp.close(state.socket)
 
-    {:noreply, %{disconnect_and_reconnect(state) | buffer: "", packet_stats: packet_stats}}
+    {:noreply, %{disconnect_and_reconnect(state, "oversized frame") | buffer: "", packet_stats: packet_stats}}
   end
 
   # Tear down the active connection and schedule a reconnect. Shared by socket
   # close/error paths and the oversized-frame guard.
-  defp disconnect_and_reconnect(state) do
+  defp disconnect_and_reconnect(state, reason) do
+    _ = if state.socket, do: ConnectionEvents.record(:disconnected, reason)
+
     cancel_timer(state.timer)
     cancel_keepalive_timer(state.keepalive_timer)
     cancel_safety_valve(state)
@@ -607,6 +612,9 @@ defmodule Aprsme.Is do
         :ok
 
       socket ->
+        # Record the stop so a restart or leadership handoff counts as
+        # downtime rather than leaving a stale `connected` as the newest event.
+        _ = ConnectionEvents.record(:disconnected, "process terminating: #{inspect(reason)}")
         Logger.info("Closing socket")
         :gen_tcp.close(socket)
     end

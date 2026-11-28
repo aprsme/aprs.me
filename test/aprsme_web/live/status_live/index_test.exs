@@ -179,6 +179,33 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
     end
   end
 
+  describe "feed history when the database is unavailable" do
+    test "handle_info({:status_updated, status}) degrades instead of raising" do
+      Aprsme.Cache.put(:query_cache, "aprs_feed_history", nil)
+
+      socket = %Socket{assigns: %{__changed__: %{}}}
+      status = %{connected: false, uptime_seconds: 0, packet_stats: %{}, stored_packet_count: 0}
+
+      # Hide the table inside a savepoint so the feed history queries fail the
+      # way they would with the database unreachable, then roll it back.
+      {:error, result} =
+        Aprsme.Repo.transaction(fn ->
+          Aprsme.Repo.query!("ALTER TABLE connection_events RENAME TO connection_events_hidden")
+
+          result =
+            ExUnit.CaptureLog.with_log(fn -> Index.handle_info({:status_updated, status}, socket) end)
+
+          Aprsme.Repo.rollback(result)
+        end)
+
+      {{:noreply, new_socket}, log} = result
+      assert new_socket.assigns.feed_history == %{last_outage: nil, uptime_24h: nil}
+      assert log =~ "Failed to read feed history"
+
+      Aprsme.Cache.put(:query_cache, "aprs_feed_history", nil)
+    end
+  end
+
   describe "handle_info({:aprs_status_update, status}, socket)" do
     test "updates status without flipping loading flag" do
       status = %{
