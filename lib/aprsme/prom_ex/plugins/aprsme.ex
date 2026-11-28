@@ -24,6 +24,7 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
       producer_backpressure_metrics(),
       spatial_pubsub_metrics(),
       mobile_metrics(),
+      bad_packet_metrics(),
       payload_metrics(),
       repo_pool_metrics(),
       postgres_metrics(),
@@ -198,6 +199,21 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :count,
           description: "Mobile channel frames denied by the per-IP rate limiter",
           tags: [:op]
+        )
+      ]
+    )
+  end
+
+  defp bad_packet_metrics do
+    Event.build(
+      :aprsme_bad_packet_event_metrics,
+      [
+        counter(
+          [:aprsme, :bad_packet, :shed, :total],
+          event_name: [:aprsme, :bad_packet, :shed],
+          measurement: :count,
+          description: "Bad packets shed because the storage budget was spent",
+          tags: [:reason]
         )
       ]
     )
