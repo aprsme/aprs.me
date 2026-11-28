@@ -196,6 +196,29 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
       assert is_nil(PreparedQueries.get_latest_packet_for_callsign("ANCIENT-1"))
     end
+
+    test "finds a packet from early on the oldest retained day" do
+      # Partitions drop on a UTC day boundary, so a packet at 01:00 on the
+      # oldest retained day still exists in its partition and must be found.
+      # A rolling "now minus retention" cutoff hid it for most of the day.
+      retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
+
+      early_oldest_day =
+        Date.utc_today()
+        |> Date.add(-retention_days)
+        |> DateTime.new!(~T[01:00:00], "Etc/UTC")
+
+      {:ok, _} =
+        create_positioned_packet(%{
+          sender: "OLDDAY-1",
+          base_callsign: "OLDDAY",
+          ssid: "1",
+          received_at: early_oldest_day
+        })
+
+      packet = PreparedQueries.get_latest_packet_for_callsign("OLDDAY-1")
+      assert packet.sender == "OLDDAY-1"
+    end
   end
 
   describe "get_nearby_stations_knn/4" do

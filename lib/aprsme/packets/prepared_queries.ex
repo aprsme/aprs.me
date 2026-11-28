@@ -67,7 +67,14 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   defp retention_cutoff do
     retention_days = Application.get_env(:aprsme, :packet_retention_days, 7)
-    DateTime.shift(DateTime.utc_now(), day: -retention_days)
+
+    # Partitions drop on a UTC day boundary, so the oldest readable row is
+    # the start of the oldest retained day, not this instant minus
+    # retention. A rolling cutoff hid early-morning packets that still live
+    # in the previous day's partition.
+    Date.utc_today()
+    |> Date.add(-retention_days)
+    |> DateTime.new!(~T[00:00:00], "Etc/UTC")
   end
 
   @doc """
