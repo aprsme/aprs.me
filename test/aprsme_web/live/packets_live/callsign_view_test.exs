@@ -177,6 +177,159 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
     end
   end
 
+  describe "base callsign page" do
+    test "lists stored packets from every SSID of the base callsign", %{conn: conn} do
+      _p1 =
+        packet_fixture(%{
+          sender: "BASEV-9",
+          base_callsign: "BASEV",
+          ssid: "9",
+          received_at: DateTime.utc_now()
+        })
+
+      _p2 =
+        packet_fixture(%{
+          sender: "OTHERX-1",
+          base_callsign: "OTHERX",
+          ssid: "1",
+          received_at: DateTime.utc_now()
+        })
+
+      {:ok, _view, html} = live(conn, "/packets/BASEV", on_error: :warn)
+
+      assert html =~ "BASEV-9"
+      refute html =~ "OTHERX-1"
+    end
+
+    test "updates live when any SSID of the base callsign transmits", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/BASEL", on_error: :warn)
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet,
+         %{
+           sender: "BASEL-7",
+           base_callsign: "BASEL",
+           data_type: "status",
+           path: "APRS",
+           received_at: DateTime.utc_now()
+         }}
+      )
+
+      send(view.pid, :flush_packets)
+
+      assert render(view) =~ "BASEL-7"
+    end
+
+    test "ignores live packets from other stations", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/BASEF", on_error: :warn)
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet,
+         %{
+           sender: "NOPE-2",
+           base_callsign: "NOPE",
+           data_type: "status",
+           path: "APRS",
+           received_at: DateTime.utc_now()
+         }}
+      )
+
+      send(view.pid, :flush_packets)
+
+      refute render(view) =~ "NOPE-2"
+    end
+
+    test "a full callsign page still shows only that sender", %{conn: conn} do
+      _p1 =
+        packet_fixture(%{
+          sender: "EXACT-9",
+          base_callsign: "EXACT",
+          ssid: "9",
+          received_at: DateTime.utc_now()
+        })
+
+      _p2 =
+        packet_fixture(%{
+          sender: "EXACT-1",
+          base_callsign: "EXACT",
+          ssid: "1",
+          received_at: DateTime.utc_now()
+        })
+
+      {:ok, _view, html} = live(conn, "/packets/EXACT-9", on_error: :warn)
+
+      assert html =~ "EXACT-9"
+      refute html =~ "EXACT-1"
+    end
+
+    test "a non-numeric suffix page still updates live from its exact topic", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/NFOXR-R", on_error: :warn)
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "packets:NFOXR-R",
+        {:postgres_packet,
+         %{
+           sender: "NFOXR-R",
+           base_callsign: "NFOXR",
+           data_type: "status",
+           path: "APRS",
+           received_at: DateTime.utc_now()
+         }}
+      )
+
+      send(view.pid, :flush_packets)
+
+      assert render(view) =~ "NFOXR-R"
+    end
+
+    test "a non-numeric suffix page ignores the all-packets topic", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/NFOXQ-R", on_error: :warn)
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet,
+         %{
+           sender: "NFOXQ-R-1",
+           base_callsign: "NFOXQ",
+           data_type: "status",
+           path: "APRS",
+           received_at: DateTime.utc_now()
+         }}
+      )
+
+      send(view.pid, :flush_packets)
+
+      refute render(view) =~ "NFOXQ-R-1"
+    end
+
+    test "a non-numeric suffix page lists only that exact sender", %{conn: conn} do
+      _p1 =
+        packet_fixture(%{
+          sender: "NFOXS-R",
+          base_callsign: "NFOXS",
+          received_at: DateTime.utc_now()
+        })
+
+      _p2 =
+        packet_fixture(%{
+          sender: "NFOXS-R-2",
+          base_callsign: "NFOXS",
+          received_at: DateTime.utc_now()
+        })
+
+      {:ok, _view, html} = live(conn, "/packets/NFOXS-R", on_error: :warn)
+
+      assert html =~ "NFOXS-R"
+      refute html =~ "NFOXS-R-2"
+    end
+  end
+
   describe "object packets" do
     test "a live object packet shows the originating station, matching reloaded rows", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/packets/OBJPG2-10", on_error: :warn)

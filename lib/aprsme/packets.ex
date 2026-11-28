@@ -590,23 +590,42 @@ defmodule Aprsme.Packets do
   @doc """
   Gets the latest raw packets for a single callsign.
 
-  Matches the sender exactly after trimming and uppercasing the input callsign.
+  A callsign carrying an SSID matches the sender exactly after trimming and
+  uppercasing. A bare base callsign (no hyphen) matches every SSID of the station, since a
+  station's packets rarely all arrive under the unsuffixed sender.
   """
   @spec get_packets_for_callsign(String.t(), pos_integer()) :: [Packet.t()]
   def get_packets_for_callsign(callsign, limit) when is_binary(callsign) and is_integer(limit) do
     normalized_callsign = String.upcase(String.trim(callsign))
     clamped = clamp_limit(limit)
 
+    # Only a hyphen-free callsign names a station family; a non-numeric
+    # suffix such as `N4FOX-R` is a full sender and matches exactly.
+    family? = not String.contains?(normalized_callsign, "-")
+
     query = fn source ->
-      Repo.all(
-        from p in source,
-          where: fragment("upper(?)", p.sender) == ^normalized_callsign,
-          order_by: [desc: p.received_at],
-          limit: ^clamped
-      )
+      source
+      |> packets_for_callsign_query(family?, normalized_callsign, clamped)
+      |> Repo.all()
     end
 
     merge_live_and_preserved(query.(Packet), query.(@preserved_source), clamped)
+  end
+
+  defp packets_for_callsign_query(source, true, base, limit) do
+    from p in source,
+      where:
+        fragment("upper(?)", p.sender) == ^base or
+          fragment("upper(?::text) LIKE ?", p.sender, ^(base <> "-%")),
+      order_by: [desc: p.received_at],
+      limit: ^limit
+  end
+
+  defp packets_for_callsign_query(source, false, callsign, limit) do
+    from p in source,
+      where: fragment("upper(?)", p.sender) == ^callsign,
+      order_by: [desc: p.received_at],
+      limit: ^limit
   end
 
   # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE

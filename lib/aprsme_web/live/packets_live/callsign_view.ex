@@ -28,16 +28,31 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   defp subscribe_if_connected(socket, callsign) do
     _ =
       if connected?(socket) do
-        Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{callsign}")
+        case family_base(callsign) do
+          # The writer publishes each packet on a topic named for the full
+          # sender, SSID included, so no single topic covers a bare base
+          # callsign. The all-packets topic does; handle_info filters it back
+          # down to the station family.
+          nil -> Phoenix.PubSub.subscribe(Aprsme.PubSub, "packets:#{callsign}")
+          _base -> Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+        end
       end
 
     socket
+  end
+
+  # Only a hyphen-free callsign names a station family. `Callsign.extract_base/1`
+  # strips just a numeric SSID, so testing against it would also treat
+  # non-numeric suffixes such as `N4FOX-R` or `ER-EA5GVK` as bare bases.
+  defp family_base(callsign) do
+    if String.contains?(callsign, "-"), do: nil, else: callsign
   end
 
   defp assign_valid(socket, callsign, stored) do
     socket
     |> assign(:page_title, gettext("Packets for %{callsign}", callsign: callsign))
     |> assign(:callsign, callsign)
+    |> assign(:family_base, family_base(callsign))
     |> assign(:packets, stored)
     |> assign(:live_packets, [])
     |> assign(:all_packets, stored)
@@ -60,7 +75,11 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
     # Buffer in socket.private to avoid triggering a rerender on every packet.
     # A periodic flush timer drains the buffer and updates assigns in one batch,
     # which keeps client-side morphdom from being overwhelmed during high-traffic bursts.
-    {:noreply, PacketBuffer.enqueue(socket, payload, @flush_interval_ms)}
+    if family_packet?(socket.assigns[:family_base], payload) do
+      {:noreply, PacketBuffer.enqueue(socket, payload, @flush_interval_ms)}
+    else
+      {:noreply, socket}
+    end
   end
 
   @impl true
@@ -91,6 +110,28 @@ defmodule AprsmeWeb.PacketsLive.CallsignView do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The exact-callsign topic already carries only the target sender, so nil
+  # passes everything through; a base callsign narrows the all-packets topic
+  # back to that station's SSID family.
+  defp family_packet?(nil, _payload), do: true
+
+  defp family_packet?(base, payload) do
+    payload
+    |> originating_callsign()
+    |> Callsign.matches?(base, :base_or_prefix)
+  end
+
+  defp originating_callsign(payload) do
+    payload_field(payload, :original_sender) ||
+      payload_field(payload, :base_callsign) ||
+      payload_field(payload, :sender) ||
+      ""
+  end
+
+  defp payload_field(payload, field) do
+    Map.get(payload, field) || Map.get(payload, to_string(field))
+  end
 
   defp enrich_packet_with_device_identifier(sanitized_payload) do
     device_identifier =
