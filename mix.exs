@@ -141,7 +141,7 @@ defmodule Aprsme.MixProject do
     [
       {:tidewave, "~> 0.9", only: [:dev]},
       {:error_tracker, "~> 0.9"},
-      {:bcrypt_elixir, "~> 3.0"},
+      {:bcrypt_elixir, "~> 4.0"},
       {:decimal, "~> 2.0 or ~> 3.0", override: true},
       {:ecto_sql, "~> 3.14"},
       {:geo, "~> 4.1"},
