@@ -210,8 +210,10 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
   end
 
   defp get_weather_history(callsign, start_time, end_time) do
-    # Use cached queries to avoid repeated database hits
-    Aprsme.Packets.get_weather_packets(callsign, start_time, end_time, %{limit: 500})
+    # One sample per 10-minute bucket: the labeled window always holds at most
+    # 288 points, so a station reporting every minute still spans the whole
+    # range instead of truncating to its newest 500 packets.
+    Aprsme.Packets.get_weather_packets(callsign, start_time, end_time, %{limit: 500, sample_seconds: 600})
   end
 
   defp default_time_range do

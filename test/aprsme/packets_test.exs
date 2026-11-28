@@ -446,6 +446,49 @@ defmodule Aprsme.PacketsTest do
       assert length(results) == 1
       assert hd(results).temperature == 73.0
     end
+
+    test "sampled results span the whole window for a dense station" do
+      end_time = DateTime.truncate(DateTime.utc_now(), :second)
+      start_time = DateTime.shift(end_time, day: -2)
+
+      # 600 reports evenly over 48 hours: one every 4.8 minutes, so every
+      # 10-minute bucket holds one or two.
+      for i <- 0..599 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "DENSE-1",
+          temperature: 70.0,
+          received_at: DateTime.shift(start_time, second: i * 288)
+        })
+      end
+
+      results =
+        Packets.get_weather_packets("DENSE-1", start_time, end_time, %{limit: 500, sample_seconds: 600})
+
+      oldest = Enum.min_by(results, & &1.received_at, DateTime)
+
+      assert DateTime.diff(oldest.received_at, start_time, :second) <= 15 * 60
+    end
+
+    test "sampling keeps a one-minute station under the row cap" do
+      end_time = DateTime.truncate(DateTime.utc_now(), :second)
+      start_time = DateTime.shift(end_time, day: -2)
+
+      for i <- 0..599 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "FAST-1",
+          temperature: 70.0,
+          received_at: DateTime.shift(end_time, minute: -i)
+        })
+      end
+
+      results =
+        Packets.get_weather_packets("FAST-1", start_time, end_time, %{limit: 500, sample_seconds: 600})
+
+      # 600 one-minute reports collapse to roughly 60 ten-minute buckets; the
+      # exact count can differ by one or two with bucket-boundary alignment,
+      # but stays far below the raw 600.
+      assert length(results) <= 62
+    end
   end
 
   describe "get_total_packet_count/0" do

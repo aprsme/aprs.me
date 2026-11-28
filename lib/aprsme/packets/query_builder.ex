@@ -155,6 +155,9 @@ defmodule Aprsme.Packets.QueryBuilder do
     * `:limit` - Number of packets to return (default: 100)
     * `:start_time` - Filter packets after this time
     * `:end_time` - Filter packets before this time
+    * `:sample_seconds` - Keep at most one packet per bucket of this many
+      seconds, newest first. Lets a dense station cover the full time range
+      under a bounded row count instead of truncating the window.
   """
   @spec weather_packets(map() | keyword()) :: Ecto.Query.t()
   def weather_packets(opts \\ %{}) do
@@ -166,6 +169,7 @@ defmodule Aprsme.Packets.QueryBuilder do
       from(p in Packet)
       |> weather_only()
       |> with_time_range(opts)
+      |> sample_by_seconds(opts[:sample_seconds])
       |> recent_first()
       |> paginate(limit)
 
@@ -177,6 +181,19 @@ defmodule Aprsme.Packets.QueryBuilder do
   end
 
   # Private helper functions
+
+  # DISTINCT ON one row per bucket. Ecto orders by the bucket expression first
+  # (a DISTINCT ON requirement), then received_at, so each bucket keeps its
+  # newest packet.
+  defp sample_by_seconds(query, nil), do: query
+
+  defp sample_by_seconds(query, seconds) when is_integer(seconds) and seconds > 0 do
+    from p in query,
+      distinct: [desc: fragment("floor(extract(epoch from ?::timestamp) / ?)", p.received_at, ^seconds)],
+      order_by: [desc: p.received_at]
+  end
+
+  defp sample_by_seconds(query, _), do: query
 
   defp maybe_filter_start_time(query, nil), do: query
 
