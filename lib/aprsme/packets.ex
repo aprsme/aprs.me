@@ -127,8 +127,11 @@ defmodule Aprsme.Packets do
   defp extract_error_message(%{__struct__: _} = error), do: Exception.message(error)
   defp extract_error_message(error), do: inspect(error)
 
+  # Map queries follow the tracked name, so objects and items match by name
+  # as well as by sender. Only for the unordered count: ordered, limited
+  # queries go through QueryBuilder.recent_for_tracked_name/3.
   defp maybe_filter_by_callsign(query, %{callsign: callsign}) when not is_nil(callsign) do
-    QueryBuilder.for_callsign(query, callsign)
+    QueryBuilder.for_tracked_name(query, callsign)
   end
 
   defp maybe_filter_by_callsign(query, _), do: query
@@ -238,15 +241,22 @@ defmodule Aprsme.Packets do
 
     bounds = Map.get(opts, :bounds)
 
-    # Filter for weather packets at the database level
-    base_query
-    |> where([p], p.is_killed == false)
-    |> maybe_filter_end_time(Map.get(opts, :end_time))
-    |> maybe_filter_by_callsign(opts)
-    |> maybe_filter_by_bounds(bounds)
-    |> maybe_apply_cursor(Map.get(opts, :cursor))
-    |> order_by([p], desc: p.received_at, desc: p.id)
-    |> limit(^limit)
+    filtered =
+      base_query
+      |> where([p], p.is_killed == false)
+      |> maybe_filter_end_time(Map.get(opts, :end_time))
+      |> maybe_filter_by_bounds(bounds)
+      |> maybe_apply_cursor(Map.get(opts, :cursor))
+
+    if normalized_callsign == "" do
+      filtered
+      |> order_by([p], desc: p.received_at, desc: p.id)
+      |> limit(^limit)
+    else
+      # A plain OR across the name columns would force a scan of every
+      # partition under ORDER BY ... LIMIT; see QueryBuilder.for_tracked_name/2.
+      QueryBuilder.recent_for_tracked_name(filtered, normalized_callsign, limit)
+    end
   end
 
   defp maybe_filter_end_time(query, %DateTime{} = end_time) do

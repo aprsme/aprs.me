@@ -276,6 +276,187 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
       assert push_events == [["clear_trail_line", %{}]]
     end
+
+    test "draws a trail for an object tracked by its name", %{socket: socket} do
+      object_packet = %{
+        id: "obj-packet-1",
+        sender: "TRACKER-1",
+        object_name: "OBJ1",
+        item_name: nil,
+        lat: 33.5,
+        lon: -96.5,
+        received_at: DateTime.utc_now()
+      }
+
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "OBJ1",
+          packet_age_threshold: DateTime.shift(DateTime.utc_now(), hour: -1),
+          historical_packets: %{"TRACKER-1" => object_packet}
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+      [["show_trail_line", data]] = push_events
+
+      assert data.callsign == "OBJ1"
+      assert length(data.points) == 1
+    end
+
+    test "skips object packets without a position instead of plotting null island", %{socket: socket} do
+      now = DateTime.utc_now()
+
+      positioned = %{
+        id: "obj-packet-1",
+        sender: "TRACKER-1",
+        object_name: "OBJ1",
+        item_name: nil,
+        has_position: true,
+        lat: 33.5,
+        lon: -96.5,
+        received_at: DateTime.shift(now, minute: -2)
+      }
+
+      unpositioned = %{
+        id: "obj-packet-2",
+        sender: "TRACKER-1",
+        object_name: "OBJ1",
+        item_name: nil,
+        has_position: false,
+        lat: nil,
+        lon: nil,
+        received_at: DateTime.shift(now, minute: -1)
+      }
+
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "OBJ1",
+          packet_age_threshold: DateTime.shift(now, hour: -1),
+          historical_packets: %{"obj-packet-1" => positioned, "obj-packet-2" => unpositioned}
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      [["show_trail_line", data]] = get_in(result_socket.private, [:live_temp, :push_events])
+
+      assert [%{lat: 33.5, lng: -96.5}] = data.points
+    end
+
+    test "keeps a station's own packets in its trail when it also beacons objects", %{socket: socket} do
+      now = DateTime.utc_now()
+
+      own = %{
+        id: "own-1",
+        sender: "TRACKER-1",
+        object_name: nil,
+        item_name: nil,
+        lat: 33.0,
+        lon: -96.0,
+        received_at: DateTime.shift(now, minute: -2)
+      }
+
+      beaconed_object = %{
+        id: "obj-1",
+        sender: "TRACKER-1",
+        object_name: "OBJ1",
+        item_name: nil,
+        lat: 34.0,
+        lon: -97.0,
+        received_at: DateTime.shift(now, minute: -1)
+      }
+
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "TRACKER-1",
+          packet_age_threshold: DateTime.shift(now, hour: -1),
+          historical_packets: %{"own-1" => own, "obj-1" => beaconed_object}
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      [["show_trail_line", data]] = get_in(result_socket.private, [:live_temp, :push_events])
+
+      assert Enum.map(data.points, & &1.lat) == [33.0, 34.0]
+    end
+
+    test "leaves out another station's object named after the tracked station", %{socket: socket} do
+      now = DateTime.utc_now()
+
+      own = %{
+        id: "own-1",
+        sender: "TRACKER-1",
+        object_name: nil,
+        item_name: nil,
+        lat: 33.0,
+        lon: -96.0,
+        received_at: DateTime.shift(now, minute: -2)
+      }
+
+      namesake = %{
+        id: "namesake-1",
+        sender: "SOMEONE-ELSE",
+        object_name: "TRACKER-1",
+        item_name: nil,
+        lat: 40.0,
+        lon: -80.0,
+        received_at: DateTime.shift(now, minute: -1)
+      }
+
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "TRACKER-1",
+          packet_age_threshold: DateTime.shift(now, hour: -1),
+          historical_packets: %{"own-1" => own, "namesake-1" => namesake}
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      [["show_trail_line", data]] = get_in(result_socket.private, [:live_temp, :push_events])
+
+      assert Enum.map(data.points, & &1.lat) == [33.0]
+    end
+
+    test "follows an object by name across reporting stations, live and stored", %{socket: socket} do
+      now = DateTime.utc_now()
+
+      stored = %{
+        id: "obj-stored",
+        sender: "TRACKER-1",
+        object_name: "OBJ1",
+        item_name: nil,
+        lat: 33.0,
+        lon: -96.0,
+        received_at: DateTime.shift(now, minute: -2)
+      }
+
+      # Live payloads carry the object name in :sender and the station in
+      # :original_sender.
+      live = %{
+        id: "obj-live",
+        sender: "OBJ1",
+        original_sender: "TRACKER-2",
+        object_name: "OBJ1",
+        item_name: nil,
+        lat: 34.0,
+        lon: -97.0,
+        received_at: DateTime.shift(now, minute: -1)
+      }
+
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "OBJ1",
+          packet_age_threshold: DateTime.shift(now, hour: -1),
+          visible_packets: %{"obj-live" => live},
+          historical_packets: %{"obj-stored" => stored}
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      [["show_trail_line", data]] = get_in(result_socket.private, [:live_temp, :push_events])
+
+      assert Enum.map(data.points, & &1.lat) == [33.0, 34.0]
+    end
   end
 
   describe "add_markers_if_any/2 and remove_markers_batch/2" do

@@ -169,7 +169,85 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       results = Aprsme.Repo.all(query)
       assert Enum.any?(results, &(&1.sender == "FCS-1"))
     end
+
+    test "stays sender-only and ignores object and item names" do
+      PacketsFixtures.packet_fixture(%{sender: "BEACONER", object_name: "FCS-OBJ", item_name: nil})
+      PacketsFixtures.packet_fixture(%{sender: "ITEMER", object_name: nil, item_name: "FCS-OBJ"})
+
+      assert Packet |> QueryBuilder.for_callsign("FCS-OBJ") |> Aprsme.Repo.all() == []
+    end
   end
+
+  describe "for_tracked_name/2" do
+    test "matches the sender, object name or item name case-insensitively" do
+      PacketsFixtures.packet_fixture(%{sender: "TN-OBJ", object_name: nil, item_name: nil})
+      PacketsFixtures.packet_fixture(%{sender: "BEACONER", object_name: "TN-OBJ", item_name: nil})
+      PacketsFixtures.packet_fixture(%{sender: "ITEMER", object_name: nil, item_name: "tn-obj"})
+      PacketsFixtures.packet_fixture(%{sender: "UNRELATED", object_name: "TN-OTHER", item_name: nil})
+
+      senders =
+        Packet
+        |> QueryBuilder.for_tracked_name("tn-obj")
+        |> Aprsme.Repo.all()
+        |> Enum.map(& &1.sender)
+        |> Enum.sort()
+
+      assert senders == ["BEACONER", "ITEMER", "TN-OBJ"]
+    end
+  end
+
+  describe "recent_for_tracked_name/3" do
+    test "merges sender, object and item arms newest first with one row per packet" do
+      now = DateTime.utc_now()
+
+      by_sender = PacketsFixtures.packet_fixture(%{sender: "RT-X", object_name: nil, received_at: shift(now, -4)})
+
+      by_object =
+        PacketsFixtures.packet_fixture(%{sender: "BEACONER", object_name: "rt-x", received_at: shift(now, -3)})
+
+      by_item = PacketsFixtures.packet_fixture(%{sender: "ITEMER", item_name: "RT-X", received_at: shift(now, -2)})
+      # Matches both the sender and the object arm: must come back once.
+      both = PacketsFixtures.packet_fixture(%{sender: "RT-X", object_name: "RT-X", received_at: shift(now, -1)})
+      PacketsFixtures.packet_fixture(%{sender: "UNRELATED", object_name: "RT-Y", received_at: now})
+
+      ids =
+        Packet
+        |> QueryBuilder.recent_for_tracked_name(" rt-x ", 10)
+        |> Aprsme.Repo.all()
+        |> Enum.map(& &1.id)
+
+      assert ids == [both.id, by_item.id, by_object.id, by_sender.id]
+    end
+
+    test "applies the limit to the merged result and keeps the caller's filters" do
+      now = DateTime.utc_now()
+
+      for minutes <- 1..3 do
+        PacketsFixtures.packet_fixture(%{sender: "RT-L", object_name: nil, received_at: shift(now, -minutes)})
+        PacketsFixtures.packet_fixture(%{sender: "OBJSRC", object_name: "RT-L", received_at: shift(now, -minutes - 10)})
+      end
+
+      cutoff = shift(now, -12)
+
+      received =
+        from(p in Packet, where: p.received_at >= ^cutoff)
+        |> QueryBuilder.recent_for_tracked_name("RT-L", 4)
+        |> Aprsme.Repo.all()
+        |> Enum.map(&{&1.sender, &1.object_name})
+
+      assert received == [{"RT-L", nil}, {"RT-L", nil}, {"RT-L", nil}, {"OBJSRC", "RT-L"}]
+    end
+
+    test "builds a UNION ALL of per-column scans instead of an OR" do
+      {sql, _params} =
+        Aprsme.Repo.to_sql(:all, QueryBuilder.recent_for_tracked_name(Packet, "RT-SQL", 5))
+
+      assert sql =~ "UNION ALL"
+      refute sql =~ " OR "
+    end
+  end
+
+  defp shift(datetime, minutes), do: DateTime.shift(datetime, minute: minutes)
 
   describe "weather_packets/1" do
     test "returns only packets with has_weather set" do

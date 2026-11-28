@@ -51,12 +51,76 @@ defmodule Aprsme.Packets.QueryBuilder do
   @doc """
   Filters query by exact callsign match (case-insensitive).
   Uses the functional index on upper(sender) for performance.
+
+  Sender-only on purpose: weather, API and packets-page lookups return what a
+  station sent. Map tracking, which also follows objects and items by name,
+  uses `for_tracked_name/2`.
   """
   @spec for_callsign(Ecto.Query.t(), String.t()) :: Ecto.Query.t()
   def for_callsign(query, callsign) when is_binary(callsign) do
     normalized = String.upcase(String.trim(callsign))
     from p in query, where: fragment("upper(?)", p.sender) == ^normalized
   end
+
+  @doc """
+  Filters query to packets tracked under a name on the map (case-insensitive):
+  the sender, or the object or item name. Objects and items report under the
+  sender's callsign but are tracked by name.
+
+  This is a single `OR`, which Postgres serves with a bitmap OR of the
+  `upper(sender)`, `upper(object_name)` and `upper(item_name)` expression
+  indexes. That is fine for an unordered `count(*)`, but a bitmap cannot return
+  rows in index order, so an `ORDER BY received_at ... LIMIT` query built on it
+  scans every partition in the window. Ordered, limited queries must use
+  `recent_for_tracked_name/3` instead.
+  """
+  @spec for_tracked_name(Ecto.Query.t(), String.t()) :: Ecto.Query.t()
+  def for_tracked_name(query, name) when is_binary(name) do
+    normalized = normalize_name(name)
+
+    from p in query,
+      where:
+        fragment("upper(?)", p.sender) == ^normalized or
+          fragment("upper(?)", p.object_name) == ^normalized or
+          fragment("upper(?)", p.item_name) == ^normalized
+  end
+
+  @doc """
+  The newest `limit` packets tracked under a name (see `for_tracked_name/2`),
+  ordered `received_at DESC, id DESC`.
+
+  Each of the sender, object name and item name arms runs as its own ordered,
+  limited scan of its `upper(column)` expression index, and the arms are
+  merged with `UNION ALL`. A row can match more than one arm (a station named
+  X beaconing an object named X), so the merge keeps one row per id.
+
+  `query` must be an unordered, unlimited `Packet` query carrying every other
+  filter; its bindings are not available on the result.
+  """
+  @spec recent_for_tracked_name(Ecto.Query.t(), String.t(), pos_integer()) :: Ecto.Query.t()
+  def recent_for_tracked_name(query, name, limit) when is_binary(name) and is_integer(limit) and limit > 0 do
+    normalized = normalize_name(name)
+
+    [first | rest] =
+      for arm <- [
+            from(p in query, where: fragment("upper(?)", p.sender) == ^normalized),
+            from(p in query, where: fragment("upper(?)", p.object_name) == ^normalized),
+            from(p in query, where: fragment("upper(?)", p.item_name) == ^normalized)
+          ] do
+        # Wrapped in a subquery so each arm keeps its own ORDER BY and LIMIT:
+        # on a bare union member Ecto would apply them to the whole union.
+        from(s in (arm |> order_by([p], desc: p.received_at, desc: p.id) |> limit(^limit) |> subquery()))
+      end
+
+    union = Enum.reduce(rest, first, fn arm, acc -> union_all(acc, ^arm) end)
+
+    from s in subquery(union),
+      distinct: [desc: s.received_at, desc: s.id],
+      order_by: [desc: s.received_at, desc: s.id],
+      limit: ^limit
+  end
+
+  defp normalize_name(name), do: name |> String.trim() |> String.upcase()
 
   # Orders query by received_at descending (most recent first).
   @spec recent_first(Ecto.Query.t()) :: Ecto.Query.t()

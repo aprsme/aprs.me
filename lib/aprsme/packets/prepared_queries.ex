@@ -8,6 +8,7 @@ defmodule Aprsme.Packets.PreparedQueries do
 
   alias Aprsme.GeoUtils
   alias Aprsme.Packet
+  alias Aprsme.Packets.QueryBuilder
   alias Aprsme.Repo
 
   @doc """
@@ -22,21 +23,11 @@ defmodule Aprsme.Packets.PreparedQueries do
   """
   @spec get_latest_packet_for_callsign(String.t()) :: Packet.t() | nil
   def get_latest_packet_for_callsign(callsign) when is_binary(callsign) do
-    normalized = String.upcase(String.trim(callsign))
     cutoff = retention_cutoff()
 
-    Repo.one(
-      from(p in Packet,
-        where: p.received_at >= ^cutoff,
-        where:
-          fragment("upper(?)", p.sender) == ^normalized or
-            fragment("upper(?)", p.object_name) == ^normalized or
-            fragment("upper(?)", p.item_name) == ^normalized,
-        order_by: [desc: p.received_at],
-        limit: 1,
-        select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
-      )
-    )
+    from(p in Packet, where: p.received_at >= ^cutoff)
+    |> latest_for_tracked_name(callsign)
+    |> Repo.one()
   end
 
   @doc """
@@ -47,22 +38,18 @@ defmodule Aprsme.Packets.PreparedQueries do
   """
   @spec get_latest_positioned_packet_for_callsign(String.t()) :: Packet.t() | nil
   def get_latest_positioned_packet_for_callsign(callsign) when is_binary(callsign) do
-    normalized = String.upcase(String.trim(callsign))
     cutoff = retention_cutoff()
 
-    Repo.one(
-      from(p in Packet,
-        where: p.received_at >= ^cutoff,
-        where: not is_nil(p.location),
-        where:
-          fragment("upper(?)", p.sender) == ^normalized or
-            fragment("upper(?)", p.object_name) == ^normalized or
-            fragment("upper(?)", p.item_name) == ^normalized,
-        order_by: [desc: p.received_at],
-        limit: 1,
-        select: %{p | lat: fragment("ST_Y(?)", p.location), lon: fragment("ST_X(?)", p.location)}
-      )
-    )
+    from(p in Packet, where: p.received_at >= ^cutoff, where: not is_nil(p.location))
+    |> latest_for_tracked_name(callsign)
+    |> Repo.one()
+  end
+
+  # One ordered index scan per name column, merged: a plain OR across them
+  # cannot be read in received_at order and scans every partition instead.
+  defp latest_for_tracked_name(query, callsign) do
+    from s in QueryBuilder.recent_for_tracked_name(query, callsign, 1),
+      select: %{s | lat: fragment("ST_Y(?)", s.location), lon: fragment("ST_X(?)", s.location)}
   end
 
   defp retention_cutoff do

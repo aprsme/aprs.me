@@ -261,6 +261,86 @@ defmodule Aprsme.PacketsTest do
 
       assert "NOFIX-1" in senders
     end
+
+    test "returns packets tracked by object or item name as well as by sender" do
+      now = DateTime.utc_now()
+
+      base = %{item_name: nil, lat: 39.8, lon: -98.5}
+
+      # An object named OBJ1 beaconed by a station whose sender never matches.
+      PacketsFixtures.packet_fixture(
+        Map.merge(base, %{sender: "SOMEONE-ELSE", object_name: "OBJ1", received_at: DateTime.shift(now, minute: -1)})
+      )
+
+      # An item named OBJ1, matched case-insensitively.
+      PacketsFixtures.packet_fixture(
+        Map.merge(base, %{
+          sender: "ITEMSENDER",
+          object_name: nil,
+          item_name: "obj1",
+          received_at: DateTime.shift(now, minute: -2)
+        })
+      )
+
+      # A station whose own sender is OBJ1 with no object or item name.
+      PacketsFixtures.packet_fixture(
+        Map.merge(base, %{sender: "OBJ1", object_name: nil, received_at: DateTime.shift(now, minute: -3)})
+      )
+
+      # Unrelated traffic stays out.
+      PacketsFixtures.packet_fixture(
+        Map.merge(base, %{sender: "OTHER-1", object_name: "OBJ2", received_at: DateTime.shift(now, minute: -4)})
+      )
+
+      results = Packets.get_recent_packets_for_map(%{hours_back: 24, callsign: "OBJ1"})
+      senders = results |> Enum.map(& &1.sender) |> Enum.sort()
+
+      assert senders == ["ITEMSENDER", "OBJ1", "SOMEONE-ELSE"]
+    end
+
+    test "pages a tracked name by cursor without repeating packets" do
+      now = DateTime.utc_now()
+      base = %{item_name: nil, lat: 39.8, lon: -98.5}
+
+      for minutes <- 1..3 do
+        PacketsFixtures.packet_fixture(
+          Map.merge(base, %{sender: "PAGE-1", object_name: nil, received_at: DateTime.shift(now, minute: -minutes)})
+        )
+
+        PacketsFixtures.packet_fixture(
+          Map.merge(base, %{
+            sender: "BEACONER",
+            object_name: "PAGE-1",
+            received_at: DateTime.shift(now, minute: -minutes, second: -30)
+          })
+        )
+      end
+
+      first = Packets.get_recent_packets_for_map(%{hours_back: 24, callsign: "PAGE-1", limit: 4})
+      assert [_, _, _, last] = first
+
+      rest =
+        Packets.get_recent_packets_for_map(%{
+          hours_back: 24,
+          callsign: "PAGE-1",
+          limit: 4,
+          cursor: %{received_at: last.received_at, id: last.id}
+        })
+
+      all = first ++ rest
+      assert length(rest) == 2
+      assert all |> Enum.map(& &1.id) |> Enum.uniq() |> length() == 6
+      assert Enum.map(all, & &1.received_at) == Enum.sort(Enum.map(all, & &1.received_at), {:desc, DateTime})
+    end
+
+    test "get_recent_packets returns coordinates for a tracked name" do
+      PacketsFixtures.packet_fixture(%{sender: "BEACONER", object_name: "COORD-OBJ", lat: 35.5, lon: -97.5})
+
+      assert [packet] = Packets.get_recent_packets(%{hours_back: 24, callsign: "COORD-OBJ"})
+      assert packet.object_name == "COORD-OBJ"
+      assert_in_delta packet.lat, 35.5, 0.0001
+      assert_in_delta packet.lon, -97.5, 0.0001
+    end
   end
 
   describe "get_recent_packets_for_map/1" do
@@ -586,6 +666,26 @@ defmodule Aprsme.PacketsTest do
 
     test "returns nil for non-existent callsign" do
       assert is_nil(Packets.get_latest_packet_for_callsign("NONEXISTENT"))
+    end
+
+    test "finds an object by name and returns its coordinates" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{sender: "LATEST-OBJ", received_at: DateTime.shift(now, hour: -1)})
+
+      object =
+        PacketsFixtures.packet_fixture(%{
+          sender: "BEACONER",
+          object_name: "LATEST-OBJ",
+          lat: 33.25,
+          lon: -96.75,
+          received_at: now
+        })
+
+      result = Packets.get_latest_packet_for_callsign("latest-obj")
+      assert result.id == object.id
+      assert_in_delta result.lat, 33.25, 0.0001
+      assert_in_delta result.lon, -96.75, 0.0001
     end
   end
 

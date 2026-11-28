@@ -315,30 +315,50 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   # as a single polyline, which can create misleading long lines for
   # stations that jump between widely separated locations.
   defp trail_packets_for_callsign(visible_packets, historical_packets, callsign, threshold) do
-    (Map.values(visible_packets) ++ Map.values(historical_packets))
-    |> Enum.reduce(%{}, fn p, acc ->
-      Map.put_new(acc, trail_packet_key(p), p)
-    end)
-    |> Map.values()
-    |> Enum.filter(&tracked_packet?(&1, callsign, threshold))
+    candidates =
+      (Map.values(visible_packets) ++ Map.values(historical_packets))
+      |> Enum.reduce(%{}, fn p, acc ->
+        Map.put_new(acc, trail_packet_key(p), p)
+      end)
+      |> Map.values()
+      |> Enum.filter(&within_threshold?(&1, threshold))
+
+    candidates
+    |> tracked_trail_packets(callsign)
     |> Enum.sort_by(&packet_timestamp/1, :asc)
   end
 
-  defp tracked_packet?(packet, callsign, threshold) do
-    sender = PacketUtils.get_packet_field(packet, :sender)
-    do_tracked_packet?(sender, packet, callsign, threshold)
+  # When the tracked name is a station heard in the window, the trail follows
+  # that station: everything it sent, its own objects included. An object or
+  # item another station named after it is a different thing on the map and
+  # stays out. Otherwise the name belongs to an object or item, which is
+  # tracked by name whichever station reported it.
+  defp tracked_trail_packets(packets, callsign) do
+    case Enum.filter(packets, &station_match?(&1, callsign)) do
+      [] -> Enum.filter(packets, &name_match?(&1, callsign))
+      station_packets -> station_packets
+    end
   end
 
-  defp do_tracked_packet?(nil, _packet, _callsign, _threshold), do: false
+  # The reporting station: live payloads carry it in `:original_sender`
+  # (their `:sender` is the object name), stored rows in `:sender`.
+  defp station_match?(packet, callsign) do
+    callsign_matches?(PacketUtils.display_sender(packet), callsign)
+  end
 
-  defp do_tracked_packet?(sender, packet, callsign, threshold) do
+  defp name_match?(packet, callsign) do
+    callsign_matches?(PacketUtils.display_name(packet), callsign)
+  end
+
+  defp callsign_matches?(name, callsign) when is_binary(name) and name != "",
+    do: Callsign.matches?(name, callsign, :exact)
+
+  defp callsign_matches?(_name, _callsign), do: false
+
+  defp within_threshold?(packet, threshold) do
     case normalized_received_at(packet) do
-      nil ->
-        false
-
-      received_at ->
-        Callsign.matches?(sender, callsign, :exact) &&
-          DateTime.compare(received_at, threshold) != :lt
+      nil -> false
+      received_at -> DateTime.compare(received_at, threshold) != :lt
     end
   end
 
@@ -351,20 +371,18 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
     })
   end
 
+  # A packet without a position yields no point: defaulting a missing lat or
+  # lon to 0.0 would draw a line to null island.
   defp trail_point(packet) do
-    lat = PacketUtils.get_packet_field(packet, :lat)
-    lon = PacketUtils.get_packet_field(packet, :lon)
+    lat = packet |> PacketUtils.get_packet_field(:lat) |> Aprsme.EncodingUtils.to_float()
+    lon = packet |> PacketUtils.get_packet_field(:lon) |> Aprsme.EncodingUtils.to_float()
+    received_at = normalized_received_at(packet)
 
-    case normalized_received_at(packet) do
-      nil ->
-        nil
-
-      received_at ->
-        %{
-          lat: Aprsme.EncodingUtils.to_float(lat) || 0.0,
-          lng: Aprsme.EncodingUtils.to_float(lon) || 0.0,
-          timestamp: DateTime.to_iso8601(received_at)
-        }
+    if PacketUtils.get_packet_field(packet, :has_position) == false or is_nil(lat) or is_nil(lon) or
+         is_nil(received_at) do
+      nil
+    else
+      %{lat: lat, lng: lon, timestamp: DateTime.to_iso8601(received_at)}
     end
   end
 
