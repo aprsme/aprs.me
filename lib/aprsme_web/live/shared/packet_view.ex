@@ -24,6 +24,9 @@ defmodule AprsmeWeb.Live.Shared.PacketView do
           callsign: String.t(),
           callsign_group: String.t(),
           sender: String.t() | nil,
+          original_sender: String.t() | nil,
+          object_name: String.t() | nil,
+          item_name: String.t() | nil,
           base_callsign: String.t(),
           ssid: String.t() | nil,
           lat: number() | nil,
@@ -57,6 +60,9 @@ defmodule AprsmeWeb.Live.Shared.PacketView do
       callsign: callsign(packet),
       callsign_group: callsign_group(packet),
       sender: field(packet, :sender),
+      original_sender: field(packet, :original_sender),
+      object_name: field(packet, :object_name),
+      item_name: field(packet, :item_name),
       base_callsign: field(packet, :base_callsign, ""),
       ssid: field(packet, :ssid),
       lat: lat,
@@ -111,9 +117,11 @@ defmodule AprsmeWeb.Live.Shared.PacketView do
 
   Two explicit decisions live here:
 
-    * `callsign` is `sender || base_callsign` — the mobile contract, NOT the
-      map's display name. `base_callsign`/`ssid` ride along so object/item
-      consumers can still recover the group.
+    * `callsign` is the originating station: `original_sender` on live
+      frames, the row's `sender` on history. It is the mobile contract, NOT
+      the map's display name. `sender` is the display label (the object/item
+      name for object/item packets on live frames), and `object_name` /
+      `item_name` carry the object or item name on both paths.
     * `data_extended` is included when non-empty. The old mobile payload
       dropped it silently; the map already sends it (`safe_data_extended`).
       Payload-size implication: extended maps are typically a few hundred
@@ -124,7 +132,15 @@ defmodule AprsmeWeb.Live.Shared.PacketView do
   def to_map(%{packet: packet} = view) do
     %{
       id: view.id,
-      callsign: view.sender || view.base_callsign,
+      # `callsign` is the originating station on both the live and history
+      # paths: live payloads carry it as :original_sender (the broadcast
+      # :sender holds the object/item name), history rows as base + SSID via
+      # callsign_group, which equals the row's `sender` column.
+      callsign: view.original_sender || view.sender || view.callsign_group,
+      sender: view.sender,
+      original_sender: view.original_sender,
+      object_name: view.object_name,
+      item_name: view.item_name,
       base_callsign: view.base_callsign,
       ssid: view.ssid,
       lat: to_float(view.lat),

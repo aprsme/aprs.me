@@ -55,6 +55,24 @@ defmodule Aprsme.PacketIngestTest do
       assert insert_attrs.object_name == "MYOBJECT"
     end
 
+    test "broadcast original_sender mirrors the stored sender verbatim, routing stays normalized" do
+      packet = %{
+        sender: "db0sda",
+        base_callsign: "db0sda",
+        data_type: "object",
+        lat: 35.0,
+        lon: -75.0,
+        information_field: ";MYOBJECT *192200z3500.00N/07500.00W#Test",
+        raw_packet: "db0sda>APRS:;MYOBJECT *192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.sender == "db0sda"
+      assert bcast.payload.original_sender == insert_attrs.sender
+      assert bcast.payload.sender == "MYOBJECT"
+      assert bcast.routing_callsign == "DB0SDA"
+    end
+
     test "keeps Mic-E data bytes in raw_packet" do
       # Mic-E packs speed and course into bytes 0x1C-0x1F and 0x7F; the wire
       # value must survive sanitizing so a reparse decodes the same values.

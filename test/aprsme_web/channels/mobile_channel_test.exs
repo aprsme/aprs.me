@@ -2,6 +2,7 @@ defmodule AprsmeWeb.MobileChannelTest do
   use AprsmeWeb.ChannelCase, async: true
 
   alias Aprsme.Packet
+  alias Aprsme.PacketIngest
   alias Aprsme.Repo
   alias AprsmeWeb.MobileUserSocket
   alias Phoenix.Socket.Message
@@ -1464,8 +1465,87 @@ defmodule AprsmeWeb.MobileChannelTest do
   # :sys.get_state/1 is a call, so it queues behind the {:spatial_packet, _}
   # message just sent: once it returns the channel has already decided whether
   # to push, and refute_received needs no timing window to be meaningful.
+
+  describe "object and item packet callsign consistency" do
+    setup do
+      {:ok, packet} =
+        Repo.insert(%Packet{
+          sender: "W5XYZ-10",
+          base_callsign: "W5XYZ",
+          ssid: "10",
+          object_name: "EL-12345",
+          is_object: true,
+          lat: Decimal.new("33.1"),
+          lon: Decimal.new("-96.1"),
+          location: %Geo.Point{coordinates: {-96.1, 33.1}, srid: 4326},
+          has_position: true,
+          received_at: DateTime.truncate(DateTime.utc_now(), :second),
+          symbol_table_id: "/",
+          symbol_code: ">"
+        })
+
+      %{object_packet: packet}
+    end
+
+    test "live and history payloads agree on callsign and object_name", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
+      assert_receive %Message{event: "packets", payload: %{packets: packets}}
+      assert history_entry = Enum.find(packets, &(&1.object_name == "EL-12345"))
+      assert history_entry.callsign == "W5XYZ-10"
+
+      send(socket.channel_pid, {:spatial_packet, object_broadcast_payload()})
+
+      live = assert_packet_pushed("W5XYZ-10")
+      assert live.callsign == history_entry.callsign
+      assert live.object_name == "EL-12345"
+      assert live.sender == "EL-12345"
+    end
+
+    test "subscribe_callsign with an SSID delivers that station's object packets live", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5XYZ-10"})
+      assert_reply ref, :ok, %{callsign: "W5XYZ-10"}
+
+      send(socket.channel_pid, {:spatial_packet, object_broadcast_payload()})
+
+      live = assert_packet_pushed("W5XYZ-10")
+      assert live.callsign == "W5XYZ-10"
+      assert live.object_name == "EL-12345"
+    end
+  end
+
   defp refute_packet_pushed(socket, callsign) do
     _ = :sys.get_state(socket.channel_pid)
     refute_received %Message{event: "packet", payload: %{callsign: ^callsign}}
+  end
+
+  # Build the broadcast payload through PacketIngest.prepare/1 so the test
+  # exercises the real build_broadcast_info/2: :sender is the display name,
+  # :original_sender the originating station as stored in the history row.
+  defp object_broadcast_payload do
+    info = ";EL-12345 *192200z3306.00N/09606.00W>Test"
+
+    {_insert_attrs, %{payload: payload}} =
+      PacketIngest.prepare(%{
+        sender: "W5XYZ-10",
+        base_callsign: "W5XYZ",
+        ssid: "10",
+        data_type: "object",
+        lat: 33.1,
+        lon: -96.1,
+        information_field: info,
+        raw_packet: "W5XYZ-10>APRS:" <> info,
+        received_at: DateTime.truncate(DateTime.utc_now(), :second)
+      })
+
+    payload
   end
 end

@@ -175,7 +175,11 @@ Once subscribed, you'll receive packets within your bounds. Historical packets a
 | Field | Type | Description | Required |
 |-------|------|-------------|----------|
 | `id` | string | Unique packet identifier (UUID) | Yes |
-| `callsign` | string | Station callsign (sender). For APRS objects/items, this is still the sender callsign, not the object name. | Yes |
+| `callsign` | string | The originating station callsign (sender). Identical in live and history payloads, including for APRS objects/items, where it is still the sender callsign, not the object name. | Yes |
+| `sender` | string | Display identifier: the object/item name for object/item packets, otherwise the same as `callsign`. | Optional |
+| `original_sender` | string | The originating station callsign as carried by the live broadcast payload (absent on history rows). | Optional |
+| `object_name` | string | APRS object name, when the packet describes an object. | Optional |
+| `item_name` | string | APRS item name, when the packet describes an item. | Optional |
 | `base_callsign` | string | Sender callsign without SSID | Optional |
 | `ssid` | string | Sender SSID | Optional |
 | `lat` | float | Latitude (-90 to 90). Omitted for packets without a position | Optional |
@@ -192,6 +196,8 @@ Once subscribed, you'll receive packets within your bounds. Historical packets a
 | `data_extended` | object | Decoded packet fields | Optional |
 
 **Note:** Optional fields are omitted from the payload entirely when their value is `nil`.
+
+**Migration note (object/item frames):** before this change, a live object or item frame's `callsign` carried the object/item name (for example `EL-12345`), while history already reported the originating station. Live frames now report the originating station in `callsign` too (for example `W5XYZ-10`), so `callsign` changed value on the wire for object/item packets. Clients that label object or item markers should read `object_name` / `item_name` (or `sender`, the display label) instead of `callsign`.
 
 ### Receiving Batched Packets (Historical Loads)
 

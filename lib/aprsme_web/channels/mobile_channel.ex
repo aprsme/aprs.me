@@ -435,12 +435,17 @@ defmodule AprsmeWeb.MobileChannel do
     if tracked_callsign = socket.assigns[:tracked_callsign] do
       # The broadcast payload's :sender carries the display identifier — for
       # object/item packets that is the object/item name, not the originating
-      # station (see PacketConsumer.build_broadcast_info/2). Match the tracked
-      # callsign against both fields so a station's object/item packets still
-      # reach subscribers tracking the station, and tracking an object or item
-      # by name keeps working.
-      Callsign.matches?(get_field(packet, :sender) || "", tracked_callsign, :base_or_prefix) or
-        Callsign.matches?(get_field(packet, :base_callsign) || "", tracked_callsign, :base_or_prefix)
+      # station (see PacketIngest.build_broadcast_info/2). Match the tracked
+      # callsign against the originating sender (:original_sender, falling
+      # back to base_callsign for payloads that predate it) so a station's
+      # object/item packets reach subscribers tracking the station by SSID,
+      # and matching :sender keeps tracking an object by name working.
+      Callsign.matches?(
+        get_field(packet, :original_sender) || get_field(packet, :base_callsign) || "",
+        tracked_callsign,
+        :base_or_prefix
+      ) or
+        Callsign.matches?(get_field(packet, :sender) || "", tracked_callsign, :base_or_prefix)
     else
       true
     end
