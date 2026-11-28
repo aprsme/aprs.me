@@ -44,14 +44,38 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
     |> Map.new()
   end
 
+  @trail_duration_options [1, 6, 12, 24, 48, 168]
+
+  @doc """
+  Configured packet retention in days. Windows the UI offers beyond this
+  cannot be answered by the partitioned packets table.
+  """
+  @spec packet_retention_days() :: integer()
+  def packet_retention_days do
+    Application.get_env(:aprsme, :packet_retention_days, 7)
+  end
+
+  @doc """
+  Trail durations the map may offer: the option set clipped to what the
+  configured retention can actually answer. Always contains at least 1.
+  """
+  @spec trail_duration_options() :: [pos_integer()]
+  def trail_duration_options do
+    retention_hours = packet_retention_days() * 24
+    options = Enum.filter(@trail_duration_options, &(&1 <= retention_hours))
+    if options == [], do: [1], else: options
+  end
+
   @doc """
   Parse trail duration with validation and bounds checking.
   """
   @spec parse_trail_duration(any()) :: 1 | 6 | 12 | 24 | 48 | 168
   def parse_trail_duration(duration) when is_binary(duration) do
     case Integer.parse(duration) do
-      {hours, ""} when hours in [1, 6, 12, 24, 48, 168] ->
-        hours
+      {hours, ""} when hours in @trail_duration_options ->
+        # A request for a window retention cannot answer settles on the
+        # longest option that still fits.
+        min(hours, Enum.max(trail_duration_options()))
 
       _ ->
         # Default to 1 hour if invalid

@@ -12,6 +12,7 @@ defmodule AprsmeWeb.MapLive.Controls do
 
   import AprsmeWeb.TimeHelpers, only: [time_ago_in_words: 1, time_ago_in_words: 2]
 
+  alias AprsmeWeb.Live.Shared.PacketUtils, as: SharedPacketUtils
   alias AprsmeWeb.Live.Shared.ParamUtils
 
   @doc "Locate-me button pushed by the Geolocation client hook."
@@ -401,23 +402,12 @@ defmodule AprsmeWeb.MapLive.Controls do
                   aria-describedby="trail-duration-hint"
                   class="block w-full rounded-md bg-white px-3 py-2 text-sm text-gray-900 shadow-xs outline-1 -outline-offset-1 outline-gray-300 focus:outline-2 focus:-outline-offset-2 focus:outline-indigo-600 dark:bg-gray-800 dark:text-white dark:outline-white/10 dark:focus:outline-indigo-500"
                 >
-                  <option value="1" selected={@trail_duration == "1"}>
-                    {ngettext("1 Hour", "%{count} Hours", 1)}
-                  </option>
-                  <option value="6" selected={@trail_duration == "6"}>
-                    {ngettext("1 Hour", "%{count} Hours", 6)}
-                  </option>
-                  <option value="12" selected={@trail_duration == "12"}>
-                    {ngettext("1 Hour", "%{count} Hours", 12)}
-                  </option>
-                  <option value="24" selected={@trail_duration == "24"}>
-                    {ngettext("1 Hour", "%{count} Hours", 24)}
-                  </option>
-                  <option value="48" selected={@trail_duration == "48"}>
-                    {ngettext("1 Hour", "%{count} Hours", 48)}
-                  </option>
-                  <option value="168" selected={@trail_duration == "168"}>
-                    {gettext("1 Week")}
+                  <option
+                    :for={hours <- SharedPacketUtils.trail_duration_options()}
+                    value={hours}
+                    selected={@trail_duration == to_string(hours)}
+                  >
+                    {if hours == 168, do: gettext("1 Week"), else: ngettext("1 Hour", "%{count} Hours", hours)}
                   </option>
                 </select>
               </form>

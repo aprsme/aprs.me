@@ -91,6 +91,12 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
       end
     end
 
+    test "every offered trail option fits inside the configured retention" do
+      for hours <- PacketUtils.trail_duration_options() do
+        assert hours <= PacketUtils.packet_retention_days() * 24
+      end
+    end
+
     test "rejects arbitrary numbers not in allowlist" do
       assert PacketUtils.parse_trail_duration("3") == 1
       assert PacketUtils.parse_trail_duration("100") == 1

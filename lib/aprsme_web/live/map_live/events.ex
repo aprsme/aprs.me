@@ -264,7 +264,7 @@ defmodule AprsmeWeb.MapLive.Events do
         hours = SharedPacketUtils.parse_trail_duration(duration)
         new_threshold = DateTime.shift(DateTime.utc_now(), hour: -hours)
 
-        socket = assign(socket, trail_duration: duration, packet_age_threshold: new_threshold)
+        socket = assign(socket, trail_duration: to_string(hours), packet_age_threshold: new_threshold)
         socket = push_event(socket, "update_trail_duration", %{duration_hours: hours})
         socket = update_url_with_current_state(socket)
 

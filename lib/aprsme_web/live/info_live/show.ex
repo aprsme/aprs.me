@@ -456,9 +456,16 @@ defmodule AprsmeWeb.InfoLive.Show do
     ) igate ON true
   """
 
+  # The aggregates promise "the last month" but the partitioned packets
+  # table only retains packet_retention_days, so the window clamps to what
+  # actually exists.
+  defp history_cutoff do
+    DateTime.shift(DateTime.utc_now(), day: -min(30, SharedPacketUtils.packet_retention_days()))
+  end
+
   defp get_heard_by_stations(callsign, locale) do
     # Get packets from the last month where this callsign was heard on RF
-    one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
+    one_month_ago = history_cutoff()
 
     # Stations that heard this callsign directly: the first real digipeater that
     # relayed each packet. See @first_used_hop for how it is picked from the path.
@@ -561,7 +568,7 @@ defmodule AprsmeWeb.InfoLive.Show do
 
   defp get_stations_heard_by(callsign, locale) do
     # Get packets from the last month where this callsign heard other stations on RF
-    one_month_ago = DateTime.shift(DateTime.utc_now(), day: -30)
+    one_month_ago = history_cutoff()
 
     # Stations this callsign heard directly: packets whose first real digipeater
     # (see @first_used_hop) is this callsign.
