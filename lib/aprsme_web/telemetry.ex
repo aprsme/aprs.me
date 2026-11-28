@@ -100,13 +100,13 @@ defmodule AprsmeWeb.Telemetry do
       last_value("vm.total_run_queue_lengths.cpu"),
       last_value("vm.total_run_queue_lengths.io"),
 
-      # GenStage Packet Pipeline Metrics - Use counter and distribution
-      counter("aprsme.packet_pipeline.batch.count", unit: :event, description: "Total number of packets processed"),
-      counter("aprsme.packet_pipeline.batch.success",
+      # GenStage Packet Pipeline Metrics - sum per-batch measurements, distribution for duration
+      sum("aprsme.packet_pipeline.batch.count", unit: :event, description: "Total number of packets processed"),
+      sum("aprsme.packet_pipeline.batch.success",
         unit: :event,
         description: "Total number of successful inserts"
       ),
-      counter("aprsme.packet_pipeline.batch.error", unit: :event, description: "Total number of errors"),
+      sum("aprsme.packet_pipeline.batch.error", unit: :event, description: "Total number of errors"),
       distribution("aprsme.packet_pipeline.batch.duration_ms",
         unit: :millisecond,
         description: "Batch insert duration (ms)",
@@ -123,11 +123,11 @@ defmodule AprsmeWeb.Telemetry do
       last_value("aprsme.spatial_pubsub.clients.count", description: "Number of connected clients"),
       last_value("aprsme.spatial_pubsub.clients.grid_cells", description: "Number of active grid cells"),
       last_value("aprsme.spatial_pubsub.clients.avg_clients_per_cell", description: "Average clients per grid cell"),
-      counter("aprsme.spatial_pubsub.broadcasts.total", description: "Total spatial broadcasts sent"),
-      counter("aprsme.spatial_pubsub.broadcasts.filtered", description: "Broadcasts filtered by viewport"),
-      counter("aprsme.spatial_pubsub.broadcasts.packets", description: "Total packets processed"),
+      last_value("aprsme.spatial_pubsub.broadcasts.total", description: "Total spatial broadcasts sent"),
+      last_value("aprsme.spatial_pubsub.broadcasts.filtered", description: "Broadcasts filtered by viewport"),
+      last_value("aprsme.spatial_pubsub.broadcasts.packets", description: "Total packets processed"),
       last_value("aprsme.spatial_pubsub.efficiency.ratio", unit: :percent, description: "Broadcast efficiency ratio"),
-      counter("aprsme.spatial_pubsub.efficiency.saved_broadcasts",
+      last_value("aprsme.spatial_pubsub.efficiency.saved_broadcasts",
         description: "Number of broadcasts saved by filtering"
       ),
 
@@ -144,9 +144,9 @@ defmodule AprsmeWeb.Telemetry do
       # Packets Table Metrics
       last_value("aprsme.postgres.packets_table.live_tuples", description: "Number of live rows in packets table"),
       last_value("aprsme.postgres.packets_table.dead_tuples", description: "Number of dead rows in packets table"),
-      counter("aprsme.postgres.packets_table.total_inserts", description: "Total inserts to packets table"),
-      counter("aprsme.postgres.packets_table.total_updates", description: "Total updates to packets table"),
-      counter("aprsme.postgres.packets_table.total_deletes", description: "Total deletes from packets table"),
+      last_value("aprsme.postgres.packets_table.total_inserts", description: "Total inserts to packets table"),
+      last_value("aprsme.postgres.packets_table.total_updates", description: "Total updates to packets table"),
+      last_value("aprsme.postgres.packets_table.total_deletes", description: "Total deletes from packets table"),
 
       # Replication Metrics (if applicable)
       last_value("aprsme.postgres.replication.lag_seconds", unit: :second, description: "Replication lag in seconds")
