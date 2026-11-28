@@ -78,6 +78,12 @@ defmodule AprsmeWeb.Router do
     plug RateLimiter, scale: 60_000, limit: 30, prefix: "health_rate_limit"
   end
 
+  # Exports scan up to a month of partitioned rows; a tighter bucket keeps a
+  # scraper from queueing report-size queries back to back.
+  pipeline :export_limiter do
+    plug RateLimiter, scale: 60_000, limit: 20, prefix: "export_rate_limit"
+  end
+
   scope "/", AprsmeWeb do
     pipe_through [:browser, :require_authenticated_user, :require_admin_user]
     # The HTTP pipeline only guards the first render. Every live (re)connection
@@ -185,6 +191,13 @@ defmodule AprsmeWeb.Router do
       live "/users/settings", UserSettingsLive, :edit
       live "/users/settings/confirm_email/:token", UserSettingsLive, :confirm_email
     end
+  end
+
+  scope "/export", AprsmeWeb do
+    pipe_through [:browser, :export_limiter]
+
+    get "/:callsign/track.gpx", ExportController, :track_gpx
+    get "/:callsign/packets.csv", ExportController, :packets_csv
   end
 
   scope "/", AprsmeWeb do

@@ -263,13 +263,31 @@ defmodule AprsmeWeb.MapLive.Controls do
                       {gettext("Tracking:")}
                       <span class="font-bold font-mono">{@tracked_callsign}</span>
                     </span>
-                    <button
-                      type="button"
-                      phx-click="clear_tracking"
-                      class="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20"
-                    >
-                      {gettext("Clear")}
-                    </button>
+                    <div class="flex items-center gap-1.5">
+                      <a
+                        href={"/export/#{@tracked_callsign}/track.gpx?hours=#{@trail_duration}"}
+                        download
+                        title={gettext("Download track as GPX")}
+                        class="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20"
+                      >
+                        {gettext("GPX")}
+                      </a>
+                      <a
+                        href={"/export/#{@tracked_callsign}/packets.csv?hours=#{@trail_duration}"}
+                        download
+                        title={gettext("Download packets as CSV")}
+                        class="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20"
+                      >
+                        {gettext("CSV")}
+                      </a>
+                      <button
+                        type="button"
+                        phx-click="clear_tracking"
+                        class="rounded-md bg-indigo-50 px-2 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-400 dark:hover:bg-indigo-500/20"
+                      >
+                        {gettext("Clear")}
+                      </button>
+                    </div>
                   </div>
                 <% end %>
               </form>

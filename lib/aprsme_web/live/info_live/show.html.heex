@@ -40,6 +40,20 @@
                 {gettext("Weather charts")}
               </.link>
             <% end %>
+            <a
+              href={"/export/#{@callsign}/track.gpx"}
+              download
+              class="rounded-md bg-white px-2.5 py-1.5 text-sm font-semibold text-gray-900 shadow-xs ring-1 ring-inset ring-gray-300 hover:bg-gray-50 dark:bg-white/10 dark:text-white dark:ring-white/10 dark:hover:bg-white/20"
+            >
+              {gettext("GPX")}
+            </a>
+            <a
+              href={"/export/#{@callsign}/packets.csv"}
+              download
+              class="rounded-md bg-white px-2.5 py-1.5 text-sm font-semibold text-gray-900 shadow-xs ring-1 ring-inset ring-gray-300 hover:bg-gray-50 dark:bg-white/10 dark:text-white dark:ring-white/10 dark:hover:bg-white/20"
+            >
+              {gettext("CSV")}
+            </a>
           </div>
         </div>
       </div>
