@@ -243,16 +243,12 @@ if config_env() == :prod do
     secret_key_base: secret_key_base,
     live_view: [signing_salt: live_view_signing_salt],
     server: true,
-    check_origin: [
-      "https://#{host}",
-      "http://10.0.19.221",
-      "http://10.0.19.222:33897",
-      "https://aprs.me",
-      "https://www.aprs.me",
-      "https://www.openstreetmap.org",
-      "https://tile.openstreetmap.org",
-      "https://static.cloudflareinsights.com"
-    ]
+    check_origin:
+      Enum.uniq([
+        "https://#{host}",
+        "https://aprs.me",
+        "https://www.aprs.me"
+      ])
 
   config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ingress_cidrs, cdn_proxies: cloudflare_cidrs
   config :aprsme, :cluster_enabled, cluster_enabled
