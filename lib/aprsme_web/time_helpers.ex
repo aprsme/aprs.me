@@ -43,8 +43,23 @@ defmodule AprsmeWeb.TimeHelpers do
     time_ago_in_words(datetime)
   end
 
-  def time_ago_in_words(datetime) do
-    now = DateTime.utc_now()
+  def time_ago_in_words(datetime), do: time_ago_in_words(DateTime.utc_now(), datetime)
+
+  @doc """
+  Like `time_ago_in_words/1`, but measured against an explicit `now`.
+
+  LiveView templates pass a `now` assign so the rendered age depends on a
+  clock assign and is recomputed whenever that assign ticks, even when the
+  timestamp itself has not changed.
+  """
+  @spec time_ago_in_words(DateTime.t(), nil | NaiveDateTime.t() | DateTime.t()) :: String.t()
+  def time_ago_in_words(_now, nil), do: time_ago_in_words(nil)
+
+  def time_ago_in_words(now, %NaiveDateTime{} = naive_datetime) do
+    time_ago_in_words(now, DateTime.from_naive!(naive_datetime, "Etc/UTC"))
+  end
+
+  def time_ago_in_words(now, datetime) do
     diff_seconds = DateTime.diff(now, datetime, :second)
 
     format_time_diff(diff_seconds) <> " " <> gettext("ago")

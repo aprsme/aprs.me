@@ -13,7 +13,7 @@ defmodule AprsmeWeb.MapLive.LivePackets do
   batch path — previously two clauses re-implemented it.
   """
 
-  import Phoenix.Component, only: [assign: 3]
+  import Phoenix.Component, only: [assign: 2, assign: 3]
 
   alias Aprsme.GeoUtils
   alias AprsmeWeb.Live.Shared.BoundsUtils
@@ -27,6 +27,7 @@ defmodule AprsmeWeb.MapLive.LivePackets do
   alias Phoenix.LiveView.Socket
 
   @max_visible_packets 1000
+  @last_update_interval_seconds 10
   @popup_refresh_interval_seconds 60
 
   @doc """
@@ -55,11 +56,27 @@ defmodule AprsmeWeb.MapLive.LivePackets do
     socket =
       socket
       |> remove_markers_if_needed(removal_ids)
-      |> assign(:last_update_at, DateTime.utc_now())
+      |> maybe_assign_last_update()
       |> update_display_for_batch(marker_data_list)
       |> DisplayManager.track_live_low_zoom(packets)
 
     {:noreply, socket}
+  end
+
+  # The control panel shows last_update_at at one-minute resolution, so a
+  # batch-driven assign on every flush (up to 10/second) only churns the diff.
+  # Assign at most once every @last_update_interval_seconds.
+  defp maybe_assign_last_update(socket) do
+    now = System.monotonic_time(:second)
+    last = socket.assigns[:last_update_recorded_at]
+
+    if is_nil(last) or now - last >= @last_update_interval_seconds do
+      socket
+      |> stamp_last_update()
+      |> assign(:last_update_recorded_at, now)
+    else
+      socket
+    end
   end
 
   @doc """
@@ -102,7 +119,14 @@ defmodule AprsmeWeb.MapLive.LivePackets do
 
     # The single-packet path stamped last_update_at for every packet,
     # tracked or not — keep that heartbeat identical.
-    assign(socket, :last_update_at, DateTime.utc_now())
+    stamp_last_update(socket)
+  end
+
+  # Stamp the heartbeat and move the render clock with it, so the age is
+  # measured from the same instant and never reads from a stale `now`.
+  defp stamp_last_update(socket) do
+    utc_now = DateTime.utc_now()
+    assign(socket, last_update_at: utc_now, now: utc_now)
   end
 
   # --- Visibility transition ---------------------------------------------------

@@ -10,7 +10,7 @@ defmodule AprsmeWeb.MapLive.Controls do
 
   use AprsmeWeb, :html
 
-  import AprsmeWeb.TimeHelpers, only: [time_ago_in_words: 1]
+  import AprsmeWeb.TimeHelpers, only: [time_ago_in_words: 1, time_ago_in_words: 2]
 
   alias AprsmeWeb.Live.Shared.ParamUtils
 
@@ -481,7 +481,7 @@ defmodule AprsmeWeb.MapLive.Controls do
               </div>
               <div class="text-right text-xs text-gray-600 dark:text-gray-300">
                 <%= if @last_update_at do %>
-                  <span class="font-mono font-medium">{time_ago_in_words(@last_update_at)}</span>
+                  <span class="font-mono font-medium">{time_ago_in_words(@now, @last_update_at)}</span>
                   <span class="font-mono text-gray-400 dark:text-gray-500">
                     ({Calendar.strftime(@last_update_at, "%H:%M UTC")})
                   </span>

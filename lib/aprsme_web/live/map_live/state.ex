@@ -62,6 +62,10 @@ defmodule AprsmeWeb.MapLive.State do
     trail_duration = Map.get(socket.assigns, :trail_duration, "1")
     historical_hours = Map.get(socket.assigns, :historical_hours, "1")
 
+    # `now` is the clock the "Last Update" age is measured against; the
+    # cleanup tick advances it so the age climbs while the feed is stalled.
+    now = DateTime.utc_now()
+
     # Loading state management
     # Overlay controls
     # Track when last update occurred for real-time display in map sidebar
@@ -82,11 +86,14 @@ defmodule AprsmeWeb.MapLive.State do
       historical_loaded: false,
       initial_bounds_loaded: false,
       historical_loading: false,
+      loading_batch: 0,
+      total_batches: 1,
       loading_generation: 0,
       pending_batch_tasks: [],
       overlay_callsign: "",
       slideover_open: slideover_open,
-      last_update_at: DateTime.utc_now(),
+      last_update_at: now,
+      now: now,
       loading: false,
       connection_status: connection_status(),
       show_all_packets: true,

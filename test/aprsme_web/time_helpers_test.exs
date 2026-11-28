@@ -10,6 +10,24 @@ defmodule AprsmeWeb.TimeHelpersTest do
     abs(DateTime.diff(dt1, dt2, :second))
   end
 
+  describe "time_ago_in_words/2" do
+    test "measures the age against the given now" do
+      at = ~U[2024-01-15 12:00:00Z]
+
+      assert TimeHelpers.time_ago_in_words(at, at) == "less than a minute ago"
+      assert TimeHelpers.time_ago_in_words(~U[2024-01-15 12:05:00Z], at) == "5 minutes ago"
+      assert TimeHelpers.time_ago_in_words(~U[2024-01-15 14:00:00Z], at) == "2 hours ago"
+    end
+
+    test "accepts a NaiveDateTime timestamp as UTC" do
+      assert TimeHelpers.time_ago_in_words(~U[2024-01-15 12:05:00Z], ~N[2024-01-15 12:00:00]) == "5 minutes ago"
+    end
+
+    test "returns the unknown text for nil" do
+      assert TimeHelpers.time_ago_in_words(~U[2024-01-15 12:00:00Z], nil) == TimeHelpers.time_ago_in_words(nil)
+    end
+  end
+
   describe "time_ago_in_words/1" do
     setup do
       # Use a fixed reference time for all tests to ensure consistency

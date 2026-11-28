@@ -468,6 +468,23 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
 
+    test ":cleanup_old_packets advances the Last Update age while the feed is stalled", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      _ = render(view)
+
+      # Simulate a feed that stalled five minutes ago: rewrite the assigns
+      # without marking them changed, as if they were rendered back then.
+      stalled_at = DateTime.shift(DateTime.utc_now(), minute: -5)
+
+      :sys.replace_state(view.pid, fn state ->
+        update_in(state.socket.assigns, &%{&1 | last_update_at: stalled_at, now: stalled_at})
+      end)
+
+      send(view.pid, :cleanup_old_packets)
+
+      assert render(view) =~ "5 minutes ago"
+    end
+
     test "responds to :reload_historical_packets", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       send(view.pid, :reload_historical_packets)

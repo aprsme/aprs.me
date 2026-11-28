@@ -367,6 +367,24 @@ defmodule AprsmeWeb.MapLive.LivePacketsTest do
     end
   end
 
+  describe "handle_batch/2 last_update_at" do
+    test "assigns last_update_at at most once per interval across many batches" do
+      socket = build_socket()
+      packet = build_packet()
+
+      {:noreply, socket} = LivePackets.handle_batch([packet], socket)
+      assert %DateTime{} = first = socket.assigns.last_update_at
+
+      socket =
+        Enum.reduce(1..19, socket, fn _i, s ->
+          {:noreply, s2} = LivePackets.handle_batch([packet], s)
+          s2
+        end)
+
+      assert socket.assigns.last_update_at == first
+    end
+  end
+
   describe "expire_packets/2" do
     test "keeps packets inside the threshold and returns expired keys" do
       fresh = build_packet(%{id: "fresh", received_at: DateTime.utc_now()})

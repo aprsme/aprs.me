@@ -499,7 +499,20 @@ defmodule AprsmeWeb.MapLive.Index do
 
       <.locate_button />
 
-      <.bottom_controls {assigns} />
+      <.bottom_controls
+        current_user={@current_user}
+        historical_hours={@historical_hours}
+        historical_loading={@historical_loading}
+        last_update_at={@last_update_at}
+        loading_batch={@loading_batch}
+        now={@now}
+        other_ssids={@other_ssids}
+        overlay_callsign={@overlay_callsign}
+        slideover_open={@slideover_open}
+        total_batches={@total_batches}
+        tracked_callsign={@tracked_callsign}
+        trail_duration={@trail_duration}
+      />
     </AprsmeWeb.Components.ErrorBoundary.error_boundary>
     """
   end
@@ -515,7 +528,10 @@ defmodule AprsmeWeb.MapLive.Index do
     # never spawn a parallel recurring chain.
     socket = cancel_cleanup_timer(socket)
     timer_ref = Process.send_after(self(), :cleanup_old_packets, 60_000)
-    socket = assign(socket, :cleanup_timer, timer_ref)
+    # Tick the clock the "Last Update" age is measured against. bottom_controls
+    # is change tracked, so without this a stalled feed (no new last_update_at)
+    # would leave the age text frozen instead of climbing.
+    socket = assign(socket, cleanup_timer: timer_ref, now: DateTime.utc_now())
 
     # Recompute the cutoff each sweep — packet_age_threshold is frozen at
     # mount (or at the last trail-duration change), so a long-lived view would
