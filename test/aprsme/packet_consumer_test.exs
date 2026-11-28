@@ -1356,6 +1356,17 @@ defmodule Aprsme.PacketConsumerTest do
 
       senders = Packet |> Repo.all() |> Enum.map(& &1.sender) |> Enum.sort()
       assert senders == ["FBFRESH", "FBSTORED"]
+
+      # The rejected row never landed in `packets`, so it must not create a
+      # station either.
+      stations =
+        "stations"
+        |> where([s], field(s, :sender) in ["FBSTORED", "FBFRESH", "FBBROKEN"])
+        |> select([s], field(s, :sender))
+        |> Repo.all()
+        |> Enum.sort()
+
+      assert stations == ["FBFRESH", "FBSTORED"]
     end
   end
 

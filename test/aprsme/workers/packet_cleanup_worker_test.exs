@@ -1,6 +1,6 @@
 defmodule Aprsme.Workers.PacketCleanupWorkerTest do
-  # async: false because one test mutates the global
-  # :packet_retention_days application env, which other async suites read.
+  # async: false: tests here write the global :packet_retention_days app env,
+  # which async modules (e.g. PreparedQueriesTest) read concurrently.
   use Aprsme.DataCase, async: false
 
   alias Aprsme.BadPacket

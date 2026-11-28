@@ -9,6 +9,7 @@ defmodule Aprsme.PartitionManager do
 
   use GenServer
 
+  alias Aprsme.Packets.PreparedQueries
   alias Aprsme.Repo
 
   require Logger
@@ -226,12 +227,26 @@ defmodule Aprsme.PartitionManager do
     end)
 
     guarded("Default partition cleanup", fn -> clean_default_partition(retention_days) end)
+    guarded("Station prune", fn -> prune_stations() end)
   end
 
   defp run_retention_steps(retention_days) do
     Logger.error(
       "Skipping retention cleanup: packet_retention_days must be a positive integer, got #{inspect(retention_days)}"
     )
+  end
+
+  # `stations` holds one row per sender ever heard; drop the ones whose
+  # packets have all aged out so the table stays bounded by retention, as
+  # the per-packet queries it replaced were.
+  defp prune_stations do
+    cutoff = PreparedQueries.retention_cutoff()
+
+    case Repo.query("DELETE FROM stations WHERE last_seen < $1", [cutoff]) do
+      {:ok, %{num_rows: 0}} -> :ok
+      {:ok, %{num_rows: n}} -> Logger.info("Pruned #{n} station(s) not heard since #{cutoff}")
+      {:error, error} -> Logger.error("Station prune failed: #{inspect(error)}")
+    end
   end
 
   defp guarded(step, fun) do

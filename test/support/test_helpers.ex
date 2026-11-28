@@ -23,7 +23,7 @@ defmodule AprsmeWeb.TestHelpers do
 
     attrs = Map.merge(default_attrs, attrs)
 
-    Repo.insert(%Packet{
+    %Packet{
       sender: attrs.sender,
       base_callsign: attrs.base_callsign,
       ssid: attrs.ssid,
@@ -37,7 +37,29 @@ defmodule AprsmeWeb.TestHelpers do
       temperature: Map.get(attrs, :temperature),
       humidity: Map.get(attrs, :humidity),
       wind_speed: Map.get(attrs, :wind_speed)
-    })
+    }
+    |> Repo.insert()
+    |> case do
+      {:ok, packet} ->
+        # Fixtures bypass the ingest writer, which maintains `stations`.
+        Aprsme.Packets.upsert_stations([
+          %{
+            sender: packet.sender,
+            base_callsign: packet.base_callsign,
+            received_at: packet.received_at,
+            lat: packet.lat,
+            lon: packet.lon,
+            has_weather: packet.has_weather,
+            is_object: packet.is_object,
+            is_item: packet.is_item
+          }
+        ])
+
+        {:ok, packet}
+
+      other ->
+        other
+    end
   end
 
   @doc """

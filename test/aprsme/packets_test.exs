@@ -5,6 +5,7 @@ defmodule Aprsme.PacketsTest do
 
   alias Aprsme.Packet
   alias Aprsme.Packets
+  alias Aprsme.Packets.PreparedQueries
   alias Aprsme.PacketsFixtures
 
   describe "store_bad_packet/2 error shape coverage" do
@@ -729,6 +730,95 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "upsert_stations/1" do
+    defp station_row(sender) do
+      %{rows: rows} =
+        Repo.query!(
+          "SELECT lat, lon, position_seen_at, weather_seen_at, last_seen FROM stations WHERE sender = $1",
+          [sender]
+        )
+
+      case rows do
+        [[lat, lon, pos_at, wx_at, last_seen]] ->
+          %{lat: lat, lon: lon, position_seen_at: pos_at, weather_seen_at: wx_at, last_seen: last_seen}
+
+        [] ->
+          nil
+      end
+    end
+
+    defp ago(seconds), do: DateTime.utc_now() |> DateTime.shift(second: -seconds) |> DateTime.truncate(:second)
+
+    test "keeps position and weather from older rows in the same chunk" do
+      wx_at = ago(900)
+      status_at = ago(30)
+
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-1", base_callsign: "UPS", received_at: wx_at, lat: 33.0, lon: -97.0, has_weather: true},
+          %{sender: "UPS-1", base_callsign: "UPS", received_at: status_at, lat: nil, lon: nil, has_weather: false}
+        ])
+
+      row = station_row("UPS-1")
+      assert row.lat == 33.0
+      assert row.lon == -97.0
+      assert DateTime.compare(row.position_seen_at, wx_at) == :eq
+      assert DateTime.compare(row.weather_seen_at, wx_at) == :eq
+      assert DateTime.compare(row.last_seen, status_at) == :eq
+    end
+
+    test "an older chunk committed late does not move the position backwards" do
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-2", base_callsign: "UPS", received_at: ago(10), lat: 34.0, lon: -96.0}
+        ])
+
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-2", base_callsign: "UPS", received_at: ago(600), lat: 30.0, lon: -90.0}
+        ])
+
+      row = station_row("UPS-2")
+      assert {row.lat, row.lon} == {34.0, -96.0}
+    end
+
+    test "a newer positioned packet replaces the stored position" do
+      :ok = Packets.upsert_stations([%{sender: "UPS-3", received_at: ago(600), lat: 30.0, lon: -90.0}])
+      :ok = Packets.upsert_stations([%{sender: "UPS-3", received_at: ago(10), lat: 31.0, lon: -91.0}])
+
+      assert %{lat: 31.0, lon: -91.0} = station_row("UPS-3")
+    end
+
+    test "object, item and no-GPS-fix packets do not move the station" do
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-4", received_at: ago(600), lat: 30.0, lon: -90.0},
+          %{sender: "UPS-4", received_at: ago(40), lat: 10.0, lon: 10.0, is_object: true},
+          %{sender: "UPS-4", received_at: ago(30), lat: 20.0, lon: 20.0, is_item: true},
+          %{sender: "UPS-4", received_at: ago(20), lat: 50.0, lon: -3.0},
+          %{sender: "UPS-4", received_at: ago(10), lat: 0.0, lon: 0.0}
+        ])
+
+      row = station_row("UPS-4")
+      assert {row.lat, row.lon} == {30.0, -90.0}
+    end
+  end
+
+  describe "station reads bounded by retention" do
+    test "weather and position older than retention are not reported" do
+      old = DateTime.shift(PreparedQueries.retention_cutoff(), hour: -1)
+
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-OLD", received_at: old, lat: 30.0, lon: -90.0, has_weather: true},
+          %{sender: "UPS-OLD", received_at: ago(10), lat: nil, lon: nil, has_weather: false}
+        ])
+
+      refute MapSet.member?(Packets.weather_callsigns(["UPS-OLD"]), "UPS-OLD")
+      assert Packets.get_latest_positions_for_callsigns(["UPS-OLD"]) == []
+    end
+  end
+
   describe "weather_callsigns/1" do
     test "returns callsigns that have weather packets" do
       PacketsFixtures.packet_fixture(%{sender: "WX-BATCH1", temperature: 72.0})
@@ -1353,6 +1443,23 @@ defmodule Aprsme.PacketsTest do
       assert {:ok, results} = Packets.search_callsigns("W5ISP*", 50)
 
       assert Enum.sort(Enum.map(results, & &1.callsign)) == ["W5ISP-9", "W5ISPX"]
+    end
+
+    test "returns matching stations heard in the search window" do
+      PacketsFixtures.packet_fixture(%{sender: "TESTSR-1"})
+      PacketsFixtures.packet_fixture(%{sender: "OTHER-9"})
+
+      assert {:ok, results} = Packets.search_callsigns("TESTSR", 10)
+      assert [%{callsign: "TESTSR-1", base_callsign: "TESTSR"} | _] = results
+    end
+
+    test "excludes stations not heard within the window" do
+      PacketsFixtures.packet_fixture(%{
+        sender: "STALE-1",
+        received_at: DateTime.shift(DateTime.utc_now(), day: -2)
+      })
+
+      assert {:ok, []} = Packets.search_callsigns("STALE", 10)
     end
   end
 

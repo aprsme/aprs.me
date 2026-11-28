@@ -450,75 +450,157 @@ defmodule Aprsme.Packets do
     end
   end
 
-  # One row per sender via DISTINCT ON, served by the
-  # `idx_packets_upper_sender_pattern` prefix index instead of grouping the
-  # history and rebuilding ordered arrays per group.
+  # Gate for replacing the stored position: the incoming one exists and is at
+  # least as new as what is stored.
+  @newer_position "EXCLUDED.position_seen_at IS NOT NULL AND " <>
+                    "(stations.position_seen_at IS NULL OR EXCLUDED.position_seen_at >= stations.position_seen_at)"
+
+  @doc """
+  Upserts one row per station into `stations` from packet insert attrs.
+
+  Each field is picked from the packets that carry it, so a chunk ending on a
+  status packet does not erase the position or weather it also held:
+
+    * `last_seen` and `base_callsign` come from the newest packet;
+    * `lat`, `lon` and `position_seen_at` come from the newest positioned
+      packet, and only replace the stored position when they are newer than
+      it, so chunks committed out of order cannot move a position backwards;
+    * `weather_seen_at` is the newest weather packet's time.
+
+  Reads bound `position_seen_at` and `weather_seen_at` by the packet
+  retention window, and `Aprsme.PartitionManager` prunes rows whose
+  `last_seen` has aged out, so `stations` answers what `packets` would.
+
+  Upserting a row that hit a packet-insert conflict (a replay) is still
+  correct since every field only moves forward. A failure is logged and
+  skipped: a stale station row is cheap, a crashed writer is not.
+  """
+  @spec upsert_stations([map()]) :: :ok
+  def upsert_stations(attrs_list) when is_list(attrs_list) do
+    stations =
+      attrs_list
+      |> Enum.filter(&(is_binary(&1[:sender]) and match?(%DateTime{}, &1[:received_at])))
+      |> Enum.group_by(fn attrs -> String.upcase(attrs[:sender]) end)
+      |> Enum.map(fn {sender, list} -> station_row(sender, list) end)
+
+    if stations != [] do
+      run_station_upsert(stations)
+    end
+
+    :ok
+  rescue
+    error ->
+      Logger.warning("Station upsert failed: #{inspect(error)}")
+      :ok
+  end
+
+  defp station_row(sender, list) do
+    newest = Enum.max_by(list, & &1[:received_at], DateTime)
+
+    positioned = list |> Enum.filter(&station_position?/1) |> max_by_received_at()
+
+    weather = list |> Enum.filter(&(&1[:has_weather] == true)) |> max_by_received_at()
+
+    %{
+      sender: sender,
+      base_callsign: newest[:base_callsign],
+      last_seen: newest[:received_at],
+      lat: positioned && to_float(positioned[:lat]),
+      lon: positioned && to_float(positioned[:lon]),
+      position_seen_at: positioned && positioned[:received_at],
+      weather_seen_at: weather && weather[:received_at]
+    }
+  end
+
+  # Only the station's own fix counts as its position: object and item
+  # packets carry the object's coordinates, and no-GPS-fix defaults are never
+  # plotted, so neither may move the station.
+  defp station_position?(attrs) do
+    lat = to_float(attrs[:lat])
+    lon = to_float(attrs[:lon])
+
+    is_number(lat) and is_number(lon) and attrs[:is_object] != true and attrs[:is_item] != true and
+      not GeoUtils.bogus_position?(lat, lon)
+  end
+
+  defp max_by_received_at([]), do: nil
+  defp max_by_received_at(list), do: Enum.max_by(list, & &1[:received_at], DateTime)
+
+  # Repo.query/2 answers {:error, _} for SQL failures rather than raising, so
+  # match on the result; the rescue above only covers raised exceptions.
+  defp run_station_upsert(stations) do
+    sql = """
+    INSERT INTO stations (sender, base_callsign, last_seen, lat, lon, position_seen_at, weather_seen_at)
+    SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::float8[], $5::float8[],
+                         $6::timestamptz[], $7::timestamptz[])
+    ON CONFLICT (sender) DO UPDATE SET
+      last_seen = GREATEST(stations.last_seen, EXCLUDED.last_seen),
+      base_callsign = CASE WHEN EXCLUDED.last_seen >= stations.last_seen
+                           THEN EXCLUDED.base_callsign ELSE stations.base_callsign END,
+      lat = CASE WHEN #{@newer_position} THEN EXCLUDED.lat ELSE stations.lat END,
+      lon = CASE WHEN #{@newer_position} THEN EXCLUDED.lon ELSE stations.lon END,
+      position_seen_at = CASE WHEN #{@newer_position}
+                              THEN EXCLUDED.position_seen_at ELSE stations.position_seen_at END,
+      weather_seen_at = GREATEST(stations.weather_seen_at, EXCLUDED.weather_seen_at)
+    """
+
+    params = [
+      Enum.map(stations, & &1.sender),
+      Enum.map(stations, & &1.base_callsign),
+      Enum.map(stations, & &1.last_seen),
+      Enum.map(stations, & &1.lat),
+      Enum.map(stations, & &1.lon),
+      Enum.map(stations, & &1.position_seen_at),
+      Enum.map(stations, & &1.weather_seen_at)
+    ]
+
+    case Repo.query(sql, params) do
+      {:ok, _} -> :ok
+      {:error, error} -> Logger.warning("Station upsert failed: #{inspect(error)}")
+    end
+  end
+
+  defp to_float(nil), do: nil
+  defp to_float(%Decimal{} = value), do: Decimal.to_float(value)
+  defp to_float(value) when is_number(value), do: value * 1.0
+  defp to_float(_value), do: nil
+
+  # One row per station, so a 2-character prefix only scans matching rows in
+  # `stations` (via its sender text_pattern_ops index) rather than every
+  # matching packet in the window. Stations are upserted at ingest; the
+  # @search_window_hours filter keeps the result semantics from before.
   defp run_callsign_search(prefix, wildcard?, limit) do
     since = DateTime.shift(DateTime.utc_now(), hour: -@search_window_hours)
 
-    # One row per sender: `last_seen` is the newest packet of any type, so a
-    # status-only station or igate is still found. lat/lon come from that
-    # sender's newest positioned packet in the window (a status or message
-    # frame must not shadow it), skipping no-GPS-fix defaults; both are nil
-    # when the station reported no usable position.
-    latest =
-      from(p in Packet,
-        where: p.received_at >= ^since,
-        where: ^search_match(prefix, wildcard?),
-        distinct: [asc: p.sender],
-        order_by: [desc: p.received_at],
+    # lat/lon are each station's newest usable position (objects, items and
+    # no-GPS-fix defaults never set it, see station_position?/1); both are nil
+    # when the station reported none. They come back as floats, not Decimal,
+    # so the JSON reply carries numbers rather than quoted strings.
+    query =
+      from s in "stations",
+        where: field(s, :last_seen) >= ^since,
+        where: ^station_search_match(prefix, wildcard?),
+        order_by: [desc: field(s, :last_seen)],
+        limit: ^limit,
         select: %{
-          callsign: p.sender,
-          base_callsign: p.base_callsign,
-          last_seen: p.received_at
+          callsign: field(s, :sender),
+          base_callsign: field(s, :base_callsign),
+          last_seen: field(s, :last_seen),
+          lat: field(s, :lat),
+          lon: field(s, :lon)
         }
-      )
 
-    positioned =
-      exclude_bogus_positions(
-        from(p in Packet,
-          # Matches the `idx_packets_upper_sender` expression exactly: a bare
-          # `sender =` has no index and walks the whole window per row.
-          where: fragment("upper(?::text)", p.sender) == fragment("upper(?::text)", parent_as(:latest).callsign),
-          where: p.received_at >= ^since,
-          where: not is_nil(p.lat) and not is_nil(p.lon),
-          # Object and item packets carry the object's position, not the
-          # station's: including them would place the station at wherever it
-          # parked an object.
-          where: p.is_object == false,
-          where: p.is_item == false,
-          order_by: [desc: p.received_at],
-          limit: 1,
-          select: %{lat: p.lat, lon: p.lon}
-        )
-      )
-
-    # Limit before the lateral join so the position lookup runs only for the
-    # rows actually returned.
-    top =
-      from(l in subquery(latest),
-        order_by: [desc: l.last_seen],
-        limit: ^limit
-      )
-
-    # lat/lon come back as floats, not Decimal, so the JSON reply carries
-    # numbers rather than quoted strings.
-    from(l in subquery(top),
-      as: :latest,
-      left_lateral_join: pos in subquery(positioned),
-      on: true,
-      order_by: [desc: l.last_seen],
-      select: %{
-        callsign: l.callsign,
-        base_callsign: l.base_callsign,
-        last_seen: l.last_seen,
-        lat: pos.lat,
-        lon: pos.lon
-      }
-    )
+    query
     |> Repo.all()
     |> Enum.map(fn row ->
-      %{row | lat: EncodingUtils.to_float(row.lat), lon: EncodingUtils.to_float(row.lon)}
+      %{
+        row
+        | lat: EncodingUtils.to_float(row.lat),
+          lon: EncodingUtils.to_float(row.lon),
+          # The schemaless read comes back with microsecond precision;
+          # packets store whole seconds, so keep the reply format unchanged.
+          last_seen: DateTime.truncate(row.last_seen, :second)
+      }
     end)
   end
 
@@ -526,14 +608,14 @@ defmodule Aprsme.Packets do
   # metacharacter, so it goes into the pattern verbatim. Without a wildcard the
   # query matches the exact station plus its SSIDs, the same rule
   # `restrict_to_station/3` applies to callsign history; a trailing `*` keeps
-  # the prefix match.
-  defp search_match(prefix, true), do: dynamic([p], fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}%"))
+  # the prefix match. `stations.sender` is stored upper-cased, so the column is
+  # compared directly and its text_pattern_ops index still applies.
+  defp station_search_match(prefix, true), do: dynamic([s], fragment("? LIKE ?", field(s, :sender), ^"#{prefix}%"))
 
-  defp search_match(prefix, false) do
+  defp station_search_match(prefix, false) do
     dynamic(
-      [p],
-      fragment("upper(?::text)", p.sender) == ^prefix or
-        fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}-%")
+      [s],
+      field(s, :sender) == ^prefix or fragment("? LIKE ?", field(s, :sender), ^"#{prefix}-%")
     )
   end
 

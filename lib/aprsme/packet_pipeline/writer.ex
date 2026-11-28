@@ -151,6 +151,7 @@ defmodule Aprsme.PacketPipeline.Writer do
     try do
       {inserted_count, inserted_rows} = insert_chunk_with_retry(insert_attrs)
 
+      _ = Aprsme.Packets.upsert_stations(insert_attrs)
       _ = broadcast_inserted(rows, inserted_rows, cluster_active, test_env)
 
       {inserted_count, invalid_count}
@@ -161,7 +162,10 @@ defmodule Aprsme.PacketPipeline.Writer do
 
           # One bad row sank the statement; insert the rest one at a time so
           # partial success is possible.
-          {fallback_inserted, conflicts, fallback_bcasts} = insert_individually(rows)
+          {fallback_inserted, conflicts, fallback_bcasts, stored_attrs} = insert_individually(rows)
+          # Only rows now in `packets` (inserted, or already there as a
+          # replay) may advance a station; a rejected row never landed.
+          _ = Aprsme.Packets.upsert_stations(stored_attrs)
 
           # Broadcast whatever was actually inserted
           _ =
@@ -312,26 +316,28 @@ defmodule Aprsme.PacketPipeline.Writer do
   # Per-row `insert_all` is used instead of `Repo.insert/2` because its returned
   # count distinguishes a real insert from a skipped conflict — `Repo.insert/2`
   # with `on_conflict: :nothing` answers `{:ok, struct}` either way.
-  # Returns {inserted_count, conflict_count, broadcast_infos_for_inserted_rows}.
+  # Returns {inserted_count, conflict_count, broadcast_infos_for_inserted_rows,
+  # insert_attrs_of_stored_rows}, where stored rows are the inserted ones plus
+  # conflicts (already in `packets`); rows whose insert raised are excluded.
   @spec insert_individually(list({tuple(), map(), map()})) ::
-          {non_neg_integer(), non_neg_integer(), list(map())}
+          {non_neg_integer(), non_neg_integer(), list(map()), list(map())}
   defp insert_individually(rows) do
-    {inserted, conflicts, bcasts_rev} =
-      Enum.reduce(rows, {0, 0, []}, fn {_key, insert_attrs, bcast}, {inserted, conflicts, bcasts} ->
+    {inserted, conflicts, bcasts_rev, stored_rev} =
+      Enum.reduce(rows, {0, 0, [], []}, fn {_key, insert_attrs, bcast}, {inserted, conflicts, bcasts, stored} ->
         try do
           case insert_all([insert_attrs], @individual_insert_opts) do
-            {0, _} -> {inserted, conflicts + 1, bcasts}
-            {_inserted_count, _} -> {inserted + 1, conflicts, [bcast | bcasts]}
+            {0, _} -> {inserted, conflicts + 1, bcasts, [insert_attrs | stored]}
+            {_inserted_count, _} -> {inserted + 1, conflicts, [bcast | bcasts], [insert_attrs | stored]}
           end
         rescue
           error ->
             Logger.error("Individual insert failed: #{inspect(error)}")
             emit_dropped(1, :row_error)
-            {inserted, conflicts, bcasts}
+            {inserted, conflicts, bcasts, stored}
         end
       end)
 
-    {inserted, conflicts, Enum.reverse(bcasts_rev)}
+    {inserted, conflicts, Enum.reverse(bcasts_rev), Enum.reverse(stored_rev)}
   end
 
   # Broadcast packets asynchronously using supervised task pool.

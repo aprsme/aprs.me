@@ -26,7 +26,21 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       |> Map.put(:has_weather, has_weather?(merged))
       |> then(&struct(Packet, &1))
 
-    Repo.insert(packet)
+    {:ok, packet} = Repo.insert(packet)
+
+    # Fixtures bypass the ingest writer, which maintains `stations`.
+    Aprsme.Packets.upsert_stations([
+      %{
+        sender: packet.sender,
+        base_callsign: packet.base_callsign,
+        received_at: packet.received_at,
+        lat: packet.lat,
+        lon: packet.lon,
+        has_weather: packet.has_weather
+      }
+    ])
+
+    {:ok, packet}
   end
 
   defp location_for(%{lat: lat, lon: lon}) when not is_nil(lat) and not is_nil(lon) do

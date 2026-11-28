@@ -47,6 +47,23 @@ defmodule AprsmeWeb.MobileChannelTest do
         comment: "Test packet 3"
       })
 
+    # Direct inserts bypass the ingest writer, which maintains `stations`;
+    # callsign search reads it, so keep it in sync here.
+    Aprsme.Packets.upsert_stations(
+      Enum.map([packet1, packet2, packet3], fn p ->
+        %{
+          sender: p.sender,
+          base_callsign: p.base_callsign,
+          received_at: p.received_at,
+          lat: p.lat,
+          lon: p.lon,
+          has_weather: p.has_weather,
+          is_object: p.is_object,
+          is_item: p.is_item
+        }
+      end)
+    )
+
     # Each connection gets a unique raw peer address so the per-IP aggregate
     # rate-limit bucket (see MobileChannel.check_rate_limit/3) and the
     # per-IP connect limit are not shared across unrelated tests in this file.
@@ -485,8 +502,7 @@ defmodule AprsmeWeb.MobileChannelTest do
     test "limits to max of 500", %{socket: socket} do
       now = DateTime.truncate(DateTime.utc_now(), :second)
 
-      Repo.insert_all(
-        Packet,
+      rows =
         for i <- 1..505 do
           %{
             sender: "CAPTEST-#{i}",
@@ -503,7 +519,10 @@ defmodule AprsmeWeb.MobileChannelTest do
             is_object: false
           }
         end
-      )
+
+      Repo.insert_all(Packet, rows)
+      # Direct inserts bypass the ingest writer, which maintains `stations`.
+      Aprsme.Packets.upsert_stations(rows)
 
       ref = push(socket, "search_callsign", %{"query" => "CAPTEST", "limit" => 1000})
 
@@ -599,6 +618,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           received_at: DateTime.shift(now, minute: -1)
         })
 
+      sync_stations!()
       ref = push(socket, "search_callsign", %{"query" => "W5STA-1"})
       assert_reply ref, :ok, %{results: results}
 
@@ -622,6 +642,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           data_type: "status"
         })
 
+      sync_stations!()
       ref = push(socket, "search_callsign", %{"query" => "W5NOP-2"})
       assert_reply ref, :ok, %{results: results, count: 1}
 
@@ -658,6 +679,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           received_at: DateTime.shift(now, minute: -5)
         })
 
+      sync_stations!()
       ref = push(socket, "search_callsign", %{"query" => "W5LST-3"})
       assert_reply ref, :ok, %{results: [result]}
 
@@ -705,6 +727,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           received_at: now
         })
 
+      sync_stations!()
       ref = push(socket, "search_callsign", %{"query" => "W5GPS"})
       assert_reply ref, :ok, %{results: results}
 
@@ -751,6 +774,7 @@ defmodule AprsmeWeb.MobileChannelTest do
           received_at: DateTime.shift(now, minute: -2)
         })
 
+      sync_stations!()
       ref = push(socket, "search_callsign", %{"query" => "W5OBJ-6"})
       assert_reply ref, :ok, %{results: [result]}
 
@@ -781,6 +805,15 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :ok, %{results: results}
       assert results == []
     end
+  end
+
+  # Direct Repo.insert calls bypass the ingest writer, which maintains
+  # `stations`; callsign search reads it, so replay every stored packet.
+  defp sync_stations! do
+    Packet
+    |> Repo.all()
+    |> Enum.map(&Map.take(&1, [:sender, :base_callsign, :received_at, :lat, :lon, :has_weather, :is_object, :is_item]))
+    |> Aprsme.Packets.upsert_stations()
   end
 
   defp drain_traced_calls(acc) do

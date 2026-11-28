@@ -52,7 +52,12 @@ defmodule Aprsme.Packets.PreparedQueries do
       select: %{s | lat: fragment("ST_Y(?)", s.location), lon: fragment("ST_X(?)", s.location)}
   end
 
-  defp retention_cutoff do
+  @doc """
+  Start of the oldest retained UTC day: the oldest `received_at` that can
+  still be in `packets` under the configured `:packet_retention_days`.
+  """
+  @spec retention_cutoff() :: DateTime.t()
+  def retention_cutoff do
     # A value below 1 is refused by the cleanup paths ("keep everything"),
     # so reads must not turn it into a cutoff at or after today, which would
     # hide every stored row. Fall back to the same default they use.
@@ -106,14 +111,18 @@ defmodule Aprsme.Packets.PreparedQueries do
     normalized = Enum.map(callsigns, &String.upcase(String.trim(&1)))
     limit = length(callsigns)
 
+    cutoff = retention_cutoff()
+
     Repo.all(
-      from(p in Packet,
-        where: fragment("upper(?)", p.sender) in ^normalized,
-        where: not is_nil(p.location),
-        distinct: fragment("upper(?)", p.sender),
-        order_by: [asc: fragment("upper(?)", p.sender), desc: p.received_at],
+      # One row per station, so no packet scan is needed for per-sender
+      # latest positions. `stations.sender` is stored uppercased. The
+      # retention bound keeps the answer to positions still in `packets`.
+      from(s in "stations",
+        where: field(s, :sender) in ^normalized,
+        where: not is_nil(field(s, :lat)),
+        where: field(s, :position_seen_at) >= ^cutoff,
         limit: ^limit,
-        select: %{callsign: p.sender, lat: fragment("ST_Y(?)", p.location), lng: fragment("ST_X(?)", p.location)}
+        select: %{callsign: field(s, :sender), lat: field(s, :lat), lng: field(s, :lon)}
       )
     )
   end
@@ -130,11 +139,15 @@ defmodule Aprsme.Packets.PreparedQueries do
     else
       normalized = Enum.map(callsigns, &String.upcase(String.trim(&1)))
 
-      from(p in Packet,
-        where: fragment("upper(?)", p.sender) in ^normalized,
-        where: p.has_weather == true,
-        distinct: fragment("upper(?)", p.sender),
-        select: fragment("upper(?)", p.sender)
+      cutoff = retention_cutoff()
+
+      # A station has weather when a weather packet is still retained, so a
+      # sensor that stopped reporting drops the badge once its packets age
+      # out. `stations.sender` is stored uppercased.
+      from(s in "stations",
+        where: field(s, :sender) in ^normalized,
+        where: field(s, :weather_seen_at) >= ^cutoff,
+        select: field(s, :sender)
       )
       |> Repo.all()
       |> MapSet.new()

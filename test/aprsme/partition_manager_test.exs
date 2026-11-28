@@ -51,6 +51,24 @@ defmodule Aprsme.PartitionManagerTest do
       refute partition_exists?(old_name)
     end
 
+    test "prunes stations not heard within retention" do
+      stale = DateTime.shift(DateTime.utc_now(), day: -30)
+      fresh = DateTime.truncate(DateTime.utc_now(), :second)
+
+      :ok =
+        Aprsme.Packets.upsert_stations([
+          %{sender: "PRUNE-OLD", received_at: stale},
+          %{sender: "PRUNE-NEW", received_at: fresh}
+        ])
+
+      with_retention_days(7, &manage_partitions!/0)
+
+      %{rows: rows} =
+        Repo.query!("SELECT sender FROM stations WHERE sender LIKE 'PRUNE-%' ORDER BY sender")
+
+      assert rows == [["PRUNE-NEW"]]
+    end
+
     test "does not drop recent partitions" do
       with_retention_days(7, &manage_partitions!/0)
 
