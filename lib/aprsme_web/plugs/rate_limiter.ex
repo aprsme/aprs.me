@@ -47,12 +47,18 @@ defmodule AprsmeWeb.Plugs.RateLimiter do
       {:allow, _count} ->
         conn
 
-      {:deny, _retry_after} ->
+      {:deny, retry_after} ->
         conn
+        |> put_resp_header("retry-after", retry_after_seconds(retry_after))
         |> put_status(:too_many_requests)
-        |> json(%{error: error_message})
+        |> json(%{error: %{message: error_message, code: "rate_limited"}})
         |> halt()
     end
+  end
+
+  # Retry-After is whole seconds; the limiter reports milliseconds.
+  defp retry_after_seconds(retry_after_ms) do
+    retry_after_ms |> Kernel./(1000) |> Float.ceil() |> trunc() |> Integer.to_string()
   end
 
   # ---------------------------------------------------------------------------

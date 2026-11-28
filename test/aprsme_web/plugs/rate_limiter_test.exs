@@ -53,7 +53,14 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
       result = RateLimiter.call(conn, opts)
       assert result.halted
       assert result.status == 429
-      assert result.resp_body =~ "Too many requests"
+
+      body = Jason.decode!(result.resp_body)
+      assert body["error"]["message"] == "Too many requests"
+      assert body["error"]["code"] == "rate_limited"
+
+      retry_after = Plug.Conn.get_resp_header(result, "retry-after")
+      assert [seconds] = retry_after
+      assert String.to_integer(seconds) > 0
     end
 
     test "uses the configured error_message in the body", %{conn: conn} do
@@ -68,7 +75,7 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
       result = RateLimiter.call(conn, opts)
       assert result.halted
       body = Jason.decode!(result.resp_body)
-      assert body["error"] == "Custom limit message"
+      assert body["error"]["message"] == "Custom limit message"
     end
   end
 

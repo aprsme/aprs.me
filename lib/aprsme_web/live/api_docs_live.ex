@@ -347,6 +347,8 @@ defmodule AprsmeWeb.ApiDocsLive do
   "message": "No packets found for callsign N0CALL-9"
 }|
 
+  defp rate_limit_error_json, do: ~s|{"error": {"message": "Too many requests", "code": "rate_limited"}}|
+
   defp callsign_error_json, do: ~s|{
   "error": {
     "message": "Invalid callsign format",
@@ -472,7 +474,7 @@ defmodule AprsmeWeb.ApiDocsLive do
               <div class="ml-3">
                 <h3 class="text-sm font-bold text-yellow-700 dark:text-yellow-400">Rate Limiting</h3>
                 <div class="text-sm text-yellow-700 dark:text-yellow-400">
-                  API requests are rate limited to 100 requests per minute per IP address. Exceeding this limit will return a 429 Too Many Requests response.
+                  API requests are rate limited to 100 requests per minute per IP address. Exceeding this limit returns a 429 Too Many Requests response with a Retry-After header and the standard error envelope: <code>{rate_limit_error_json()}</code>.
                 </div>
               </div>
             </div>
