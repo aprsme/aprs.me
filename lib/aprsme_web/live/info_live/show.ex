@@ -397,23 +397,63 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
-  # SQL (a LATERAL subquery body over `p.path`) yielding at most one row: the
-  # first *real* digipeater that relayed the packet.
+  # SQL (a LATERAL subquery body over `p.path`) yielding exactly one row: the
+  # station that heard the packet directly, or NULL when nobody did.
   #
   # `*` marks the last hop used, so the used part of the path is everything up
   # to the last `*`. Aliases and APRS-IS plumbing are not stations: WIDEn-N,
   # TRACEn-N, RELAY, ECHO, HOP, DMR, TCPIP, NOGATE, RFONLY and qAx. Taking the
   # first starred element instead credits `WIDE1` for `DIGI,WIDE1*,WIDE2-1`.
   # Keep the alias list in step with `AprsmeWeb.MapLive.RfPath`.
+  #
+  # When the used part holds no real digipeater, the packet may still have been
+  # heard directly: the q-constructs qAR, qAr and qAo mark an RF-gated packet,
+  # and the element after them is the igate that received it
+  # (`WIDE1-1,WIDE2-1,qAR,N5XYZ-10` credits N5XYZ-10). q-constructs are case
+  # sensitive, so they are matched exactly.
+  #
+  # qAO has two producers. Receive-only igates use it for everything they gate
+  # from RF, but APRS-IS also stamps it on packets from a client-only port that
+  # were never gated (`HGXFFW>APRS,qAO,AE5PL-WX`). The injector form carries no
+  # RF path, so qAO credits the igate only when some element before it, other
+  # than TCPIP, NOGATE, RFONLY or a q-construct, shows the packet travelled
+  # over the air (`WIDE1-1,WIDE2-1,qAO,SK4EA-1`). qAC and qAS are server-side
+  # constructs and credit nobody.
+  #
+  # Callers must also exclude `fh.hop = upper(p.sender)`, or a station's own
+  # packets (`9Y4R-11>APDW15,qAR,9Y4R-11`) credit it as having heard itself.
   @first_used_hop """
-  SELECT upper(replace(t.element, '*', '')) AS hop
-  FROM regexp_split_to_table(substring(p.path from '^(.*\\*)'), ',')
-         WITH ORDINALITY AS t(element, idx)
-  WHERE upper(replace(t.element, '*', '')) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
-    AND upper(replace(t.element, '*', '')) !~ '^(WIDE|TRACE|RELAY|ECHO|HOP|DMR)[0-9]*(-[0-9]+)?$'
-    AND upper(replace(t.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})'
-  ORDER BY t.idx
-  LIMIT 1
+  SELECT COALESCE(digi.hop, igate.hop) AS hop
+  FROM (SELECT 1) AS one_row
+    LEFT JOIN LATERAL (
+      SELECT upper(replace(t.element, '*', '')) AS hop
+      FROM regexp_split_to_table(substring(p.path from '^(.*\\*)'), ',')
+             WITH ORDINALITY AS t(element, idx)
+      WHERE upper(replace(t.element, '*', '')) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
+        AND upper(replace(t.element, '*', '')) !~ '^(WIDE|TRACE|RELAY|ECHO|HOP|DMR)[0-9]*(-[0-9]+)?$'
+        AND upper(replace(t.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})'
+      ORDER BY t.idx
+      LIMIT 1
+    ) digi ON true
+    LEFT JOIN LATERAL (
+      SELECT upper(e.next_element) AS hop
+      FROM (
+        SELECT element, idx,
+               lead(element) OVER (ORDER BY idx) AS next_element
+        FROM regexp_split_to_table(p.path, ',')
+               WITH ORDINALITY AS e(element, idx)
+      ) e
+      WHERE (e.element IN ('qAR', 'qAr', 'qAo')
+             OR (e.element = 'qAO' AND EXISTS (
+                   SELECT 1
+                   FROM regexp_split_to_table(p.path, ',') WITH ORDINALITY AS rf(element, idx)
+                   WHERE rf.idx < e.idx
+                     AND rf.element != ''
+                     AND upper(replace(rf.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})')))
+        AND upper(e.next_element) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
+      ORDER BY e.idx
+      LIMIT 1
+    ) igate ON true
   """
 
   defp get_heard_by_stations(callsign, locale) do
@@ -436,6 +476,7 @@ defmodule AprsmeWeb.InfoLive.Show do
       FROM packets p
       LEFT JOIN LATERAL (#{@first_used_hop}) fh ON true
       WHERE upper(p.sender::text) = $1
+        AND fh.hop IS DISTINCT FROM upper(p.sender::text)
         AND p.received_at >= $2
         AND p.path IS NOT NULL
         AND p.path != ''
@@ -550,8 +591,9 @@ defmodule AprsmeWeb.InfoLive.Show do
       -- out of any regex engine (a metacharacter payload can never broaden the
       -- month-wide path scan); the exact decision is fh.hop = $1 below, which
       -- also stops W5ABC matching inside KW5ABC.
-      WHERE position($1 in p.path) > 0
+      WHERE position($1 in upper(p.path)) > 0
         AND fh.hop = $1
+        AND fh.hop IS DISTINCT FROM upper(p.sender::text)
         AND p.received_at >= $2
         AND p.path IS NOT NULL
         AND p.path != ''
