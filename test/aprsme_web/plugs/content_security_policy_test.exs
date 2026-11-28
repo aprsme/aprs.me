@@ -59,6 +59,17 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicyTest do
       assert csp =~ "script-src" and csp =~ "https://a.w5isp.com"
     end
 
+    test "allows the neatstats view script and its beacon", %{conn: conn} do
+      conn = ContentSecurityPolicy.call(conn, [])
+
+      csp = conn |> get_resp_header("content-security-policy") |> List.first()
+
+      [script_src] = Regex.run(~r/script-src\s+([^;]+)/, csp, capture: :all_but_first)
+      [connect_src] = Regex.run(~r/connect-src\s+([^;]+)/, csp, capture: :all_but_first)
+      assert script_src =~ "https://neatstats.net"
+      assert connect_src =~ "https://neatstats.net"
+    end
+
     test "does not allow-list unused third-party hosts", %{conn: conn} do
       conn = ContentSecurityPolicy.call(conn, [])
 

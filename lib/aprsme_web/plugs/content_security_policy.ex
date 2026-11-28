@@ -9,6 +9,7 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
   External sources are limited to what the application actually uses:
   - Map tiles (OpenStreetMap, CARTO)
   - Plausible analytics (self-hosted)
+  - Neatstats page view analytics (neatstats.net)
 
   Leaflet and its plugins are fetched at build time into the local vendor
   bundle (`scripts/build-vendor-bundle.js`), so no open CDN serves scripts at
@@ -27,7 +28,7 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
 
   import Plug.Conn
 
-  @external_script_sources ["https://a.w5isp.com"]
+  @external_script_sources ["https://a.w5isp.com", "https://neatstats.net"]
 
   @external_connect_sources [
     "wss:",
@@ -36,7 +37,8 @@ defmodule AprsmeWeb.Plugs.ContentSecurityPolicy do
     "https://*.tile.openstreetmap.org",
     "https://*.tile.openstreetmap.de",
     "https://*.basemaps.cartocdn.com",
-    "https://a.w5isp.com"
+    "https://a.w5isp.com",
+    "https://neatstats.net"
   ]
 
   @nonce_bytes 16
