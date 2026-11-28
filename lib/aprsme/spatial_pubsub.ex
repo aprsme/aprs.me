@@ -588,15 +588,16 @@ defmodule Aprsme.SpatialPubSub do
       %{}
     )
 
-    # Calculate and emit efficiency metrics
-    # total_packets is cumulative while clients_count is the *current* count,
-    # so after disconnects total_broadcasts can exceed the product and the raw
-    # ratio would go negative; clamp at 0.
-    total_potential_broadcasts = state.stats.total_packets * state.stats.clients_count
+    # Efficiency is the share of would-be deliveries that viewport filtering
+    # skipped: filtered / (filtered + delivered). Both counters are
+    # cumulative since boot, so they cover the same period; the previous
+    # total_packets * clients_count denominator mixed a lifetime total with
+    # a point-in-time count and produced meaningless values.
+    deliverable = state.stats.filtered_broadcasts + state.stats.total_broadcasts
 
     efficiency =
-      if total_potential_broadcasts > 0 do
-        max(0.0, 1.0 - state.stats.total_broadcasts / total_potential_broadcasts)
+      if deliverable > 0 do
+        state.stats.filtered_broadcasts / deliverable
       else
         0.0
       end

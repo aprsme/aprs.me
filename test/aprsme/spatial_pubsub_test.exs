@@ -148,6 +148,48 @@ defmodule Aprsme.SpatialPubSubTest do
 
       SpatialPubSub.unregister_client(client_id)
     end
+
+    test "efficiency ratio is filtered / (filtered + delivered), not lifetime totals times current clients" do
+      ref = make_ref()
+      parent = self()
+      handler_id = {__MODULE__, ref}
+
+      :telemetry.attach(
+        handler_id,
+        [:aprsme, :spatial_pubsub, :efficiency],
+        fn _event, measurements, _meta, _config -> send(parent, {ref, measurements}) end,
+        nil
+      )
+
+      state = %{
+        clients: %{},
+        client_topics: %{},
+        clients_by_ref: %{},
+        spatial_index: %{},
+        unbounded_clients: MapSet.new(),
+        stats: %{
+          # 1M packets processed with 0 clients; one world-view client then
+          # received the next 100. Nothing was filtered for it, so the ratio
+          # is 0 even though the node has a long low-client history.
+          total_broadcasts: 100,
+          filtered_broadcasts: 0,
+          total_packets: 1_000_000,
+          clients_count: 1
+        }
+      }
+
+      try do
+        assert {:noreply, ^state} = SpatialPubSub.handle_info(:report_telemetry, state)
+        assert_receive {^ref, %{ratio: 0.0}}, 1_000
+
+        state = put_in(state.stats.filtered_broadcasts, 90)
+        assert {:noreply, ^state} = SpatialPubSub.handle_info(:report_telemetry, state)
+        assert_receive {^ref, %{ratio: ratio}}, 1_000
+        assert_in_delta ratio, 90.0 / 190.0, 0.0001
+      after
+        :telemetry.detach(handler_id)
+      end
+    end
   end
 
   describe "broadcast_packet" do
