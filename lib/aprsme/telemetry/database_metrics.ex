@@ -49,7 +49,7 @@ defmodule Aprsme.Telemetry.DatabaseMetrics do
              count(*) FILTER (WHERE state = 'active') as active,
              count(*) FILTER (WHERE state = 'idle') as idle,
              count(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
-             count(*) FILTER (WHERE wait_event_type IS NOT NULL) as waiting
+             count(*) FILTER (WHERE wait_event_type = 'Lock') as waiting
            FROM pg_stat_activity
            WHERE datname = current_database()
          """) do
