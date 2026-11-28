@@ -48,7 +48,8 @@ defmodule Aprsme.IsTest do
       },
       backpressure_active: false,
       safety_valve_timer: nil,
-      failure_started_at: nil
+      failure_started_at: nil,
+      shutting_down: false
     }
 
     Map.merge(base, overrides)
@@ -451,6 +452,39 @@ defmodule Aprsme.IsTest do
       state = build_state(%{socket: :current_socket})
 
       assert {:noreply, ^state} = Aprsme.Is.handle_info({:tcp_closed, :old_socket}, state)
+    end
+
+    # Production state is the %Aprsme.Is{} struct, which does not implement
+    # Access, so the teardown path must not use bracket access on it.
+    test "tears down a real %Aprsme.Is{} struct without raising" do
+      state = struct(Aprsme.Is, build_state(%{socket: :fake_socket}))
+
+      {:noreply, new_state} = Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)
+
+      assert %Aprsme.Is{socket: nil, shutting_down: false} = new_state
+    end
+
+    test "tears down a shutting-down %Aprsme.Is{} struct without raising" do
+      state = struct(Aprsme.Is, build_state(%{socket: :fake_socket, shutting_down: true}))
+
+      {:noreply, new_state} = Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)
+
+      assert %Aprsme.Is{socket: nil, shutting_down: true} = new_state
+    end
+  end
+
+  describe "shutdown disconnect" do
+    test "disconnect_for_shutdown marks the struct shutting down and clears the socket" do
+      state = struct(Aprsme.Is, build_state(%{socket: nil}))
+
+      assert {:noreply, %Aprsme.Is{shutting_down: true, socket: nil}} =
+               Aprsme.Is.handle_cast(:disconnect_for_shutdown, state)
+    end
+
+    test "reconnect is suppressed once shutting down" do
+      state = struct(Aprsme.Is, build_state(%{socket: nil, shutting_down: true}))
+
+      assert {:noreply, ^state} = Aprsme.Is.handle_info(:reconnect, state)
     end
   end
 

@@ -1490,6 +1490,43 @@ defmodule Aprsme.PacketConsumerTest do
     do_receive_spatial_packet()
   end
 
+  describe "shutdown drain" do
+    test "consumer terminate flushes the pending batch to the database" do
+      event = parsed_position("DRAINC-1>APRS,TCPIP*:!3240.46N/09657.49W-dc")
+      state = consumer_state(batch_size: 10, batch_timeout: 60_000, max_batch_size: 100)
+
+      {:hold, buffer} = BatchBuffer.push(state.batch, [event])
+      state = %{state | batch: buffer}
+
+      assert :ok = PacketConsumer.terminate(:shutdown, state)
+      assert Repo.exists?(from p in Packet, where: p.sender == "DRAINC-1")
+    end
+
+    test "producer terminate writes the queued packets consumers never demanded" do
+      event = parsed_position("DRAINP-1>APRS,TCPIP*:!3240.46N/09657.49W-dp")
+
+      {:producer, state} = Aprsme.PacketProducer.init([])
+      {:noreply, [], state} = Aprsme.PacketProducer.handle_cast({:packet, event}, state)
+
+      assert state.buffer_size == 1
+      assert :ok = Aprsme.PacketProducer.terminate(:shutdown, state)
+      assert Repo.exists?(from p in Packet, where: p.sender == "DRAINP-1")
+    end
+
+    test "consumer terminate with an empty batch is a no-op" do
+      state = consumer_state(batch_size: 10, batch_timeout: 60_000, max_batch_size: 100)
+      assert :ok = PacketConsumer.terminate(:shutdown, state)
+    end
+  end
+
+  defp parsed_position(raw) do
+    {:ok, parsed} = Aprs.parse(raw)
+
+    parsed
+    |> Map.put(:raw_packet, raw)
+    |> Map.put(:received_at, DateTime.truncate(parsed.received_at, :second))
+  end
+
   # Builds a consumer state map with a real BatchBuffer, mirroring what
   # PacketConsumer.init/1 returns. Tests that bypass init use this so the
   # batching policy sees the same struct it does in production.

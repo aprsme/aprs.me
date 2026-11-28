@@ -10,9 +10,12 @@ defmodule Aprsme.PacketProducer do
   water mark, signals Aprsme.Is to switch its TCP socket to passive mode.
   When demand drains the buffer below the low water mark, signals Is to resume.
   """
-  use GenStage
+  # The shutdown budget covers terminate/2 writing the queued buffer to the
+  # database; the default 5s could kill the process mid-write.
+  use GenStage, shutdown: 15_000
 
   alias Aprsme.PacketPipeline.Config
+  alias Aprsme.PacketPipeline.Writer
 
   require Logger
 
@@ -39,6 +42,10 @@ defmodule Aprsme.PacketProducer do
 
   @impl true
   def init(opts) do
+    # Trap exits so a supervisor stop (`:shutdown`) runs terminate/2, which
+    # writes the queued packets instead of killing the process outright.
+    Process.flag(:trap_exit, true)
+
     # `max_buffer_size` keeps its historical contract: the supervisor injects
     # the configured value explicitly, so a bare init/1 stays at 1000 even
     # when the app env carries a different `:packet_pipeline` value.
@@ -90,6 +97,23 @@ defmodule Aprsme.PacketProducer do
     %{state | backpressure_active: false, is_monitor_ref: nil}
     |> maybe_activate_backpressure()
     |> reply_noemit()
+  end
+
+  @impl true
+  # Producer stop during shutdown: the queue still holds packets the
+  # consumers never demanded. Write them directly instead of losing the
+  # buffer on every deploy.
+  def terminate(_reason, %{buffer: buffer}) do
+    case :queue.to_list(buffer) do
+      [] ->
+        :ok
+
+      packets ->
+        {written, dropped} = Writer.process_batch(packets)
+        Logger.info("Shutdown drain wrote #{written} queued packets (#{dropped} dropped)")
+    end
+
+    :ok
   end
 
   # Buffer full: drop the oldest packet to make room, emit telemetry, and

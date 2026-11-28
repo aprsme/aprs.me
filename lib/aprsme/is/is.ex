@@ -32,7 +32,8 @@ defmodule Aprsme.Is do
     :safety_valve_timer,
     :failure_started_at,
     buffer: "",
-    backpressure_active: false
+    backpressure_active: false,
+    shutting_down: false
   ]
 
   @type t :: %__MODULE__{
@@ -49,7 +50,8 @@ defmodule Aprsme.Is do
           login_params: LoginParams.t(),
           backpressure_active: boolean(),
           safety_valve_timer: reference() | nil,
-          failure_started_at: DateTime.t() | nil
+          failure_started_at: DateTime.t() | nil,
+          shutting_down: boolean()
         }
 
   def start_link(opts \\ []) do
@@ -163,6 +165,16 @@ defmodule Aprsme.Is do
     status_from(Process.whereis(__MODULE__))
   end
 
+  @doc """
+  Closes the APRS-IS socket and suppresses reconnects, for application
+  shutdown. Stopping the GenServer would just make its supervisor restart it
+  and reopen the feed during the drain window.
+  """
+  @spec disconnect_for_shutdown() :: :ok
+  def disconnect_for_shutdown do
+    GenServer.cast(__MODULE__, :disconnect_for_shutdown)
+  end
+
   # GenServer isn't running — return a disconnected snapshot.
   defp status_from(nil), do: disconnected_status(nil)
 
@@ -271,6 +283,13 @@ defmodule Aprsme.Is do
   defp create_keepalive_timer(interval) do
     token = make_ref()
     {Process.send_after(self(), {:send_keepalive, token}, interval), token}
+  end
+
+  @impl true
+  def handle_cast(:disconnect_for_shutdown, state) do
+    Logger.info("Closing APRS-IS connection for shutdown")
+    _ = if socket = state.socket, do: :gen_tcp.close(socket)
+    {:noreply, %{state | shutting_down: true, socket: nil}}
   end
 
   @impl true
@@ -432,6 +451,10 @@ defmodule Aprsme.Is do
   end
 
   @impl true
+  def handle_info(:reconnect, %{shutting_down: true} = state) do
+    {:noreply, state}
+  end
+
   def handle_info(:reconnect, %{socket: nil} = state) do
     Logger.info("Attempting to reconnect to APRS-IS...")
 
@@ -559,7 +582,7 @@ defmodule Aprsme.Is do
     cancel_keepalive_timer(state.keepalive_timer)
     cancel_safety_valve(state)
 
-    schedule_reconnect(5000)
+    _ = if state.shutting_down, do: :ok, else: schedule_reconnect(5000)
 
     # `buffer` holds the unterminated tail of a line from the connection being
     # torn down. Keeping it would glue that fragment onto the first line the next

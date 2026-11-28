@@ -128,6 +128,11 @@ defmodule Aprsme.ShutdownHandler do
   def handle_info(:begin_connection_drain, state) do
     Logger.info("Beginning connection drain phase...")
 
+    # Stop ingestion first: closing APRS-IS and stopping the pipeline lets
+    # the producer queue and consumer batches flush to the database while
+    # connections drain instead of dying with the VM.
+    stop_ingestion()
+
     # Each LiveView treats the broadcast percent as a drop probability, so a
     # rising staircase moves viewers to the new pod over the whole drain
     # window instead of stampeding it in the same second. The window is cut
@@ -161,6 +166,46 @@ defmodule Aprsme.ShutdownHandler do
   end
 
   # Private functions
+
+  # Stops packet ingestion so the drain window flushes what is in flight
+  # instead of discarding it. The producer terminate writes its queue and
+  # each consumer terminate flushes its pending batch; each logs what it
+  # wrote and what it dropped.
+  #
+  # The pool goes first: stopping the producer first would cancel every
+  # consumer subscription, the pool would restart consumers that cannot
+  # subscribe to a missing producer, and the restart would escalate to the
+  # pipeline supervisor, which recreates the producer mid-drain.
+  defp stop_ingestion do
+    if is_pid(Process.whereis(Aprsme.Is)) do
+      Aprsme.Is.disconnect_for_shutdown()
+    end
+
+    stop_pipeline(Aprsme.PacketPipelineSupervisor)
+  end
+
+  @doc false
+  # Exposed for tests: stops the consumer pool, then the producer, under the
+  # given pipeline supervisor.
+  @spec stop_pipeline(Supervisor.supervisor()) :: :ok
+  def stop_pipeline(supervisor) do
+    terminate_child(supervisor, Aprsme.PacketConsumerPool)
+    terminate_child(supervisor, Aprsme.PacketProducer)
+    :ok
+  end
+
+  defp terminate_child(supervisor, child_id) do
+    case GenServer.whereis(supervisor) do
+      nil ->
+        :ok
+
+      pid ->
+        case Supervisor.terminate_child(pid, child_id) do
+          :ok -> Logger.info("Stopped #{inspect(child_id)} for shutdown drain")
+          {:error, reason} -> Logger.debug("Could not stop #{inspect(child_id)}: #{inspect(reason)}")
+        end
+    end
+  end
 
   defp drain_interval(drain_timeout), do: div(drain_timeout, length(@drain_steps) + 1)
 

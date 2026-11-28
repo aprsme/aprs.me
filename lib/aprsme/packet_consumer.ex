@@ -14,6 +14,8 @@ defmodule Aprsme.PacketConsumer do
   alias Aprsme.PacketPipeline.Config
   alias Aprsme.PacketPipeline.Writer
 
+  require Logger
+
   defstruct batch: nil,
             batch_size: 100,
             batch_timeout: 1000,
@@ -42,6 +44,10 @@ defmodule Aprsme.PacketConsumer do
 
   @impl true
   def init(opts) do
+    # Trap exits so a supervisor stop (`:shutdown`) runs terminate/2, which
+    # flushes the pending batch instead of killing the process outright.
+    Process.flag(:trap_exit, true)
+
     config = Config.resolve(opts)
 
     batch_size = Keyword.get(opts, :batch_size, Config.get(config, :batch_size))
@@ -80,11 +86,11 @@ defmodule Aprsme.PacketConsumer do
         {:noreply, [], %{state | batch: buffer}}
 
       {:process, packets, buffer} ->
-        Writer.process_batch(packets)
+        _ = Writer.process_batch(packets)
         {:noreply, [], restart_batch_timer(%{state | batch: buffer})}
 
       {:process_carry, packets, buffer} ->
-        Writer.process_batch(packets)
+        _ = Writer.process_batch(packets)
         {:noreply, [], restart_batch_timer(%{state | batch: buffer})}
     end
   end
@@ -102,7 +108,7 @@ defmodule Aprsme.PacketConsumer do
       when is_struct(buffer, BatchBuffer) do
     BatchBuffer.check_utilization(buffer.batch_length, buffer.max_batch_size)
     {packets, drained} = BatchBuffer.drain(buffer)
-    Writer.process_batch(packets)
+    _ = Writer.process_batch(packets)
 
     new_state = start_batch_timer(%{state | batch: drained})
     {:noreply, [], new_state}
@@ -115,6 +121,28 @@ defmodule Aprsme.PacketConsumer do
   def handle_info({:timeout, _stale_timer, :process_batch}, state) do
     {:noreply, [], state}
   end
+
+  # Trapping exits turns exit signals from linked processes other than the
+  # parent supervisor into messages; ignore them rather than crash.
+  def handle_info({:EXIT, _pid, _reason}, state) do
+    {:noreply, [], state}
+  end
+
+  @impl true
+  # A consumer stopped during shutdown still holds a partial batch; without a
+  # flush here every deploy would silently drop it.
+  def terminate(_reason, %{batch: %BatchBuffer{} = buffer}) do
+    {packets, _drained} = BatchBuffer.drain(buffer)
+
+    if packets != [] do
+      {written, dropped} = Writer.process_batch(packets)
+      Logger.info("Shutdown flush wrote #{written} packets (#{dropped} dropped)")
+    end
+
+    :ok
+  end
+
+  def terminate(_reason, _state), do: :ok
 
   # Cancel the in-flight batch timer, if any, and schedule a fresh one. A stale
   # timeout already sitting in the mailbox is identified by its timer reference

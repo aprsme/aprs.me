@@ -45,12 +45,13 @@ defmodule Aprsme.PacketPipeline.Writer do
 
   @doc """
   Processes a batch of parser packet maps: prepares, classifies, chunks and
-  inserts them, broadcasting whatever PostgreSQL accepted.
+  inserts them, broadcasting whatever PostgreSQL accepted. Returns
+  {inserted_count, error_count} so shutdown drains can log the outcome.
 
   The chunk size comes from `Aprsme.PacketPipeline.Config`; clustering and
   test-env routing are read live so a mid-flight env change is honored.
   """
-  @spec process_batch(list(map())) :: :ok
+  @spec process_batch(list(map())) :: {non_neg_integer(), non_neg_integer()}
   def process_batch(packets) do
     chunk_size = Config.get(Config.resolve([]), :batch_size)
     cluster_active = Aprsme.Cluster.active?()
@@ -114,7 +115,7 @@ defmodule Aprsme.PacketPipeline.Writer do
       %{}
     )
 
-    :ok
+    {success_count, error_count}
   end
 
   @spec process_chunk(list(map()), boolean(), boolean()) :: {non_neg_integer(), non_neg_integer()}

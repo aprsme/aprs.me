@@ -37,7 +37,9 @@ defmodule Aprsme.PacketConsumerPool do
                  max_demand: max_demand_per_consumer,
                  subscribe_to: [{Aprsme.PacketProducer, max_demand: max_demand_per_consumer}]
                ]
-             ]}
+             ]},
+          # Room for terminate/2 to flush the pending batch on shutdown.
+          shutdown: 10_000
         }
       end
 
