@@ -96,7 +96,7 @@ defmodule AprsmeWeb.MobileChannel do
   # Maximum search results returned to mobile clients
   # Reject bounds viewports larger than this (square degrees); prevents
   # clients from subscribing to "global" feeds.
-  @max_search_results 200
+  @max_search_results 500
   @max_bounds_area_deg 1000
 
   @impl true
@@ -183,10 +183,14 @@ defmodule AprsmeWeb.MobileChannel do
       # Packets.search_callsigns/2 owns query validation: it rejects empty,
       # bare-wildcard and leading-wildcard queries that would otherwise scan the
       # retained packet history.
-      case search_callsign(query, limit) do
-        {:ok, results} ->
+      # One extra row is fetched so a full page is reported as truncated
+      # rather than looking like the end of the result set.
+      case search_callsign(query, limit + 1) do
+        {:ok, fetched} ->
           MobileAnalytics.track(socket.assigns, "ws_search_callsign")
-          {:reply, {:ok, %{results: results, count: length(results)}}, socket}
+          results = Enum.take(fetched, limit)
+
+          {:reply, {:ok, %{results: results, count: length(results), truncated: length(fetched) > limit}}, socket}
 
         {:error, reason} ->
           emit_payload_rejected("search_callsign_#{reason}", %{length: byte_size(query)})

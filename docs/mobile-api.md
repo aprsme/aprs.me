@@ -290,12 +290,16 @@ Search for callsigns matching a pattern.
           "lon": -96.124
         }
       ],
-      "count": 1
+      "count": 1,
+      "truncated": false
     }
   },
   "ref": "5"
 }
 ```
+
+`truncated` is `true` when the result set hit `limit`, so a capped response is
+distinguishable from the end of the result set.
 
 **Examples:**
 - `"W5ISP"` - Finds W5ISP and all SSIDs (W5ISP-1, W5ISP-9, etc.)

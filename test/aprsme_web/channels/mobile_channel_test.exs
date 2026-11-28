@@ -409,11 +409,32 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
 
     test "limits to max of 500", %{socket: socket} do
-      ref = push(socket, "search_callsign", %{"query" => "W5ISP", "limit" => 1000})
+      now = DateTime.truncate(DateTime.utc_now(), :second)
 
-      assert_reply ref, :ok, %{results: results}
-      # Should not crash and should return results
-      assert results != []
+      Repo.insert_all(
+        Packet,
+        for i <- 1..505 do
+          %{
+            sender: "CAPTEST-#{i}",
+            base_callsign: "CAPTEST",
+            lat: Decimal.new("33.1"),
+            lon: Decimal.new("-96.1"),
+            received_at: now,
+            symbol_table_id: "/",
+            symbol_code: ">",
+            has_position: true,
+            has_weather: false,
+            aprs_messaging: false,
+            is_item: false,
+            is_object: false
+          }
+        end
+      )
+
+      ref = push(socket, "search_callsign", %{"query" => "CAPTEST", "limit" => 1000})
+
+      assert_reply ref, :ok, %{results: results, count: 500, truncated: true}
+      assert length(results) == 500
     end
 
     test "accepts string limit values", %{socket: socket} do
