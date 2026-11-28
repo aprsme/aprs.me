@@ -78,6 +78,13 @@ defmodule AprsmeWeb.MobileChannel do
   # sustained stream that could monopolise the SpatialPubSub GenServer.
   @update_bounds_limit 120
 
+  # Each bucket above is per socket. On top of that, every op also charges a
+  # per-source-IP aggregate bucket at this multiple of its per-socket limit, so
+  # one host cannot multiply the per-socket budgets by opening many sockets
+  # (it may open 30 per minute), while a small office NAT with a few clients
+  # still fits comfortably.
+  @per_ip_multiplier 4
+
   # Payload size limits. Search query length is validated by
   # Packets.search_callsigns/2 alongside the rest of the prefix rules.
   @max_callsign_length 20
@@ -463,22 +470,32 @@ defmodule AprsmeWeb.MobileChannel do
 
   # Rate limiter for the client-initiated handlers (subscribe_bounds,
   # subscribe_callsign, search_callsign, update_bounds, unsubscribe*). The
-  # bucket is keyed on the peer IP, so clients sharing one NAT/CGNAT egress
-  # share a budget — keep the limits generous. Returns :ok on allow or a
-  # {:reply, ..., socket} tuple that propagates straight out of the with block
-  # to the channel reply path on deny.
+  # bucket is keyed on the transport pid (one per websocket), so each socket
+  # holds its own budget as the API docs claim and clients sharing one
+  # NAT/CGNAT egress do not share a pan or search allowance. The channel pid
+  # would not do: a re-join on the same socket replaces the channel process
+  # and would start a fresh bucket, so a client could loop phx_join to reset
+  # its allowance. The transport pid survives re-joins. Returns :ok on allow or a
+  # {:reply, ..., socket} tuple that propagates straight out of the with
+  # block to the channel reply path on deny.
+  #
+  # The per-socket bucket alone would let one host scale its budget with the
+  # number of sockets it opens, so an allowed request also charges a per-IP
+  # aggregate bucket (@per_ip_multiplier times the per-socket limit). The
+  # per-socket bucket is checked first so a socket already over its own budget
+  # does not drain the allowance its NAT neighbours share.
   defp check_rate_limit(socket, op) do
     check_rate_limit(socket, op, @expensive_op_limit)
   end
 
   defp check_rate_limit(socket, op, limit) do
     ip = Map.get(socket.assigns, :peer_ip, "unknown")
-    key = "mobile_channel:#{op}:#{ip}"
 
-    case Aprsme.RateLimiter.hit(key, @expensive_op_scale, limit) do
-      {:allow, _count} ->
-        :ok
-
+    with {:allow, _count} <- Aprsme.RateLimiter.hit({socket.transport_pid, op}, @expensive_op_scale, limit),
+         {:allow, _count} <-
+           Aprsme.RateLimiter.hit({:ip, ip, op}, @expensive_op_scale, limit * @per_ip_multiplier) do
+      :ok
+    else
       {:deny, retry_after} ->
         # A denial costs no log line: a client looping pushes can produce them
         # at line rate, and prod runs at :info. The telemetry counter carries

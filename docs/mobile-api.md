@@ -146,6 +146,11 @@ Update the geographic bounds (e.g., when user pans/zooms the map). This updates 
 }
 ```
 
+`update_bounds` allows 120 calls per socket per minute. Debounce pan and
+zoom updates (send when movement settles, or at most a few per second) and
+read the reply: a rate-limit error carries `retry_after_ms`, and the stream
+keeps filtering on the last accepted bounds until a retry succeeds.
+
 ### Receiving Packets
 
 Once subscribed, you'll receive packets within your bounds. Historical packets are sent immediately after subscription, followed by real-time streaming packets as they arrive.
@@ -235,8 +240,16 @@ iterates over `payload.packets` and applies the same rendering logic.
   the minute window elapses.
 - **Channel requests:** the expensive operations (`subscribe_bounds`,
   `subscribe_callsign`, `search_callsign`) are rate-limited to 30 calls per
-  socket per minute. Exceeding the limit returns
+  socket per minute. `update_bounds` has a larger budget of 120 calls per
+  socket per minute (a sustained 2 pans/second), and `unsubscribe` /
+  `unsubscribe_callsign` allow 120 per socket per minute. Each operation is
+  also capped per source IP at 4 times its per-socket limit (for example 480
+  `update_bounds` or 120 `search_callsign` calls per IP per minute across all
+  sockets), so many clients behind one NAT share that ceiling. Exceeding any
+  limit returns
   `{ "status": "error", "response": { "message": "Rate limit exceeded; retry later", "retry_after_ms": <ms> } }`.
+  On a denied `update_bounds`, the stream keeps filtering on the last
+  accepted rectangle, so resend the latest bounds after `retry_after_ms`.
 - Streaming packet delivery is *not* rate-limited.
 
 ### Unsubscribing
@@ -490,6 +503,11 @@ class APRSService {
             }
     }
 
+    // Debounced: SwiftUI fires a region change on every pan frame, and the
+    // server allows 120 update_bounds calls per socket per minute.
+    private var pendingBoundsWork: DispatchWorkItem?
+    private var latestBounds: [String: Double] = [:]
+
     func updateBounds(north: Double, south: Double, east: Double, west: Double) {
         let bounds = [
             "north": north,
@@ -498,7 +516,32 @@ class APRSService {
             "west": west
         ]
 
-        channel?.push("update_bounds", payload: bounds)
+        latestBounds = bounds
+        scheduleBoundsPush(after: 0.4)
+    }
+
+    // Each call replaces any pending push or retry, and the push always
+    // sends latestBounds, so only the most recent viewport reaches the server.
+    private func scheduleBoundsPush(after delay: TimeInterval) {
+        pendingBoundsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.channel?.push("update_bounds", payload: self.latestBounds)
+                .receive("error") { message in
+                    // A denied update carries retry_after_ms and leaves the
+                    // stream on the old rectangle, so resend the latest
+                    // bounds once the window allows it.
+                    guard let retryMs = message.payload["retry_after_ms"] as? Int else {
+                        print("update_bounds error: \(message.payload)")
+                        return
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        self?.scheduleBoundsPush(after: Double(retryMs) / 1000.0)
+                    }
+                }
+        }
+        pendingBoundsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func handlePacket(_ packet: [String: Any]) {

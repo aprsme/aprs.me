@@ -47,9 +47,9 @@ defmodule AprsmeWeb.MobileChannelTest do
         comment: "Test packet 3"
       })
 
-    # Each connection gets a unique raw peer address so the IP-keyed
-    # per-channel rate limiter (see MobileChannel.check_rate_limit/2) doesn't
-    # share a bucket across unrelated tests in this file.
+    # Each connection gets a unique raw peer address so the per-IP aggregate
+    # rate-limit bucket (see MobileChannel.check_rate_limit/3) and the
+    # per-IP connect limit are not shared across unrelated tests in this file.
     peer_address = unique_peer_address()
     {:ok, socket} = connect(MobileUserSocket, %{}, connect_info: %{peer_data: %{address: peer_address}})
     {:ok, _, socket} = subscribe_and_join(socket, "mobile:packets", %{})
@@ -61,6 +61,29 @@ defmodule AprsmeWeb.MobileChannelTest do
       packet3: packet3,
       peer_ip: peer_address |> :inet.ntoa() |> to_string()
     }
+  end
+
+  # Opens another websocket from the given address and joins the channel.
+  # ChannelTest.connect/2 uses the test process as the transport pid, so a
+  # forwarding process stands in as this socket's transport: it gets its own
+  # per-socket rate-limit bucket like a separate client connection while every
+  # reply and push still reaches the test process.
+  defp join_from(ip) do
+    address = if is_binary(ip), do: ip |> String.to_charlist() |> :inet.parse_address() |> elem(1), else: ip
+    test_pid = self()
+    transport = spawn_link(fn -> forward_to(test_pid) end)
+
+    {:ok, socket} = connect(MobileUserSocket, %{}, connect_info: %{peer_data: %{address: address}})
+    {:ok, _, socket} = subscribe_and_join(%{socket | transport_pid: transport}, "mobile:packets", %{})
+    socket
+  end
+
+  defp forward_to(pid) do
+    receive do
+      msg ->
+        send(pid, msg)
+        forward_to(pid)
+    end
   end
 
   defp unique_peer_address do
@@ -331,21 +354,41 @@ defmodule AprsmeWeb.MobileChannelTest do
 
       # update_bounds has a more generous pan budget than subscribe/search, but
       # it is still finite: once exceeded every further update is denied.
-      results =
-        Enum.map(1..125, fn i ->
+      {results, last_accepted} =
+        Enum.map_reduce(1..125, nil, fn i, last ->
+          bounds = %{north: 33.0 + i * 0.001, south: 32.9, east: -95.9, west: -96.3}
+
           ref =
             push(socket, "update_bounds", %{
-              "north" => 33.0 + i * 0.001,
-              "south" => 32.9,
-              "east" => -95.9,
-              "west" => -96.3
+              "north" => bounds.north,
+              "south" => bounds.south,
+              "east" => bounds.east,
+              "west" => bounds.west
             })
 
           assert_reply ref, status, _
-          status
+          {status, if(status == :ok, do: bounds, else: last)}
         end)
 
       assert :error in results
+
+      # Denied pans leave the registration on the last accepted rectangle:
+      # the channel assigns still hold it, and a packet inside the denied
+      # rectangle but outside it is not delivered.
+      channel_state = :sys.get_state(socket.channel_pid)
+      assert channel_state.assigns.bounds == last_accepted
+
+      packet = %{
+        sender: "DENIED-1",
+        lat: last_accepted.north + 0.0005,
+        lon: -96.1,
+        received_at: DateTime.truncate(DateTime.utc_now(), :second)
+      }
+
+      Aprsme.SpatialPubSub.broadcast_packet(packet)
+      # Sync the broadcast cast and the channel mailbox before refuting.
+      _ = :sys.get_state(Aprsme.SpatialPubSub)
+      refute_packet_pushed(socket, "DENIED-1")
     end
   end
 
@@ -1170,7 +1213,7 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
-  # The unsubscribe budget (120 releases per 60s, keyed on the peer IP) is
+  # The unsubscribe budget (120 releases per 60s, keyed on the socket) is
   # charged only when a frame has something to release; idle frames are free.
   describe "unsubscribe rate limiting" do
     test "idle unsubscribe frames are free and leave the budget for a real one", %{socket: socket} do
@@ -1221,8 +1264,8 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert_reply ref, :ok, %{message: "Unsubscribed from callsign updates"}
     end
 
-    test "a real unsubscribe is refused once the per-IP bucket is exhausted", %{socket: socket, peer_ip: peer_ip} do
-      exhaust_rate_limit("unsubscribe", peer_ip)
+    test "a real unsubscribe is refused once the per-socket bucket is exhausted", %{socket: socket} do
+      exhaust_rate_limit("unsubscribe", socket)
 
       # Idle frames stay free even with a full bucket.
       ref = push(socket, "unsubscribe", %{})
@@ -1244,11 +1287,10 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert message =~ "Rate limit exceeded"
     end
 
-    test "a real unsubscribe_callsign is refused once the per-IP bucket is exhausted", %{
-      socket: socket,
-      peer_ip: peer_ip
+    test "a real unsubscribe_callsign is refused once the per-socket bucket is exhausted", %{
+      socket: socket
     } do
-      exhaust_rate_limit("unsubscribe_callsign", peer_ip)
+      exhaust_rate_limit("unsubscribe_callsign", socket)
 
       ref = push(socket, "unsubscribe_callsign", %{})
       assert_reply ref, :ok, %{message: "Not tracking any callsign"}
@@ -1394,6 +1436,82 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert :error in results
     end
 
+    test "re-joining on the same websocket does not reset the budget", %{socket: socket} do
+      exhaust_rate_limit("update_bounds", socket)
+
+      # A fresh phx_join replaces the channel process but keeps the transport,
+      # so the exhausted bucket must still apply to the new channel.
+      Process.unlink(socket.channel_pid)
+      ref = leave(socket)
+      assert_reply ref, :ok
+
+      {:ok, _, rejoined} = subscribe_and_join(socket, "mobile:packets", %{})
+      assert rejoined.channel_pid != socket.channel_pid
+      assert rejoined.transport_pid == socket.transport_pid
+
+      ref =
+        push(rejoined, "update_bounds", %{
+          "north" => 33.3,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :error, %{message: message, retry_after_ms: retry_after}
+      assert message =~ "Rate limit exceeded"
+      assert retry_after > 0
+    end
+
+    test "a second socket from the same IP gets its own per-socket budget", %{socket: socket, peer_ip: peer_ip} do
+      exhaust_rate_limit("update_bounds", socket)
+
+      other = join_from(peer_ip)
+      ref = push(other, "subscribe_bounds", %{"north" => 33.2, "south" => 33.0, "east" => -96.0, "west" => -96.2})
+      assert_reply ref, :ok, _
+
+      ref = push(other, "update_bounds", %{"north" => 33.3, "south" => 33.0, "east" => -96.0, "west" => -96.2})
+      assert_reply ref, :ok, _
+    end
+
+    test "fresh sockets from one IP cannot exceed the per-IP aggregate", %{socket: socket, peer_ip: peer_ip} do
+      # Spending the per-IP ceiling (4x the per-socket limit) through the
+      # aggregate bucket denies a brand-new socket from the same address even
+      # though its own per-socket bucket is untouched.
+      for _ <- 1..120 do
+        {:allow, _} = Aprsme.RateLimiter.hit({:ip, peer_ip, "search_callsign"}, 60_000, 120)
+      end
+
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP"})
+      assert_reply ref, :error, %{message: message, retry_after_ms: retry_after}
+      assert message =~ "Rate limit exceeded"
+      assert retry_after > 0
+
+      other = join_from(peer_ip)
+      ref = push(other, "search_callsign", %{"query" => "W5ISP"})
+      assert_reply ref, :error, %{message: "Rate limit exceeded; retry later"}
+
+      # A different source address is unaffected.
+      elsewhere = join_from(unique_peer_address())
+      ref = push(elsewhere, "search_callsign", %{"query" => "W5ISP"})
+      assert_reply ref, :ok, _
+    end
+
+    test "the per-IP aggregate allows 4x the per-socket limit across sockets", %{peer_ip: peer_ip} do
+      sockets = for _ <- 1..5, do: join_from(peer_ip)
+
+      statuses =
+        for s <- sockets, _ <- 1..30 do
+          ref = push(s, "search_callsign", %{"query" => "W5ISP"})
+          assert_reply ref, status, _
+          status
+        end
+
+      # The setup socket shares the IP but has made no calls, so the five new
+      # sockets get exactly 120 allowed searches between them.
+      assert Enum.count(statuses, &(&1 == :ok)) == 120
+      assert Enum.count(statuses, &(&1 == :error)) == 30
+    end
+
     test "search_callsign is rate-limited after repeated calls", %{socket: socket} do
       results =
         Enum.map(1..35, fn _i ->
@@ -1425,13 +1543,14 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
-  # The channel's limiter key is "mobile_channel:<op>:<peer_ip>" with the
-  # unsubscribe buckets at 120 releases per 60s (MobileChannel). Charging the
-  # bucket directly lets a test reach the denial edge in one frame instead of
-  # 121 subscription round-trips, which pure pushes cannot reach anyway:
-  # re-arming a subscription costs a subscribe_bounds token (30/60s per IP).
-  defp exhaust_rate_limit(op, peer_ip) do
-    key = "mobile_channel:#{op}:#{peer_ip}"
+  # The channel's limiter key is {transport_pid, op} with the unsubscribe
+  # buckets at 120 releases per 60s (MobileChannel). Charging the bucket
+  # directly lets a test reach the denial edge in one frame instead of 121
+  # subscription round-trips, which pure pushes cannot reach anyway:
+  # re-arming a subscription costs a subscribe_bounds token (30/60s per
+  # socket).
+  defp exhaust_rate_limit(op, socket) do
+    key = {socket.transport_pid, op}
 
     for _ <- 1..120 do
       {:allow, _} = Aprsme.RateLimiter.hit(key, 60_000, 120)
