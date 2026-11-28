@@ -48,6 +48,38 @@ defmodule Aprsme.PacketIngestTest do
       assert insert_attrs.object_name == "MYOBJECT"
     end
 
+    test "stores a no-fix beacon as no position" do
+      packet = %{
+        sender: "N0CALL",
+        data_type: "position",
+        lat: 0.0,
+        lon: -0.0,
+        raw_packet: "N0CALL>APRS,TCPIP*:!0000.00N/00000.00W-"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.has_position == false
+      assert insert_attrs.lat == nil
+      assert insert_attrs.lon == nil
+      refute Map.get(insert_attrs, :location)
+    end
+
+    test "a single zero coordinate still counts as a position" do
+      for {lat, lon} <- [{0.0, -75.0}, {33.1, 0.0}] do
+        packet = %{
+          sender: "N0CALL",
+          data_type: "position",
+          lat: lat,
+          lon: lon,
+          raw_packet: "N0CALL>APRS:!pos"
+        }
+
+        assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+        assert insert_attrs.has_position == true
+        assert insert_attrs.location
+      end
+    end
+
     test "drops information_field from both insert attrs and broadcast payload" do
       packet = %{
         sender: "DROP-1",

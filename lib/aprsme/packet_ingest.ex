@@ -452,8 +452,12 @@ defmodule Aprsme.PacketIngest do
       (Map.has_key?(ext_map, :position) && ext_map[:position][:longitude])
   end
 
+  # A tracker without a GPS fix beacons 0000.00N/00000.00W; treat that exact
+  # pair as "no position" rather than a real point in the Gulf of Guinea. A
+  # single zero coordinate (equator or prime meridian) is still a real place.
   defguardp valid_coordinates?(lat, lon)
-            when is_float(lat) and is_float(lon) and lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0
+            when is_float(lat) and is_float(lon) and not (lat == 0.0 and lon == 0.0) and
+                   lat >= -90.0 and lat <= 90.0 and lon >= -180.0 and lon <= 180.0
 
   # extract_position already ran to_float; lat/lon are floats or nil here.
   # This is the single place position validity is decided: a coordinate pair
