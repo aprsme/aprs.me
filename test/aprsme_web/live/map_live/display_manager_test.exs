@@ -277,6 +277,111 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       assert push_events == [["clear_trail_line", %{}]]
     end
 
+    test "shows the last packet as a marker when every packet is outside the trail window",
+         %{socket: socket} do
+      old_packet = %{
+        id: "1",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: 30.123,
+        lon: -97.456,
+        received_at: ~U[2024-01-01 08:00:00Z]
+      }
+
+      older_packet = %{
+        id: "2",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: 30.111,
+        lon: -97.444,
+        received_at: ~U[2024-01-01 07:00:00Z]
+      }
+
+      socket =
+        update_assigns(socket, %{
+          visible_packets: %{"W5ISP-9:1" => old_packet, "W5ISP-9:2" => older_packet},
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z]
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+      assert ["clear_trail_line", %{}] in push_events
+      assert [["add_markers", event_data]] = Enum.filter(push_events, &(hd(&1) == "add_markers"))
+
+      assert [%{"id" => "tracked_W5ISP-9", "callsign" => "W5ISP-9", "lat" => 30.123, "lng" => -97.456}] =
+               event_data.markers
+    end
+
+    test "skips a newer positionless packet and shows the older positioned one", %{socket: socket} do
+      positioned = %{
+        id: "1",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: 30.123,
+        lon: -97.456,
+        received_at: ~U[2024-01-01 07:00:00Z]
+      }
+
+      status = %{
+        id: "2",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: nil,
+        lon: nil,
+        data_type: "status",
+        received_at: ~U[2024-01-01 08:30:00Z]
+      }
+
+      socket =
+        update_assigns(socket, %{
+          visible_packets: %{"W5ISP-9:1" => positioned},
+          historical_packets: %{"hist-2" => status},
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z]
+        })
+
+      result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+      assert [["add_markers", event_data]] = Enum.filter(push_events, &(hd(&1) == "add_markers"))
+      assert [%{"callsign" => "W5ISP-9", "lat" => 30.123, "lng" => -97.456}] = event_data.markers
+    end
+
+    test "repeated fallback refreshes reuse the same marker id", %{socket: socket} do
+      packet = %{
+        id: "1",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: 30.123,
+        lon: -97.456,
+        received_at: ~U[2024-01-01 07:00:00Z]
+      }
+
+      socket =
+        update_assigns(socket, %{
+          visible_packets: %{"W5ISP-9:1" => packet},
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z]
+        })
+
+      marker_ids = fn ->
+        result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+        push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
+
+        for ["add_markers", %{markers: markers}] <- push_events, marker <- markers, do: marker["id"]
+      end
+
+      assert marker_ids.() == ["tracked_W5ISP-9"]
+      assert marker_ids.() == marker_ids.()
+    end
+
     test "draws a trail for an object tracked by its name", %{socket: socket} do
       object_packet = %{
         id: "obj-packet-1",

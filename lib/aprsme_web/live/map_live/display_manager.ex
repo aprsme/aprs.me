@@ -8,6 +8,7 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   alias Aprsme.Callsign
   alias Aprsme.Packets.Clustering
   alias AprsmeWeb.Live.Shared.BoundsUtils
+  alias AprsmeWeb.Live.Shared.CoordinateUtils
   alias AprsmeWeb.Live.Shared.PacketUtils
   alias AprsmeWeb.MapLive.DataBuilder
   alias AprsmeWeb.MapLive.HistoricalLoader
@@ -240,12 +241,48 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
 
     if packets == [] do
       # Nothing to draw for this callsign: clear any line left over from the
-      # previously tracked station.
-      LiveView.push_event(socket, "clear_trail_line", %{})
+      # previously tracked station, then keep the station itself visible.
+      socket
+      |> LiveView.push_event("clear_trail_line", %{})
+      |> show_last_packet_for_tracked_callsign(callsign)
     else
       push_trail_line(socket, callsign, packets)
     end
   end
+
+  # With no packet inside the trail window the line cannot represent the
+  # station at all, which would leave a blank map under a tracked callsign.
+  # The docs promise the last received packet is always shown, so fall back
+  # to a marker for the newest positioned packet at any age. Packets without
+  # a real position (status, message) are skipped so they cannot mask an
+  # older drawable one. The marker gets a stable per-station id so repeated
+  # refreshes update it in place instead of stacking new markers.
+  defp show_last_packet_for_tracked_callsign(socket, callsign) do
+    last_packet =
+      (Map.values(socket.assigns.visible_packets) ++ Map.values(socket.assigns.historical_packets))
+      |> Enum.filter(fn packet ->
+        case PacketUtils.get_packet_field(packet, :sender) do
+          nil -> false
+          sender -> Callsign.matches?(sender, callsign, :exact) and CoordinateUtils.has_position_data?(packet)
+        end
+      end)
+      |> Enum.max_by(&packet_timestamp/1, fn -> nil end)
+
+    case last_packet do
+      nil ->
+        socket
+
+      packet ->
+        markers =
+          %{callsign => packet}
+          |> DataBuilder.build_packet_data_list_from_map(true, socket)
+          |> Enum.map(&Map.put(&1, "id", tracked_marker_id(callsign)))
+
+        add_markers_if_any(socket, markers)
+    end
+  end
+
+  defp tracked_marker_id(callsign), do: "tracked_" <> callsign
 
   @doc """
   Keep only the tracked callsign's markers in `visible_packets` and push a
