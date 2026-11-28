@@ -12,6 +12,8 @@ defmodule Aprsme.ShutdownHandler do
   @default_drain_timeout_ms 30_000
   # 15 seconds to mark unhealthy - gives load balancer more time to detect
   @health_check_grace_ms 15_000
+  # Staged drop probabilities broadcast over the drain window
+  @drain_steps [25, 50, 75, 100]
 
   @shutting_down_key {__MODULE__, :shutting_down}
 
@@ -31,16 +33,17 @@ defmodule Aprsme.ShutdownHandler do
 
     state = %{
       shutting_down: false,
-      drain_timeout: drain_timeout_from_env()
+      drain_timeout: timeout_from_env("DRAIN_TIMEOUT_MS", @default_drain_timeout_ms),
+      health_check_grace_ms: timeout_from_env("HEALTH_CHECK_GRACE_MS", @health_check_grace_ms)
     }
 
     {:ok, state}
   end
 
-  defp drain_timeout_from_env do
-    case System.get_env("DRAIN_TIMEOUT_MS") do
+  defp timeout_from_env(name, default) do
+    case System.get_env(name) do
       nil ->
-        @default_drain_timeout_ms
+        default
 
       value ->
         case Integer.parse(value) do
@@ -48,11 +51,9 @@ defmodule Aprsme.ShutdownHandler do
             timeout
 
           _ ->
-            Logger.warning(
-              "Invalid DRAIN_TIMEOUT_MS env var #{inspect(value)}, falling back to default #{@default_drain_timeout_ms}"
-            )
+            Logger.warning("Invalid #{name} env var #{inspect(value)}, falling back to default #{default}")
 
-            @default_drain_timeout_ms
+            default
         end
     end
   end
@@ -99,17 +100,25 @@ defmodule Aprsme.ShutdownHandler do
   defp graceful_shutdown_needed?(:normal), do: false
   defp graceful_shutdown_needed?(_abnormal), do: true
 
-  # Mark unhealthy so load balancers stop sending traffic, then block for
-  # drain_timeout to let existing connections finish. Process.send_after
-  # is pointless inside terminate/2 — no messages are processed during
-  # termination, so we sleep directly.
+  # Mark unhealthy so load balancers stop sending traffic, then broadcast
+  # the stepped drain inline. Process.send_after is pointless inside
+  # terminate/2 (no messages are processed during termination), so the
+  # same steps run here with sleeps.
   defp maybe_graceful_drain(true, %{shutting_down: false} = state) do
     mark_unhealthy()
-    stop_accepting_connections()
-    Process.sleep(state.drain_timeout)
+    drain_and_wait(state.drain_timeout)
   end
 
   defp maybe_graceful_drain(_, _state), do: :ok
+
+  defp drain_and_wait(drain_timeout) do
+    interval = div(drain_timeout, length(@drain_steps))
+
+    Enum.each(@drain_steps, fn percent ->
+      _ = broadcast_drain(percent)
+      Process.sleep(interval)
+    end)
+  end
 
   def handle_info({:EXIT, _pid, reason}, state) do
     Logger.debug("Received EXIT signal: #{inspect(reason)}")
@@ -119,34 +128,41 @@ defmodule Aprsme.ShutdownHandler do
   def handle_info(:begin_connection_drain, state) do
     Logger.info("Beginning connection drain phase...")
 
-    # Stop accepting new connections
-    stop_accepting_connections()
+    # Each LiveView treats the broadcast percent as a drop probability, so a
+    # rising staircase moves viewers to the new pod over the whole drain
+    # window instead of stampeding it in the same second. The window is cut
+    # into one more slice than there are steps so the final 100% lands a full
+    # interval before :force_shutdown, giving the last quarter of viewers time
+    # to disconnect instead of being torn down with the supervision tree.
+    interval = drain_interval(state.drain_timeout)
 
-    # Don't notify users - let connections drain naturally
-    # Only broadcast to internal systems if needed
+    @drain_steps
+    |> Enum.with_index(1)
+    |> Enum.each(fn {percent, step} ->
+      Process.send_after(self(), {:broadcast_drain, percent}, interval * step)
+    end)
 
-    # Give connections time to drain
     Process.send_after(self(), :force_shutdown, state.drain_timeout)
 
+    {:noreply, state}
+  end
+
+  def handle_info({:broadcast_drain, percent}, state) do
+    _ = broadcast_drain(percent)
     {:noreply, state}
   end
 
   def handle_info(:force_shutdown, state) do
     Logger.info("Grace period expired, forcing shutdown...")
 
-    # Get connection stats before shutdown
-    log_connection_stats()
-
-    # Terminate remaining connections
-    _ = terminate_remaining_connections()
-
-    # Exit the application
-    System.stop(0)
+    if !test_env?(), do: System.stop(0)
 
     {:noreply, state}
   end
 
   # Private functions
+
+  defp drain_interval(drain_timeout), do: div(drain_timeout, length(@drain_steps) + 1)
 
   defp initiate_shutdown(state) do
     # Mark as shutting down
@@ -157,7 +173,7 @@ defmodule Aprsme.ShutdownHandler do
     mark_unhealthy()
 
     # Give load balancer time to stop sending new requests
-    Process.send_after(self(), :begin_connection_drain, @health_check_grace_ms)
+    Process.send_after(self(), :begin_connection_drain, state.health_check_grace_ms)
 
     new_state
   end
@@ -169,63 +185,15 @@ defmodule Aprsme.ShutdownHandler do
     Logger.info("Marked application as unhealthy for load balancer")
   end
 
-  defp stop_accepting_connections do
-    # Stop the endpoint from accepting new connections
-    # Existing connections continue to be served
-    if Application.get_env(:aprsme, AprsmeWeb.Endpoint)[:server] do
-      # Find and suspend the acceptor processes
-      AprsmeWeb.Endpoint
-      |> Process.whereis()
-      |> suspend_acceptors()
-    else
-      :ok
-    end
+  # Viewers subscribe to this topic and drop themselves when their random
+  # draw lands under the broadcast percent (see ConnectionMonitor).
+  defp broadcast_drain(percent) do
+    Phoenix.PubSub.broadcast(
+      Aprsme.PubSub,
+      "connection:drain:#{Node.self()}",
+      {:drain_connections, percent}
+    )
   end
 
-  defp suspend_acceptors(nil), do: :ok
-
-  defp suspend_acceptors(_endpoint_pid) do
-    # With Bandit (not Ranch), we need a different approach
-    # We'll use the health check to stop new connections
-    Logger.info("New connection acceptance disabled via health checks")
-    :ok
-  end
-
-  defp log_connection_stats do
-    # Log current connection statistics
-    active_count = count_active_connections()
-
-    Logger.info("Current active connections: #{active_count}")
-  end
-
-  # Estimate active connections via endpoint supervisor children
-  defp count_active_connections do
-    endpoint_pid = Process.whereis(AprsmeWeb.Endpoint)
-
-    if endpoint_pid do
-      Supervisor.count_children(endpoint_pid).active
-    else
-      0
-    end
-  rescue
-    _ -> 0
-  end
-
-  defp terminate_remaining_connections do
-    Logger.info("Terminating remaining connections...")
-
-    # Don't broadcast to users - just terminate quietly
-    # The load balancer should have already moved traffic to other pods
-
-    # Give a brief moment for final cleanup
-    Process.sleep(500)
-
-    # Application.stop(:aprsme) was removed: it was a synchronous
-    # application_controller call made from inside the tree being stopped,
-    # which deadlocked this handler (its own supervisor waits on it while it
-    # waits on the application stop) and prevented System.stop(0) from ever
-    # running. System.stop/1 alone halts the VM after stopping every
-    # application in order.
-    :ok
-  end
+  defp test_env?, do: Application.get_env(:aprsme, :env) == :test
 end

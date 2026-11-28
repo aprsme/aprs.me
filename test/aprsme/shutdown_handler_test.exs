@@ -13,6 +13,37 @@ defmodule Aprsme.ShutdownHandlerTest do
     end
   end
 
+  describe "shutdown/0 drain broadcasts" do
+    test "broadcasts stepped drain_connections messages over the drain window" do
+      pid = Process.whereis(ShutdownHandler)
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "connection:drain:#{Node.self()}")
+
+      original_health = Application.get_env(:aprsme, :health_status)
+
+      :sys.replace_state(pid, fn state ->
+        %{state | drain_timeout: 200, health_check_grace_ms: 10}
+      end)
+
+      on_exit(fn ->
+        :persistent_term.put({ShutdownHandler, :shutting_down}, false)
+        Application.put_env(:aprsme, :health_status, original_health)
+
+        if Process.alive?(pid) do
+          :sys.replace_state(pid, fn state ->
+            %{state | shutting_down: false, drain_timeout: 30_000, health_check_grace_ms: 15_000}
+          end)
+        end
+      end)
+
+      assert :ok = ShutdownHandler.shutdown()
+
+      assert_receive {:drain_connections, 25}, 1_000
+      assert_receive {:drain_connections, 50}, 1_000
+      assert_receive {:drain_connections, 75}, 1_000
+      assert_receive {:drain_connections, 100}, 1_000
+    end
+  end
+
   describe "handle_info({:EXIT, pid, reason}, state)" do
     test "is a no-op that keeps state intact" do
       state = %{shutting_down: false, drain_timeout: 0}
@@ -64,7 +95,7 @@ defmodule Aprsme.ShutdownHandlerTest do
       # Process.send_after — too long to wait for in tests. We just verify the
       # state transition and the cached flag; handle_info(:begin_connection_drain)
       # is tested below.
-      state = %{shutting_down: false, drain_timeout: 50}
+      state = %{shutting_down: false, drain_timeout: 50, health_check_grace_ms: 10}
 
       assert {:reply, :ok, new_state} =
                ShutdownHandler.handle_call(:shutdown, self(), state)
@@ -82,6 +113,20 @@ defmodule Aprsme.ShutdownHandlerTest do
 
       assert {:noreply, ^state} =
                ShutdownHandler.handle_info(:begin_connection_drain, state)
+
+      assert_receive :force_shutdown, 1000
+    end
+
+    test "schedules every drain step, including 100%, before force_shutdown" do
+      state = %{shutting_down: true, drain_timeout: 100}
+
+      assert {:noreply, ^state} =
+               ShutdownHandler.handle_info(:begin_connection_drain, state)
+
+      for percent <- [25, 50, 75, 100] do
+        assert_receive {:broadcast_drain, ^percent}, 1000
+        refute_received :force_shutdown
+      end
 
       assert_receive :force_shutdown, 1000
     end
