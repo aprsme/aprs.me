@@ -176,8 +176,10 @@ Once subscribed, you'll receive packets within your bounds. Historical packets a
 |-------|------|-------------|----------|
 | `id` | string | Unique packet identifier (UUID) | Yes |
 | `callsign` | string | Station callsign (sender). For APRS objects/items, this is still the sender callsign, not the object name. | Yes |
-| `lat` | float | Latitude (-90 to 90) | Yes |
-| `lng` | float | Longitude (-180 to 180) | Yes |
+| `base_callsign` | string | Sender callsign without SSID | Optional |
+| `ssid` | string | Sender SSID | Optional |
+| `lat` | float | Latitude (-90 to 90). Omitted for packets without a position | Optional |
+| `lng` | float | Longitude (-180 to 180). Omitted for packets without a position | Optional |
 | `timestamp` | string | ISO 8601 timestamp | Yes |
 | `symbol_table_id` | string | APRS symbol table (/, \\) | Yes |
 | `symbol_code` | string | APRS symbol code | Yes |
@@ -186,6 +188,8 @@ Once subscribed, you'll receive packets within your bounds. Historical packets a
 | `speed` | float | Speed in knots | Optional |
 | `course` | integer | Course in degrees (0-359) | Optional |
 | `path` | string | APRS digipeater path | Optional |
+| `data_type` | string | Packet type (e.g. position, weather, status) | Optional |
+| `data_extended` | object | Decoded packet fields | Optional |
 
 **Note:** Optional fields are omitted from the payload entirely when their value is `nil`.
 

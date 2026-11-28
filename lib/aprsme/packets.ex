@@ -390,7 +390,13 @@ defmodule Aprsme.Packets do
   @search_window_hours 24
 
   @doc """
-  Searches recently heard callsigns by literal sender prefix.
+  Searches recently heard callsigns by sender.
+
+  Without a wildcard the query matches the exact station plus its SSIDs:
+  `W5ISP` finds W5ISP and W5ISP-9, and `W5ISP-1` finds only W5ISP-1 (not
+  W5ISP-10 through W5ISP-15). A trailing hyphen is ignored, so `W5ISP-`
+  behaves like `W5ISP`. A query ending in `*` is a plain prefix match:
+  `W5ISP*` also finds W5ISPX.
 
   The query must be a callsign prefix of at least #{@min_search_prefix}
   characters, optionally followed by a single trailing `*`. Empty, bare-wildcard
@@ -405,36 +411,40 @@ defmodule Aprsme.Packets do
           {:ok, [map()]}
           | {:error, :prefix_too_short | :prefix_too_long | :invalid_prefix | :invalid_wildcard}
   def search_callsigns(query, limit) when is_binary(query) and is_integer(limit) do
-    with {:ok, prefix} <- validate_search_prefix(query) do
-      {:ok, run_callsign_search(prefix, clamp_limit(limit))}
+    with {:ok, prefix, wildcard?} <- validate_search_prefix(query) do
+      {:ok, run_callsign_search(prefix, wildcard?, clamp_limit(limit))}
     end
   end
 
   defp validate_search_prefix(query) do
-    prefix =
-      query
-      |> Callsign.normalize()
-      |> String.trim_trailing("*")
+    normalized = Callsign.normalize(query)
+    wildcard? = String.ends_with?(normalized, "*")
+
+    # A trailing hyphen without a wildcard is a station query mid-type
+    # (`W5ISP-`): no real sender ends in one, so treat it as the bare station
+    # rather than building an exact match that can never succeed.
+    prefix = String.trim_trailing(normalized, "*")
+    prefix = if wildcard?, do: prefix, else: String.trim_trailing(prefix, "-")
 
     cond do
       String.contains?(prefix, "*") -> {:error, :invalid_wildcard}
       byte_size(prefix) < @min_search_prefix -> {:error, :prefix_too_short}
       byte_size(prefix) > @max_search_prefix -> {:error, :prefix_too_long}
       not Callsign.valid_prefix?(prefix) -> {:error, :invalid_prefix}
-      true -> {:ok, prefix}
+      true -> {:ok, prefix, wildcard?}
     end
   end
 
   # One row per sender via DISTINCT ON, served by the
   # `idx_packets_upper_sender_pattern` prefix index instead of grouping the
   # history and rebuilding ordered arrays per group.
-  defp run_callsign_search(prefix, limit) do
+  defp run_callsign_search(prefix, wildcard?, limit) do
     since = DateTime.shift(DateTime.utc_now(), hour: -@search_window_hours)
 
     latest =
       from(p in Packet,
         where: p.received_at >= ^since,
-        where: fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}%"),
+        where: ^search_match(prefix, wildcard?),
         distinct: [asc: p.sender],
         order_by: [desc: p.received_at],
         select: %{
@@ -451,6 +461,21 @@ defmodule Aprsme.Packets do
         order_by: [desc: l.last_seen],
         limit: ^limit
       )
+    )
+  end
+
+  # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE
+  # metacharacter, so it goes into the pattern verbatim. Without a wildcard the
+  # query matches the exact station plus its SSIDs, the same rule
+  # `restrict_to_station/3` applies to callsign history; a trailing `*` keeps
+  # the prefix match.
+  defp search_match(prefix, true), do: dynamic([p], fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}%"))
+
+  defp search_match(prefix, false) do
+    dynamic(
+      [p],
+      fragment("upper(?::text)", p.sender) == ^prefix or
+        fragment("upper(?::text) LIKE ?", p.sender, ^"#{prefix}-%")
     )
   end
 
@@ -472,7 +497,7 @@ defmodule Aprsme.Packets do
   def get_callsign_history(callsign, hours_back, limit \\ 1000)
       when is_binary(callsign) and is_integer(hours_back) and is_integer(limit) do
     case validate_search_prefix(callsign) do
-      {:ok, prefix} ->
+      {:ok, prefix, _wildcard?} ->
         since = DateTime.shift(DateTime.utc_now(), hour: -clamp_hours_back(hours_back))
 
         clamped = clamp_limit(limit)

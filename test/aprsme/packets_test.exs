@@ -1026,6 +1026,16 @@ defmodule Aprsme.PacketsTest do
       assert Enum.sort(senders) == ["W5ISP", "W5ISP-1"]
     end
 
+    test "a trailing hyphen covers the station and its SSIDs" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP", base_callsign: "W5ISP", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-9", base_callsign: "W5ISP", ssid: "9"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+
+      senders = Enum.map(Packets.get_callsign_history("W5ISP-", 24), & &1.sender)
+
+      assert Enum.sort(senders) == ["W5ISP", "W5ISP-9"]
+    end
+
     test "matches case-insensitively" do
       PacketsFixtures.packet_fixture(%{sender: "W5ISP-1", base_callsign: "W5ISP", ssid: "1"})
 
@@ -1048,6 +1058,49 @@ defmodule Aprsme.PacketsTest do
       # newest history is silently dropped — exactly where live streaming
       # resumes.
       assert senders == ["HIST-3", "HIST-4", "HIST-5"]
+    end
+  end
+
+  describe "search_callsigns/2" do
+    test "a bare base callsign matches the station plus its SSIDs" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP", base_callsign: "W5ISP", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-9", base_callsign: "W5ISP", ssid: "9"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+
+      assert {:ok, results} = Packets.search_callsigns("W5ISP", 50)
+
+      assert Enum.sort(Enum.map(results, & &1.callsign)) == ["W5ISP", "W5ISP-9"]
+    end
+
+    test "an SSID query excludes longer callsigns that share its prefix" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-1", base_callsign: "W5ISP", ssid: "1"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-10", base_callsign: "W5ISP", ssid: "10"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-15", base_callsign: "W5ISP", ssid: "15"})
+
+      assert {:ok, results} = Packets.search_callsigns("W5ISP-1", 50)
+
+      assert Enum.map(results, & &1.callsign) == ["W5ISP-1"]
+    end
+
+    test "a trailing hyphen behaves like the bare station" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP", base_callsign: "W5ISP", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-9", base_callsign: "W5ISP", ssid: "9"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-10", base_callsign: "W5ISP", ssid: "10"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+
+      assert {:ok, results} = Packets.search_callsigns("W5ISP-", 50)
+
+      assert Enum.sort(Enum.map(results, & &1.callsign)) == ["W5ISP", "W5ISP-10", "W5ISP-9"]
+    end
+
+    test "a trailing wildcard stays a prefix match" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-9", base_callsign: "W5ISP", ssid: "9"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "K5GVL-1", base_callsign: "K5GVL", ssid: "1"})
+
+      assert {:ok, results} = Packets.search_callsigns("W5ISP*", 50)
+
+      assert Enum.sort(Enum.map(results, & &1.callsign)) == ["W5ISP-9", "W5ISPX"]
     end
   end
 
