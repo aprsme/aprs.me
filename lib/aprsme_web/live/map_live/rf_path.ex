@@ -46,9 +46,15 @@ defmodule AprsmeWeb.MapLive.RfPath do
   """
   @spec get_path_station_positions(list(binary()), Phoenix.LiveView.Socket.t()) :: list(map())
   def get_path_station_positions(path_stations, _socket) do
-    path_stations
-    |> Enum.take(10)
-    |> Packets.get_latest_positions_for_callsigns()
+    stations = Enum.take(path_stations, 10)
+    positions = Packets.get_latest_positions_for_callsigns(stations)
+
+    # The query returns rows ordered by callsign, but the drawn line must
+    # follow the hop order in the packet path. Hops with no known position
+    # are simply absent from positions and skipped.
+    hop_order = Map.new(Enum.with_index(stations), fn {callsign, index} -> {String.upcase(callsign), index} end)
+
+    Enum.sort_by(positions, &Map.get(hop_order, String.upcase(&1.callsign), length(stations)))
   end
 
   defp split_at_q_construct(elements) do

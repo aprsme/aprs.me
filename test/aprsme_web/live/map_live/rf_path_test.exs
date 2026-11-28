@@ -4,7 +4,10 @@ defmodule AprsmeWeb.MapLive.RfPathTest do
   import AprsmeWeb.TestHelpers
   import Phoenix.LiveViewTest
 
+  alias Aprsme.PacketsFixtures
   alias AprsmeWeb.MapLive.Index
+  alias AprsmeWeb.MapLive.RfPath
+  alias Phoenix.LiveView.Socket
 
   describe "RF path parsing" do
     test "parses RF paths correctly", %{conn: conn} do
@@ -192,6 +195,24 @@ defmodule AprsmeWeb.MapLive.RfPathTest do
 
       # The function should find these stations
       assert view.module == Index
+    end
+
+    test "returns station positions in path order, not alphabetical order", %{conn: _conn} do
+      PacketsFixtures.packet_fixture(%{sender: "ZZ1AA"})
+      PacketsFixtures.packet_fixture(%{sender: "AA1ZZ"})
+
+      positions = RfPath.get_path_station_positions(["ZZ1AA", "AA1ZZ"], %Socket{})
+
+      assert Enum.map(positions, & &1.callsign) == ["ZZ1AA", "AA1ZZ"]
+    end
+
+    test "skips a hop with no known position without reordering the rest", %{conn: _conn} do
+      PacketsFixtures.packet_fixture(%{sender: "ZZ1AA"})
+      PacketsFixtures.packet_fixture(%{sender: "AA1ZZ"})
+
+      positions = RfPath.get_path_station_positions(["ZZ1AA", "NOCALL", "AA1ZZ"], %Socket{})
+
+      assert Enum.map(positions, & &1.callsign) == ["ZZ1AA", "AA1ZZ"]
     end
   end
 
