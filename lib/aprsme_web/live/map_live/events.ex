@@ -187,6 +187,14 @@ defmodule AprsmeWeb.MapLive.Events do
     {:noreply, assign(socket, overlay_callsign: callsign)}
   end
 
+  @doc """
+  Drop unsubmitted search text. The search input renders `overlay_callsign`
+  ahead of `tracked_callsign`, so every path that changes the tracked callsign
+  must clear it or stale typed text wins over the newly tracked station.
+  """
+  @spec clear_search_overlay(Socket.t()) :: Socket.t()
+  def clear_search_overlay(socket), do: assign(socket, overlay_callsign: "")
+
   @spec handle_track_callsign(String.t(), Socket.t()) :: {:noreply, Socket.t()}
   def handle_track_callsign(callsign, socket) do
     case check_event_rate(socket, "track_callsign", 20) do
@@ -197,6 +205,7 @@ defmodule AprsmeWeb.MapLive.Events do
           if normalized_callsign == "" do
             socket
             |> assign(tracked_callsign: "", other_ssids: [])
+            |> clear_search_overlay()
             |> update_url_with_current_state()
             |> push_event("clear_trail_line", %{})
             |> push_event("set_tracked_callsign", %{callsign: ""})
@@ -222,6 +231,7 @@ defmodule AprsmeWeb.MapLive.Events do
 
       socket =
         socket
+        |> clear_search_overlay()
         |> zoom_to_latest_packet(socket.assigns.tracked_callsign_latest_packet)
         |> DisplayManager.restrict_visible_to_tracked()
         |> push_event("set_tracked_callsign", %{callsign: callsign})

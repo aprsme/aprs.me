@@ -309,6 +309,7 @@ defmodule AprsmeWeb.MapLive.Index do
     else
       tracked = TrackedCallsign.fetch(callsign)
       socket = TrackedCallsign.apply(socket, tracked)
+      socket = Events.clear_search_overlay(socket)
       socket = DisplayManager.restrict_visible_to_tracked(socket)
 
       socket = push_event(socket, "set_tracked_callsign", %{callsign: callsign})

@@ -192,6 +192,37 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render_hook(view, "update_callsign", %{"callsign" => "K5ABC"})
     end
 
+    test "typed callsign renders in the search input and clears after tracking", %{conn: conn} do
+      # Unique forwarded IP: an isolated rate-limit bucket for track_callsign.
+      conn = Plug.Conn.put_req_header(conn, "x-forwarded-for", "203.0.113.78")
+
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      # Typed text renders from overlay_callsign even though tracked_callsign
+      # is "" (truthy in Elixir), which hid the overlay before.
+      html = render_hook(view, "update_callsign", %{"callsign" => "W5ISP"})
+      assert html =~ ~s(value="W5ISP")
+
+      # A successful track resets overlay_callsign; the input falls back to
+      # the tracked callsign rather than the stale typed text.
+      html = render_hook(view, "track_callsign", %{"callsign" => "K5ABC"})
+      assert html =~ ~s(value="K5ABC")
+      refute html =~ ~s(value="W5ISP")
+    end
+
+    test "typed callsign clears when a URL patch changes the tracked callsign", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      html = render_hook(view, "update_callsign", %{"callsign" => "W5I"})
+      assert html =~ ~s(value="W5I")
+
+      # Clicking a station name in a popup patches to /?call=..., which
+      # reaches reconcile_tracked_callsign via handle_params.
+      html = render_patch(view, "/?call=K5ABC")
+      assert html =~ ~s(value="K5ABC")
+      refute html =~ ~s(value="W5I")
+    end
+
     test "handles track_callsign event with a callsign", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
       assert render_hook(view, "track_callsign", %{"callsign" => "K5ABC"})

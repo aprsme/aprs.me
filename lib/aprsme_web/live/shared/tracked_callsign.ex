@@ -143,7 +143,8 @@ defmodule AprsmeWeb.Live.Shared.TrackedCallsign do
   # CoordinateUtils.has_position_data?/1 accepts atom or string keys and a
   # position inside :data_extended, so a packet "has a position" in any of
   # the shapes the pipeline produces.
-  defp positioned?(packet), do: CoordinateUtils.has_position_data?(packet)
+  defp positioned?(packet) when is_map(packet), do: CoordinateUtils.has_position_data?(packet)
+  defp positioned?(_), do: false
 
   defp newer?(left, right) do
     case {received_at(left), received_at(right)} do

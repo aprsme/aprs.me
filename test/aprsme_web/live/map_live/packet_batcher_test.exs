@@ -144,8 +144,12 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
       # Kill the parent
       Process.exit(parent, :kill)
 
-      # Batcher should stop
-      assert_receive {:DOWN, ^ref, :process, ^batcher_pid, :normal}, 1000
+      # Batcher should stop. Under CI load the monitor has been observed to
+      # report :noproc (the batcher was already gone), which still proves it
+      # stopped; any other reason would be a crash.
+      assert_receive {:DOWN, ^ref, :process, ^batcher_pid, reason}, 1000
+      assert reason in [:normal, :noproc]
+      refute Process.alive?(batcher_pid)
     end
   end
 
