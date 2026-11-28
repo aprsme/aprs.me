@@ -7,10 +7,33 @@ import {
   isLiveViewConnected,
   getLiveSocket,
   splitTrailAtLargeHops,
-  wrapAwareBoundsCorners
+  wrapAwareBoundsCorners,
+  clickedMarkerZIndex
 } from '../../../assets/js/map_helpers';
 
 describe('map_helpers', () => {
+  describe('clickedMarkerZIndex', () => {
+    test('beats a neighbour whose y-based z-index is above 1000', () => {
+      // Two overlapping markers low on a tall map: rows 1400 and 1420.
+      expect(clickedMarkerZIndex('1400', undefined)).toBeGreaterThan(1420);
+    });
+
+    test('the newest click wins over a neighbour raised just before', () => {
+      const first = clickedMarkerZIndex('1405', undefined);
+      const second = clickedMarkerZIndex('1400', first);
+      expect(second).toBeGreaterThan(first);
+    });
+
+    test('keeps a spiderfied marker above the rest of its fan', () => {
+      // The spiderfier lifts fanned markers by 1e6 on top of their row.
+      expect(clickedMarkerZIndex(String(1_000_000 + 300), undefined)).toBeGreaterThan(1_000_000 + 320);
+    });
+
+    test('treats a missing inline z-index as 0', () => {
+      expect(clickedMarkerZIndex('', undefined)).toBe(1000);
+    });
+  });
+
   describe('wrapAwareBoundsCorners', () => {
     test('keeps an ordinary viewport unchanged', () => {
       expect(wrapAwareBoundsCorners({ south: 30, west: -100, north: 35, east: -90 }))

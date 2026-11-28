@@ -20,6 +20,24 @@ export interface BoundsData {
 /**
  * Escape HTML special characters to prevent XSS when building DOM strings.
  */
+/**
+ * Z-index that brings a clicked marker above everything near it.
+ *
+ * Leaflet sets each marker's z-index to its pixel row plus its
+ * zIndexOffset, so the scale is unbounded (a tall map has values above
+ * 1000) and the spiderfier lifts fanned-out markers by 1e6. A fixed ladder
+ * would therefore lose to an unclicked neighbour lower on the screen and
+ * would drop a spiderfied marker behind its own fan. Instead go a band
+ * above both the marker's own value and the last raise handed out, so the
+ * newest click always wins, including over a neighbour clicked just before.
+ */
+export const MARKER_CLICK_RAISE = 1000;
+
+export function clickedMarkerZIndex(currentZIndex: string | undefined, lastRaise: number | undefined): number {
+  const current = Number.parseInt(currentZIndex || "0", 10) || 0;
+  return Math.max(current, lastRaise || 0) + MARKER_CLICK_RAISE;
+}
+
 export function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")

@@ -72,6 +72,7 @@ import {
   splitTrailAtLargeHops,
   unwrapLongitudes,
   wrapAwareBoundsCorners,
+  clickedMarkerZIndex,
 } from "./map_helpers";
 
 // markerStates entries also carry the packet timestamp and RF path (beyond
@@ -1250,6 +1251,8 @@ let MapAPRSMap = {
 
               // Update the marker's icon to show as a dot
               existingMarker.setIcon(self.createMarkerIcon(historicalIconData));
+              // Dots sit below station icons in the shared marker pane.
+              existingMarker.setZIndexOffset(-1000);
 
               // Mark as historical
               (existingMarker as APRSMarker)._isHistorical = true;
@@ -1356,6 +1359,8 @@ let MapAPRSMap = {
                 popup: existingState.popup,
               };
               existingMarker.setIcon(self.createMarkerIcon(historicalIconData));
+              // Dots sit below station icons in the shared marker pane.
+              existingMarker.setZIndexOffset(-1000);
               (existingMarker as APRSMarker)._isHistorical = true;
               self.omsRemoveMarker(existingMarker);
             }
@@ -1991,6 +1996,8 @@ let MapAPRSMap = {
                   popup: eState.popup,
                 }),
               );
+              // Dots sit below station icons in the shared marker pane.
+              eMarker.setZIndexOffset(-1000);
               (eMarker as APRSMarker)._isHistorical = true;
               self.omsRemoveMarker(eMarker);
             }
@@ -2002,6 +2009,9 @@ let MapAPRSMap = {
     // Create marker - use simple dot for older historical positions, APRS icon for most recent
     const marker = L.marker([lat, lng], {
       icon: self.createMarkerIcon(data),
+      // History dots sit below station icons in the shared marker pane; the
+      // clicked-marker and spiderfier raises still work off this baseline.
+      zIndexOffset: data.historical && !data.is_most_recent_for_callsign ? -1000 : 0,
     });
     (marker as APRSMarker)._markerId = data.id;
     (marker as APRSMarker)._popupData = data;
@@ -2040,11 +2050,12 @@ let MapAPRSMap = {
       }
       // If marker._oms is true but no _omsData, let OMS handle it (will spiderfy)
 
-      // Bring the clicked marker to front using a counter instead of DOM scan
+      // Bring the clicked marker to front without a DOM scan: raise it from
+      // its own (y-based) z-index and the last raise, see clickedMarkerZIndex.
       if (marker.getElement) {
         const element = marker.getElement();
         if (element) {
-          self.markerZIndexCounter = (self.markerZIndexCounter || 1000) + 1;
+          self.markerZIndexCounter = clickedMarkerZIndex(element.style.zIndex, self.markerZIndexCounter);
           element.style.zIndex = self.markerZIndexCounter.toString();
         }
       }
