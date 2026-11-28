@@ -30,7 +30,7 @@ defmodule AprsmeWeb.MapLive.WeatherQueries do
   @doc """
   Extracts weather field data with "N/A" fallback for display.
   """
-  @spec get_weather_field(map(), atom()) :: String.t()
+  @spec get_weather_field(map(), atom()) :: term()
   def get_weather_field(packet, key) do
     case SharedPacketUtils.get_weather_field(packet, key) do
       nil -> "N/A"

@@ -473,20 +473,22 @@ defmodule AprsmeWeb.MobileChannel do
   def terminate(_reason, socket) do
     # Unregister only — the process is dying so PubSub.unsubscribe is
     # unnecessary, but the release helpers do it harmlessly.
-    if socket.assigns[:subscribed] && socket.assigns[:bounds] do
-      _ = ViewportSubscription.release_viewport(socket, socket.assigns[:client_id], :client_id)
-    end
+    _ =
+      if socket.assigns[:subscribed] && socket.assigns[:bounds] do
+        _ = ViewportSubscription.release_viewport(socket, socket.assigns[:client_id], :client_id)
+      end
 
-    if callsign_subscription_active?(socket) do
-      _ =
-        ViewportSubscription.release_unbounded(
-          socket,
-          true,
-          socket.assigns[:callsign_client_id],
-          :callsign_client_id,
-          :callsign_subscription_active
-        )
-    end
+    _ =
+      if callsign_subscription_active?(socket) do
+        _ =
+          ViewportSubscription.release_unbounded(
+            socket,
+            true,
+            socket.assigns[:callsign_client_id],
+            :callsign_client_id,
+            :callsign_subscription_active
+          )
+      end
 
     :ok
   end

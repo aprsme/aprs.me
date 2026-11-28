@@ -30,10 +30,11 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
 
   defp mount_valid(normalized_callsign, socket) do
     # Subscribe to weather-specific topic for targeted updates
-    if connected?(socket) do
-      weather_topic = "weather:#{normalized_callsign}"
-      Phoenix.PubSub.subscribe(Aprsme.PubSub, weather_topic)
-    end
+    _ =
+      if connected?(socket) do
+        weather_topic = "weather:#{normalized_callsign}"
+        Phoenix.PubSub.subscribe(Aprsme.PubSub, weather_topic)
+      end
 
     weather_packet = get_latest_weather_packet(normalized_callsign)
     {start_time, end_time} = default_time_range()

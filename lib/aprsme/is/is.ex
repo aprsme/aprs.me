@@ -246,13 +246,11 @@ defmodule Aprsme.Is do
     :gen_tcp.send(socket, login_string)
   end
 
-  @spec create_timer(non_neg_integer()) :: {reference(), reference()}
   defp create_timer(timeout) do
     token = make_ref()
     {Process.send_after(self(), {:aprsme_no_message_timeout, token}, timeout), token}
   end
 
-  @spec create_keepalive_timer(non_neg_integer()) :: {reference(), reference()}
   defp create_keepalive_timer(interval) do
     token = make_ref()
     {Process.send_after(self(), {:send_keepalive, token}, interval), token}
@@ -345,7 +343,7 @@ defmodule Aprsme.Is do
   end
 
   def handle_info({:backpressure, :activate}, state) do
-    :inet.setopts(state.socket, active: false)
+    _ = :inet.setopts(state.socket, active: false)
     cancel_timer(state.timer)
     safety_valve_timer = Process.send_after(self(), :backpressure_safety_valve, @backpressure_safety_valve_timeout)
 
@@ -366,7 +364,7 @@ defmodule Aprsme.Is do
   end
 
   def handle_info({:backpressure, :deactivate}, state) do
-    :inet.setopts(state.socket, active: true)
+    _ = :inet.setopts(state.socket, active: true)
     cancel_safety_valve(state)
     cancel_timer(state.timer)
     {timer, timer_token} = create_timer(@aprs_timeout)
@@ -387,7 +385,7 @@ defmodule Aprsme.Is do
 
   def handle_info(:backpressure_safety_valve, state) do
     Logger.warning("Backpressure safety valve triggered — forcing resume after timeout")
-    :inet.setopts(state.socket, active: true)
+    _ = :inet.setopts(state.socket, active: true)
     cancel_timer(state.timer)
     {timer, timer_token} = create_timer(@aprs_timeout)
 
@@ -599,9 +597,9 @@ defmodule Aprsme.Is do
     end
 
     # Cancel timers
-    if timer = Map.get(state, :timer), do: Process.cancel_timer(timer)
-    if timer = Map.get(state, :keepalive_timer), do: Process.cancel_timer(timer)
-    if timer = Map.get(state, :safety_valve_timer), do: Process.cancel_timer(timer)
+    _ = if timer = Map.get(state, :timer), do: Process.cancel_timer(timer)
+    _ = if timer = Map.get(state, :keepalive_timer), do: Process.cancel_timer(timer)
+    _ = if timer = Map.get(state, :safety_valve_timer), do: Process.cancel_timer(timer)
 
     # Close socket
     case Map.get(state, :socket) do
@@ -621,7 +619,7 @@ defmodule Aprsme.Is do
     {:ok, state}
   end
 
-  @spec dispatch(binary) :: nil | :ok
+  @spec dispatch(binary) :: :ok
   defp dispatch("# logresp " <> rest) do
     if String.contains?(rest, "unverified") do
       Logger.warning("APRS-IS login unverified: #{String.trim(rest)}")
@@ -716,17 +714,24 @@ defmodule Aprsme.Is do
   defp cancel_safety_valve(%{safety_valve_timer: nil}), do: :ok
 
   defp cancel_safety_valve(%{safety_valve_timer: timer}) do
-    Process.cancel_timer(timer)
+    _ = Process.cancel_timer(timer)
     :ok
   end
 
   defp cancel_timer(nil), do: :ok
-  defp cancel_timer(ref), do: Process.cancel_timer(ref)
+
+  defp cancel_timer(ref) do
+    _ = Process.cancel_timer(ref)
+    :ok
+  end
 
   defp cancel_keepalive_timer(nil), do: :ok
-  defp cancel_keepalive_timer(ref), do: Process.cancel_timer(ref)
 
-  @spec schedule_reconnect(non_neg_integer()) :: reference()
+  defp cancel_keepalive_timer(ref) do
+    _ = Process.cancel_timer(ref)
+    :ok
+  end
+
   defp schedule_reconnect(delay) do
     Process.send_after(self(), :reconnect, delay)
   end
