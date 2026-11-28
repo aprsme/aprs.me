@@ -193,4 +193,31 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
       assert html =~ "Showing 100 packets"
     end
   end
+
+  describe "object packets" do
+    test "the sender cell shows the originating station and a working link, not the object name", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
+
+      {_insert_attrs, bcast} =
+        Aprsme.PacketIngest.prepare(%{
+          sender: "OBJPAGE-10",
+          base_callsign: "OBJPAGE",
+          ssid: "10",
+          data_type: "object",
+          lat: 35.0,
+          lon: -75.0,
+          path: "APRS,qAR,IGATE",
+          information_field: ";146.94-TX*192200z3500.00N/07500.00W#Test",
+          raw_packet: "OBJPAGE-10>APRS:;146.94-TX*192200z3500.00N/07500.00W#Test"
+        })
+
+      html = push_packet(view, bcast.payload)
+
+      assert html =~ ~s(/packets/OBJPAGE-10)
+      refute html =~ ~s(/packets/146.94-TX)
+      assert html =~ "(146.94-TX)"
+    end
+  end
 end

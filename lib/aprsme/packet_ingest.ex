@@ -214,19 +214,22 @@ defmodule Aprsme.PacketIngest do
 
   # Pre-build the broadcast payload and routing info once per packet.
   # `:sender` is replaced with the display identifier (object/item name)
-  # while `routing_callsign` preserves the original sender for topic routing.
+  # while `:original_sender` keeps the station callsign so consumers can
+  # render or route on the originating station, and `routing_callsign`
+  # preserves it for topic routing.
   defp build_broadcast_info(attrs, packet_id) do
     identifier =
       attrs[:object_name] || attrs[:item_name] || attrs[:sender]
+
+    original_sender = attrs[:sender] || attrs[:base_callsign]
 
     payload =
       attrs
       |> Map.put(:id, packet_id)
       |> Map.put(:sender, identifier)
+      |> Map.put(:original_sender, original_sender)
       |> Map.put(:latitude, attrs[:lat])
       |> Map.put(:longitude, attrs[:lon])
-
-    original_sender = attrs[:sender] || attrs[:base_callsign]
 
     routing_callsign =
       if is_binary(original_sender) and original_sender != "" do

@@ -176,4 +176,30 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
       assert html =~ "DB0WUN-13"
     end
   end
+
+  describe "object packets" do
+    test "a live object packet shows the originating station, matching reloaded rows", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/OBJPG2-10", on_error: :warn)
+
+      {_insert_attrs, bcast} =
+        Aprsme.PacketIngest.prepare(%{
+          sender: "OBJPG2-10",
+          base_callsign: "OBJPG2",
+          ssid: "10",
+          data_type: "object",
+          lat: 35.0,
+          lon: -75.0,
+          path: "APRS,qAR,IGATE",
+          information_field: ";146.94-TX*192200z3500.00N/07500.00W#Test",
+          raw_packet: "OBJPG2-10>APRS:;146.94-TX*192200z3500.00N/07500.00W#Test"
+        })
+
+      send(view.pid, {:postgres_packet, bcast.payload})
+      send(view.pid, :flush_packets)
+      html = render(view)
+
+      assert html =~ "OBJPG2-10"
+      assert html =~ "(146.94-TX)"
+    end
+  end
 end

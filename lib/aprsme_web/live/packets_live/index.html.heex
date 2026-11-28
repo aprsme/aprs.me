@@ -48,11 +48,14 @@
             <tr :for={{id, packet} <- @streams.packets} id={id} class="even:bg-gray-50 dark:even:bg-white/[0.025]">
               <td class="whitespace-nowrap py-3 pr-3">
                 <.link
-                  navigate={~p"/packets/#{Map.get(packet, :sender, Map.get(packet, "sender", ""))}"}
+                  navigate={~p"/packets/#{PacketUtils.display_sender(packet)}"}
                   class="font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
                 >
-                  {Map.get(packet, :sender, Map.get(packet, "sender", ""))}
+                  {PacketUtils.display_sender(packet)}
                 </.link>
+                <%= if name = PacketUtils.object_or_item_name(packet) do %>
+                  <span class="ml-1 text-xs text-gray-500 dark:text-gray-400">({name})</span>
+                <% end %>
               </td>
               <td class="whitespace-nowrap py-3 pr-3 text-sm text-gray-500 dark:text-gray-400">
                 {Map.get(packet, :ssid, Map.get(packet, "ssid", ""))}

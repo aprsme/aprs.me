@@ -245,6 +245,29 @@ defmodule AprsmeWeb.Live.Shared.PacketUtils do
     end
   end
 
+  @doc """
+  The originating station callsign for rendering in sender/link contexts.
+
+  Live broadcast payloads put the object or item name in `:sender` and keep
+  the station in `:original_sender`; stored packets carry the real sender
+  already. `original_sender` wins so live and reloaded rows agree, and so an
+  object name like `146.94-TX` never lands in a callsign link.
+  """
+  @spec display_sender(map()) :: String.t()
+  def display_sender(packet) when is_map(packet) do
+    get_packet_field(packet, :original_sender) ||
+      get_packet_field(packet, :sender) ||
+      ""
+  end
+
+  @doc """
+  The object or item name carried by a packet, or nil for ordinary packets.
+  """
+  @spec object_or_item_name(map()) :: String.t() | nil
+  def object_or_item_name(packet) when is_map(packet) do
+    get_packet_field(packet, :object_name) || get_packet_field(packet, :item_name)
+  end
+
   defp non_empty_string?(value) when is_binary(value), do: String.trim(value) != ""
   defp non_empty_string?(_), do: false
 

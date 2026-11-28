@@ -5,6 +5,7 @@ defmodule AprsmeWeb.PacketsLive.Index do
 
   alias Aprsme.EncodingUtils
   alias AprsmeWeb.Live.Shared.PacketBuffer
+  alias AprsmeWeb.Live.Shared.PacketUtils
 
   require Logger
 
