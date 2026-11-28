@@ -150,12 +150,16 @@ spec:
             - containerPort: 9000
               name: dist
           lifecycle:
+            # Resign APRS-IS leadership before draining so the replacement
+            # pod (which elects itself after a few seconds when it sees no
+            # peer) never shares the APRS-IS login with this one. A failed
+            # rpc must not skip the drain sleep.
             preStop:
               exec:
                 command:
                   - /bin/sh
                   - -c
-                  - sleep 20
+                  - timeout 10 /app/bin/aprsme rpc "Aprsme.Cluster.LeaderElection.resign()" || true; sleep 20
           env:
             - name: CLUSTER_ENABLED
               value: "true"

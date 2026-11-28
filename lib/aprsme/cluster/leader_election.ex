@@ -9,8 +9,15 @@ defmodule Aprsme.Cluster.LeaderElection do
 
   @election_key {:aprs_is_leader, __MODULE__}
   @default_check_interval 5_000
-  # Maximum time to wait for cluster formation before proceeding with election (30 seconds)
-  @default_max_cluster_wait 30_000
+  # Maximum time to wait for cluster formation before proceeding with
+  # election. It only elects a lone node: while headless DNS lists peers the
+  # election is deferred below instead. A long wait buys nothing there, since
+  # every second of it is APRS-IS downtime the feed never replays. A pod being
+  # replaced may still be in its preStop drain (and so possibly unreachable
+  # over distribution) when this fires, so the k8s preStop hook calls
+  # resign/0 first: the draining pod drops its APRS-IS login before the
+  # replacement can elect itself, and never re-elects while it drains.
+  @default_max_cluster_wait 4_000
   @default_cluster_check_interval 2_000
   # While the headless DNS answer lists peers this node never formed
   # distribution with, election is deferred: electing anyway would open a
@@ -35,12 +42,14 @@ defmodule Aprsme.Cluster.LeaderElection do
   defstruct is_leader: false,
             cluster_enabled: false,
             election_forced: false,
+            draining: false,
             election_deferrals: 0
 
   @type t :: %__MODULE__{
           is_leader: boolean(),
           cluster_enabled: boolean(),
           election_forced: boolean(),
+          draining: boolean(),
           election_deferrals: non_neg_integer()
         }
 
@@ -50,6 +59,20 @@ defmodule Aprsme.Cluster.LeaderElection do
 
   def leader? do
     GenServer.call(__MODULE__, :leader?)
+  end
+
+  @doc """
+  Permanently gives up leadership on this node ahead of shutdown.
+
+  Called from the Kubernetes preStop hook (via `bin/aprsme rpc`) so a
+  draining pod closes its APRS-IS session before its replacement elects
+  itself, instead of holding the login until the BEAM exits. After this the
+  node never takes part in an election again, so the periodic leadership
+  check cannot re-elect it while it sleeps out the drain.
+  """
+  @spec resign() :: :ok
+  def resign do
+    GenServer.call(__MODULE__, :resign)
   end
 
   @doc """
@@ -186,6 +209,8 @@ defmodule Aprsme.Cluster.LeaderElection do
   end
 
   @impl true
+  def handle_info(:attempt_election, %{draining: true} = state), do: {:noreply, state}
+
   def handle_info(:attempt_election, state) do
     cleanup_stale_registrations()
 
@@ -245,6 +270,18 @@ defmodule Aprsme.Cluster.LeaderElection do
   @impl true
   def handle_call(:leader?, _from, state) do
     {:reply, state.is_leader, state}
+  end
+
+  def handle_call(:resign, _from, state) do
+    _ =
+      if state.is_leader do
+        Logger.info("Resigning APRS-IS leadership on node #{node()} ahead of shutdown")
+        :persistent_term.put({__MODULE__, :is_leader}, false)
+        notify_leadership_change(false)
+      end
+
+    _ = unregister_own_registration()
+    {:reply, :ok, %{state | is_leader: false, draining: true}}
   end
 
   @impl true
@@ -316,6 +353,12 @@ defmodule Aprsme.Cluster.LeaderElection do
 
         {:noreply, %{state | is_leader: false}}
     end
+  end
+
+  # Only drop the :global key if this process holds it; a resigning follower
+  # must not unregister the real leader on another node.
+  defp unregister_own_registration do
+    if :global.whereis_name(@election_key) == self(), do: :global.unregister_name(@election_key)
   end
 
   defp check_own_registration(pid) do

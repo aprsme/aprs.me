@@ -250,6 +250,18 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       assert_receive {:leadership_change, _, true}, 1000
       assert LeaderElection.leader?() == true
     end
+
+    test "elects a single-node cluster within five seconds of boot" do
+      # No :election_max_cluster_wait_ms override: a single-replica deployment
+      # must not idle for the old 30-second formation wait. Assert the default
+      # bound directly by waiting out the real timeout.
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+
+      {:ok, _pid} = LeaderElection.start_link([])
+
+      assert_receive {:leadership_change, _, true}, 5_000
+      assert LeaderElection.leader?() == true
+    end
   end
 
   describe "leadership verification" do
@@ -312,6 +324,49 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       # With election_initial_delay_ms: 0, :attempt_election is already in the
       # mailbox. leader?/0 (a GenServer.call) processes it first, then answers.
       assert LeaderElection.leader?() == true
+    end
+  end
+
+  describe "resign/0" do
+    setup do
+      Application.put_env(:aprsme, :cluster_enabled, false)
+      {:ok, pid} = LeaderElection.start_link([])
+      assert LeaderElection.leader?() == true
+      {:ok, pid: pid}
+    end
+
+    test "steps down, releases the :global key and announces the loss", %{pid: pid} do
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+
+      assert LeaderElection.resign() == :ok
+
+      assert LeaderElection.leader?() == false
+      assert LeaderElection.leader_cached?() == false
+      assert :global.whereis_name(@election_key) == :undefined
+      assert :sys.get_state(pid).draining == true
+      assert_received {:leadership_change, _, false}
+    end
+
+    test "never re-elects while draining", %{pid: pid} do
+      :ok = LeaderElection.resign()
+
+      send(pid, :check_leadership)
+      send(pid, :attempt_election)
+
+      # leader?/0 is processed after both messages and any :attempt_election
+      # they queue (election_initial_delay_ms is 0 in test).
+      assert LeaderElection.leader?() == false
+      assert :global.whereis_name(@election_key) == :undefined
+    end
+
+    test "does not unregister another node's leadership", %{pid: _pid} do
+      other = spawn(fn -> Process.sleep(:infinity) end)
+      :global.re_register_name(@election_key, other)
+
+      assert LeaderElection.resign() == :ok
+      assert :global.whereis_name(@election_key) == other
+
+      Process.exit(other, :kill)
     end
   end
 
