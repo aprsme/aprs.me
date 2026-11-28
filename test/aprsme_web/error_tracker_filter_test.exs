@@ -94,6 +94,36 @@ defmodule AprsmeWeb.ErrorTrackerFilterTest do
       assert sanitized["live_view.uri"] == "https://aprs.me/users/settings/confirm_email/[FILTERED]"
     end
 
+    test "scrubs tokens behind doubled separators in request and LiveView URLs" do
+      context = %{
+        "request.path" => "/users/reset_password//raw-reset-token",
+        "live_view.uri" => "https://aprs.me/users//confirm//raw-confirm-token?x=1"
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+
+      assert sanitized["request.path"] == "/users/reset_password/[FILTERED]"
+      assert sanitized["live_view.uri"] == "https://aprs.me/users/confirm/[FILTERED]?x=1"
+    end
+
+    test "scrubs the token route param stored as LiveView params" do
+      context = %{
+        "live_view.params" => %{"token" => "raw-reset-token"},
+        "request.params" => %{"token" => "raw-reset-token", "email" => "a@b.c"}
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+
+      assert sanitized["live_view.params"] == %{"token" => "[FILTERED]"}
+      assert sanitized["request.params"] == %{"token" => "[FILTERED]", "email" => "a@b.c"}
+    end
+
+    test "leaves unrelated paths and bare token routes unchanged" do
+      context = %{"request.path" => "/packets/K1ABC", "live_view.uri" => "https://aprs.me/users/confirm"}
+
+      assert ErrorTrackerFilter.sanitize(context) == context
+    end
+
     test "leaves structs in context untouched instead of raising" do
       uri = URI.parse("https://aprs.me/users/reset_password/raw-token")
       context = %{"request.params" => %{"upload" => uri}}

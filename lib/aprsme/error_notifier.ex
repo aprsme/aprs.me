@@ -127,7 +127,7 @@ defmodule Aprsme.ErrorNotifier do
     # Extract useful context information
     context = if is_map(occurrence.context), do: occurrence.context, else: %{}
     view = context["live_view.view"] || "Unknown view"
-    path = context["request.path"] || "Unknown path"
+    path = Aprsme.SensitivePaths.redact(context["request.path"] || "Unknown path")
 
     error_url = "https://aprs.me/errors/#{occurrence.error_id}"
 

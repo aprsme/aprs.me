@@ -139,6 +139,10 @@ config :logger, :console,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id, :remote_ip, :user_agent]
 
+# Scrub secrets out of the "Parameters:" lines in request, socket and
+# LiveView logs (Phoenix.Logger.filter_values/1).
+config :phoenix, :filter_parameters, ["password", "token"]
+
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 

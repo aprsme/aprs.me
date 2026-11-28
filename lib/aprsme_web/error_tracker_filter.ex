@@ -14,11 +14,6 @@ defmodule AprsmeWeb.ErrorTrackerFilter do
   @filtered "[FILTERED]"
   @sensitive_keys Enum.map(Aprsme.LogSanitizer.sensitive_fields(), &Atom.to_string/1)
   @path_keys ~w(request.path live_view.uri)
-  @token_path_patterns [
-    {~r{/users/reset_password/[^/?#]+}, "/users/reset_password/[FILTERED]"},
-    {~r{/users/confirm/[^/?#]+}, "/users/confirm/[FILTERED]"},
-    {~r{/users/settings/confirm_email/[^/?#]+}, "/users/settings/confirm_email/[FILTERED]"}
-  ]
 
   @impl true
   def sanitize(context) when is_map(context), do: filter_value(context)
@@ -47,9 +42,17 @@ defmodule AprsmeWeb.ErrorTrackerFilter do
   defp path_key?(key) when is_atom(key), do: Atom.to_string(key) in @path_keys
   defp path_key?(_key), do: false
 
+  # `request.path` is a bare path and `live_view.uri` a full URL, so the path
+  # component is pulled out and run through the shared token redaction,
+  # which also catches doubled separators that still route to the token page.
   defp scrub_token_paths(value) do
-    Enum.reduce(@token_path_patterns, value, fn {pattern, replacement}, acc ->
-      Regex.replace(pattern, acc, replacement)
-    end)
+    case URI.parse(value) do
+      %URI{path: path} = uri when is_binary(path) ->
+        redacted = Aprsme.SensitivePaths.redact(path)
+        if redacted == path, do: value, else: URI.to_string(%{uri | path: redacted})
+
+      _ ->
+        value
+    end
   end
 end

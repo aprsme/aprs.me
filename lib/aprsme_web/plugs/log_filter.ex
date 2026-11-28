@@ -21,6 +21,9 @@ defmodule AprsmeWeb.Plugs.LogFilter do
   end
 
   defp should_skip_logging?(conn) do
-    conn.request_path in ["/health", "/ready", "/"]
+    # Token-bearing paths are logged by RedactTokenPath with the token
+    # segment replaced, so the raw request line must not be emitted.
+    conn.request_path in ["/health", "/ready", "/"] or
+      Aprsme.SensitivePaths.redact(conn.request_path) != conn.request_path
   end
 end

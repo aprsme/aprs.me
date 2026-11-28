@@ -61,6 +61,7 @@ defmodule AprsmeWeb.Endpoint do
 
   plug AprsmeWeb.Plugs.RemoteIp
   plug Plug.RequestId
+  plug AprsmeWeb.Plugs.RedactTokenPath
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint], log: {AprsmeWeb.Plugs.LogFilter, :log_level, []}
 
   plug Plug.Parsers,
