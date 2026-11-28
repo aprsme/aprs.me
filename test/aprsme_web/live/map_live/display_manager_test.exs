@@ -263,7 +263,7 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
              ]
     end
 
-    test "returns socket unchanged when no packets", %{socket: socket} do
+    test "pushes clear_trail_line when the callsign has no packets", %{socket: socket} do
       socket =
         update_assigns(socket, %{
           visible_packets: %{},
@@ -274,7 +274,7 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       result_socket = DisplayManager.send_trail_line_for_tracked_callsign(socket)
 
       push_events = get_in(result_socket.private, [:live_temp, :push_events]) || []
-      assert push_events == []
+      assert push_events == [["clear_trail_line", %{}]]
     end
   end
 

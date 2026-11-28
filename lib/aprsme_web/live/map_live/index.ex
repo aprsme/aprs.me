@@ -289,17 +289,13 @@ defmodule AprsmeWeb.MapLive.Index do
     else
       tracked = TrackedCallsign.fetch(callsign)
       socket = TrackedCallsign.apply(socket, tracked)
+      socket = DisplayManager.restrict_visible_to_tracked(socket)
 
       socket = push_event(socket, "set_tracked_callsign", %{callsign: callsign})
 
-      # Clearing tracking also clears the drawn trail line, matching
-      # Events.handle_clear_tracking/1.
-      socket =
-        if callsign == "" do
-          push_event(socket, "clear_trail_line", %{})
-        else
-          socket
-        end
+      # Any change of tracked callsign drops the drawn trail line; the new
+      # station's line is drawn when its packets arrive.
+      socket = push_event(socket, "clear_trail_line", %{})
 
       # What the history should contain depends on who is tracked.
       socket = DisplayManager.reload_historical_packets(socket)

@@ -204,7 +204,9 @@ defmodule AprsmeWeb.MapLive.Events do
       socket =
         socket
         |> zoom_to_latest_packet(socket.assigns.tracked_callsign_latest_packet)
+        |> DisplayManager.restrict_visible_to_tracked()
         |> push_event("set_tracked_callsign", %{callsign: callsign})
+        |> push_event("clear_trail_line", %{})
         |> DisplayManager.reload_historical_packets()
 
       update_url_with_current_state(socket)

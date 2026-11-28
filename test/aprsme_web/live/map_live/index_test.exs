@@ -195,6 +195,52 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render_hook(view, "track_callsign", %{"callsign" => "K5ABC"})
     end
 
+    test "tracking a callsign removes other stations' markers and clears the trail", %{conn: conn} do
+      # Unique forwarded IP: an isolated rate-limit bucket for track_callsign.
+      conn = Plug.Conn.put_req_header(conn, "x-forwarded-for", "203.0.113.79")
+
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_hook(view, "bounds_changed", %{
+        "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
+      })
+
+      send(
+        view.pid,
+        {:packet_batch,
+         [
+           %{
+             id: "packet-a",
+             sender: "AAAA-1",
+             base_callsign: "AAAA",
+             ssid: "1",
+             lat: 33.5,
+             lon: -96.5,
+             received_at: DateTime.utc_now(),
+             data_extended: %{}
+           },
+           %{
+             id: "packet-b",
+             sender: "BBBB-1",
+             base_callsign: "BBBB",
+             ssid: "1",
+             lat: 33.6,
+             lon: -96.6,
+             received_at: DateTime.utc_now(),
+             data_extended: %{}
+           }
+         ]}
+      )
+
+      # Flush the delivered batch before tracking.
+      render(view)
+
+      render_hook(view, "track_callsign", %{"callsign" => "AAAA-1"})
+
+      assert_push_event(view, "remove_markers_batch", %{ids: ["BBBB-1"]})
+      assert_push_event(view, "clear_trail_line", %{})
+    end
+
     test "handles track_callsign event with empty callsign (clears tracking)", %{conn: conn} do
       # Unique forwarded IP: an isolated rate-limit bucket, since a denied
       # event silently skips the push assertions below (shared 127.0.0.1

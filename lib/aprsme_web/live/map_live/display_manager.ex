@@ -229,9 +229,35 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
       )
 
     if packets == [] do
-      socket
+      # Nothing to draw for this callsign: clear any line left over from the
+      # previously tracked station.
+      LiveView.push_event(socket, "clear_trail_line", %{})
     else
       push_trail_line(socket, callsign, packets)
+    end
+  end
+
+  @doc """
+  Keep only the tracked callsign's markers in `visible_packets` and push a
+  removal batch for the rest, so other stations do not freeze on the map while
+  the live gate filters them out. A no-op when nothing is tracked.
+  """
+  @spec restrict_visible_to_tracked(Socket.t()) :: Socket.t()
+  def restrict_visible_to_tracked(socket) do
+    callsign = socket.assigns.tracked_callsign
+
+    if callsign in [nil, ""] do
+      socket
+    else
+      {kept, dropped} =
+        Map.split_with(socket.assigns.visible_packets, fn {_key, packet} ->
+          sender = PacketUtils.get_packet_field(packet, :sender)
+          Callsign.matches?(sender, callsign, :exact)
+        end)
+
+      socket
+      |> assign(:visible_packets, Map.new(kept))
+      |> remove_markers_batch(Enum.map(dropped, &elem(&1, 0)))
     end
   end
 
