@@ -56,6 +56,16 @@ defmodule Aprsme.SpatialPubSub do
   end
 
   @doc """
+  Returns whether `client_id` currently holds a registration, viewport or
+  unbounded. Returns `false` when the server is not running.
+  """
+  def registered?(client_id) do
+    with_server(false, fn ->
+      GenServer.call(__MODULE__, {:registered?, client_id})
+    end)
+  end
+
+  @doc """
   Unregister a client.
   """
   def unregister_client(client_id) do
@@ -191,6 +201,11 @@ defmodule Aprsme.SpatialPubSub do
             {:reply, :ok, new_state}
         end
     end
+  end
+
+  @impl true
+  def handle_call({:registered?, client_id}, _from, state) do
+    {:reply, Map.has_key?(state.clients, client_id), state}
   end
 
   @impl true

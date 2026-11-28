@@ -51,6 +51,10 @@ config :aprsme, :connection_manager_init_delay, 0
 config :aprsme, :login_delay_step_ms, 0
 config :aprsme, :metrics_server, enabled: false
 
+# MobileChannel re-register backoff after a SpatialPubSub restart; short so
+# the retry-cap tests run through every attempt quickly.
+config :aprsme, :mobile_spatial_restore_delay_ms, 10
+
 # PacketsLive buffers incoming packets and flushes them into the stream on a
 # timer. Push that timer far out so it never splits a test's burst at a
 # nondeterministic point; the tests send :flush_packets themselves and use

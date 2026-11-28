@@ -96,7 +96,14 @@ defmodule AprsmeWeb.MobileChannelTest do
     test "successful join stamps the peer ip and has no other assigns", %{socket: socket, peer_ip: peer_ip} do
       assigns = Map.get(socket, :assigns)
       assert assigns.peer_ip == peer_ip
-      assert Map.delete(assigns, :peer_ip) == %{user_agent: "unknown"}
+      # The join arms a monitor on SpatialPubSub so the socket can re-register
+      # if it restarts.
+      assert is_pid(assigns.spatial_pubsub_pid)
+
+      assert assigns |> Map.delete(:peer_ip) |> Map.delete(:spatial_pubsub_pid) == %{
+               user_agent: "unknown"
+             }
+
       assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
       assert AprsmeWeb.MobileChannel.__info__(:functions) != []
     end

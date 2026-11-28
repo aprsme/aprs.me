@@ -106,10 +106,22 @@ defmodule AprsmeWeb.MobileChannel do
   @max_search_results 500
   @max_bounds_area_deg 1000
 
+  # Delay before re-registering with SpatialPubSub after it dies. The
+  # supervisor restarts it quickly, so a short delay usually finds the new
+  # pid already registered under the module name; the retry loop covers the
+  # gap when it does not. Each retry doubles the delay (capped), and after
+  # @spatial_restore_attempts the socket gives up so a permanent refusal such
+  # as :client_limit_exceeded cannot spin against the GenServer for the rest
+  # of the session. The next :DOWN or client subscribe push starts a fresh
+  # round.
+  @spatial_restore_delay_ms Application.compile_env(:aprsme, :mobile_spatial_restore_delay_ms, 200)
+  @spatial_restore_max_delay_ms 5_000
+  @spatial_restore_attempts 6
+
   @impl true
   def join("mobile:packets", _payload, socket) do
     Logger.info("Mobile client joined packets channel")
-    {:ok, %{message: "Connected to APRS mobile channel"}, socket}
+    {:ok, %{message: "Connected to APRS mobile channel"}, ensure_spatial_monitor(socket)}
   end
 
   # Validate bounds
@@ -296,6 +308,38 @@ defmodule AprsmeWeb.MobileChannel do
     {:noreply, socket}
   end
 
+  # SpatialPubSub restarted: its registrations are in-memory, so every socket
+  # must re-register or live packets stop arriving silently. The socket's
+  # PubSub topic subscription survives the restart because the topic is
+  # derived from the client id.
+  def handle_info({:DOWN, _ref, :process, pid, _reason}, socket) do
+    if pid == socket.assigns[:spatial_pubsub_pid] do
+      socket =
+        socket
+        |> assign(:spatial_pubsub_pid, nil)
+        |> restart_spatial_restore()
+
+      {:noreply, socket}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_info(:restore_spatial_registration, socket) do
+    socket =
+      socket
+      |> assign(:spatial_restore_timer, nil)
+      |> ensure_spatial_monitor()
+
+    if socket.assigns[:spatial_pubsub_pid] do
+      {:noreply, reregister_spatial(socket)}
+    else
+      # Still restarting: retry with backoff until the supervisor brings
+      # SpatialPubSub back, the attempts run out, or this socket goes away.
+      {:noreply, schedule_spatial_restore(socket, :not_running)}
+    end
+  end
+
   # SpatialPubSub drops packets without coordinates before fan-out, so while a
   # callsign is tracked the channel also listens on the writer's all-packets
   # topic to deliver status, message, telemetry and other positionless frames
@@ -313,6 +357,93 @@ defmodule AprsmeWeb.MobileChannel do
 
   def handle_info(_message, socket) do
     {:noreply, socket}
+  end
+
+  defp ensure_spatial_monitor(socket) do
+    case Process.whereis(Aprsme.SpatialPubSub) do
+      nil ->
+        socket
+
+      pid ->
+        if socket.assigns[:spatial_pubsub_pid] == pid do
+          socket
+        else
+          Process.monitor(pid)
+          assign(socket, :spatial_pubsub_pid, pid)
+        end
+    end
+  end
+
+  defp reregister_spatial(socket) do
+    cond do
+      callsign_subscription_active?(socket) ->
+        restore_registration(socket, fn ->
+          Aprsme.SpatialPubSub.register_unbounded(socket.assigns.callsign_client_id)
+        end)
+
+      socket.assigns[:subscribed] && socket.assigns[:client_id] && socket.assigns[:bounds] ->
+        restore_registration(socket, fn ->
+          ViewportSubscription.re_register_viewport(socket.assigns.client_id, socket.assigns.bounds)
+        end)
+
+      true ->
+        assign(socket, :spatial_restore_attempts, 0)
+    end
+  end
+
+  defp restore_registration(socket, register) do
+    case register.() do
+      :ok ->
+        assign(socket, :spatial_restore_attempts, 0)
+
+      {:ok, _topic} ->
+        assign(socket, :spatial_restore_attempts, 0)
+
+      {:error, reason} ->
+        # Leave a retry pending so a transient refusal (for example capacity
+        # churn during a mass re-register) does not permanently silence the
+        # socket.
+        schedule_spatial_restore(socket, reason)
+    end
+  end
+
+  # Starts a fresh round of re-register attempts, for a new trigger (a
+  # SpatialPubSub :DOWN or a client re-subscribe) rather than a retry.
+  defp restart_spatial_restore(socket) do
+    socket
+    |> assign(:spatial_restore_attempts, 0)
+    |> schedule_spatial_restore(nil)
+  end
+
+  defp schedule_spatial_restore(socket, reason) do
+    attempts = socket.assigns[:spatial_restore_attempts] || 0
+    client_id = socket.assigns[:callsign_client_id] || socket.assigns[:client_id]
+
+    cond do
+      socket.assigns[:spatial_restore_timer] ->
+        # A retry is already pending; a second timer would only double the
+        # load on SpatialPubSub.
+        socket
+
+      attempts >= @spatial_restore_attempts ->
+        Logger.warning(
+          "Giving up re-registering mobile client #{inspect(client_id)} with SpatialPubSub after #{attempts} attempts: #{inspect(reason)}"
+        )
+
+        socket
+
+      true ->
+        if reason do
+          Logger.debug(
+            "Re-register of mobile client #{inspect(client_id)} with SpatialPubSub failed: #{inspect(reason)}, retrying"
+          )
+        end
+
+        delay = min(@spatial_restore_delay_ms * Integer.pow(2, attempts), @spatial_restore_max_delay_ms)
+        timer = Process.send_after(self(), :restore_spatial_registration, delay)
+
+        assign(socket, spatial_restore_timer: timer, spatial_restore_attempts: attempts + 1)
+    end
   end
 
   defp apply_bounds_update(socket, bounds) do
@@ -388,6 +519,7 @@ defmodule AprsmeWeb.MobileChannel do
           socket
           |> assign(:bounds, bounds)
           |> assign(:subscribed, true)
+          |> ensure_spatial_monitor()
 
         Logger.info("Mobile client #{client_id} subscribed to bounds: #{inspect(bounds)}")
 
@@ -780,7 +912,26 @@ defmodule AprsmeWeb.MobileChannel do
 
   defp ensure_callsign_subscription(socket) do
     if callsign_subscription_active?(socket) do
-      {:ok, socket}
+      # SpatialPubSub restarts wipe registrations while the PubSub topic
+      # subscription survives, so a re-subscribe refreshes the registration
+      # instead of short-circuiting on the socket assign. A failure (for
+      # example SpatialPubSub still restarting) schedules the backoff retry
+      # rather than failing the client; no :DOWN is coming on this path, so
+      # nothing else would repair it.
+      socket =
+        case Aprsme.SpatialPubSub.register_unbounded(socket.assigns.callsign_client_id) do
+          {:ok, _topic} ->
+            assign(socket, :spatial_restore_attempts, 0)
+
+          {:error, reason} ->
+            Logger.warning(
+              "Re-subscribe could not refresh callsign registration #{inspect(socket.assigns.callsign_client_id)}: #{inspect(reason)}"
+            )
+
+            restart_spatial_restore(socket)
+        end
+
+      {:ok, ensure_spatial_monitor(socket)}
     else
       # One registration per socket: taking an unbounded callsign subscription
       # replaces any bounded viewport so a client cannot hold both and double
@@ -796,7 +947,7 @@ defmodule AprsmeWeb.MobileChannel do
              :callsign_subscription_active
            ) do
         {:ok, socket} ->
-          {:ok, socket}
+          {:ok, ensure_spatial_monitor(socket)}
 
         {:error, reason, socket} ->
           {:error, "Failed to subscribe to callsign updates: #{reason}", socket}
