@@ -211,7 +211,7 @@ defmodule Aprsme.MixProject do
   end
 
   defp aprs_dep do
-    {:aprs, github: "aprsme/aprs", branch: "main"}
+    {:aprs, github: "aprsme/aprs", ref: "4a9adf04341c8f4181695edf89b9c349350f85bc"}
   end
 
   # Copy Gleam BEAM files to the release

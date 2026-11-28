@@ -125,7 +125,7 @@ jobs:
       # below would otherwise download. Both fall back across lockfile changes,
       # because a stale download cache is still a valid one.
       - name: Cache Hex and Mix home
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -141,7 +141,7 @@ jobs:
       # makes that refetch local, so the fallback buys nothing and leaves
       # removed dependencies lying around in the tree.
       - name: Cache deps
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -156,7 +156,7 @@ jobs:
       # per-source digests, not mtimes, so a fresh shallow clone does not defeat
       # it.
       - name: Cache compiled build
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -229,7 +229,7 @@ jobs:
         run: bash .forgejo/scripts/probe-cache-service.sh
 
       - name: Cache Hex and Mix home
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -241,7 +241,7 @@ jobs:
             hex-${{ env.CACHE_TOOLCHAIN }}-
 
       - name: Cache deps
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -254,7 +254,7 @@ jobs:
       # `mix dialyzer` updates an existing PLT incrementally, which is far
       # cheaper and far less memory-hungry than a from-scratch build.
       - name: Cache compiled build and PLT
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
@@ -284,7 +284,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: https://code.forgejo.org/actions/checkout@v4
+        uses: https://code.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # The tailwind standalone binary used to be downloaded from GitHub on
       # every deploy: the ephemeral runner has no Docker layer cache, so the
@@ -307,7 +307,7 @@ jobs:
       # provision step re-verifies the digest on every run and re-fetches on
       # mismatch.
       - name: Cache tailwind binary
-        uses: https://code.forgejo.org/actions/cache@v4
+        uses: https://code.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: steps.cache_probe.outputs.cache_available == 'true'
         continue-on-error: true
         with:
