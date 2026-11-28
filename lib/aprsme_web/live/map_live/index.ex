@@ -77,14 +77,34 @@ defmodule AprsmeWeb.MapLive.Index do
     # Final socket assignment — State.setup merges the old default/2 +
     # finalize/2 into a single pass.
     {:ok,
-     State.setup(socket, %{
+     socket
+     |> State.setup(%{
        packet_age_threshold: packet_age_threshold,
        initial_bounds: initial_bounds,
        final_map_center: final_map_center,
        final_map_zoom: final_map_zoom,
        should_skip_initial_url_update: should_skip_initial_url_update,
        tracked_callsign: tracked_callsign
-     })}
+     })
+     |> maybe_request_browser_geolocation(params, session, tracked_callsign)}
+  end
+
+  # A first visit that lands on the default view (no URL params, no session
+  # geolocation, no tracked callsign) has no other source for a nearby center,
+  # so ask the browser for its location once. Granting centers the map through
+  # the normal "set_location" event; denial or an unsupported browser errors
+  # silently into handle_geolocation_error.
+  #
+  # The request is only flagged here, not pushed: a push from mount rides the
+  # join patch, which the client dispatches before the lazily loaded map
+  # bundle has registered its "request_geolocation" listener. The push is sent
+  # from Events.handle_map_ready/1 once the hook is listening.
+  defp maybe_request_browser_geolocation(socket, params, session, tracked_callsign) do
+    pending? =
+      Phoenix.LiveView.connected?(socket) and is_nil(session["ip_geolocation"]) and
+        not UrlParams.has_explicit_url_params?(params) and tracked_callsign == ""
+
+    Events.flag_geolocation_request(socket, pending?)
   end
 
   # A callsign from the URL can contain characters the router cannot match

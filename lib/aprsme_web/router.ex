@@ -6,12 +6,11 @@ defmodule AprsmeWeb.Router do
   import Phoenix.LiveDashboard.Router
 
   alias AprsmeWeb.Plugs.ContentSecurityPolicy
-  alias AprsmeWeb.Plugs.IPGeolocation
   alias AprsmeWeb.Plugs.RateLimiter
 
   @doc """
-  Extra LiveView session data for the public pages: the IP geolocation the
-  `IPGeolocation` plug stored in the cookie session.
+  Extra LiveView session data for the public pages. `ip_geolocation` is read
+  by the map's location resolution; it stays nil unless a plug seeds it.
   """
   def regular_pages_session(conn) do
     %{"ip_geolocation" => Plug.Conn.get_session(conn, :ip_geolocation)}
@@ -29,7 +28,6 @@ defmodule AprsmeWeb.Router do
 
     plug :fetch_current_user
     plug AprsmeWeb.Plugs.SetLocale
-    plug IPGeolocation
     # Own bucket: sharing "rate_limit" with the :api pipeline let HTML traffic
     # drain REST quota (and vice-versa), the cross-drain defect called out on
     # :status_limiter below.

@@ -114,7 +114,31 @@ defmodule AprsmeWeb.MapLive.Events do
         socket
       end
 
-    {:noreply, socket}
+    {:noreply, maybe_push_geolocation_request(socket)}
+  end
+
+  @doc """
+  Records whether the browser should be asked for its location once the map
+  hook reports `map_ready`. Mount calls this instead of pushing the request
+  directly, because a mount-time push is dispatched before the hook listens.
+  """
+  @spec flag_geolocation_request(Socket.t(), boolean()) :: Socket.t()
+  def flag_geolocation_request(socket, pending?) when is_boolean(pending?) do
+    assign(socket, request_geolocation_pending: pending?)
+  end
+
+  # Mount flags a first-load browser geolocation request instead of pushing it,
+  # because the map hook only listens for "request_geolocation" once its bundle
+  # has loaded. map_ready is the first point the listener is known to exist.
+  # The flag is cleared so a repeated map_ready does not prompt again.
+  defp maybe_push_geolocation_request(socket) do
+    if Map.get(socket.assigns, :request_geolocation_pending, false) do
+      socket
+      |> assign(request_geolocation_pending: false)
+      |> push_event("request_geolocation", %{})
+    else
+      socket
+    end
   end
 
   @spec handle_marker_clicked(Socket.t()) :: {:noreply, Socket.t()}

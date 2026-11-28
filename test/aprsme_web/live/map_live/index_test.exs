@@ -1256,6 +1256,52 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     end
   end
 
+  describe "browser geolocation on first load" do
+    test "a bare visit asks the browser for its location once the map is ready", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      # Mount must not push: the join patch is dispatched before the lazily
+      # loaded map hook has registered its listener.
+      refute_push_event(view, "request_geolocation", %{})
+
+      render_hook(view, "map_ready", %{})
+      assert_push_event(view, "request_geolocation", %{})
+    end
+
+    test "a repeated map_ready does not ask again", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_hook(view, "map_ready", %{})
+      assert_push_event(view, "request_geolocation", %{})
+
+      render_hook(view, "map_ready", %{})
+      refute_push_event(view, "request_geolocation", %{})
+    end
+
+    test "explicit URL coordinates skip the request", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=50.0&lng=14.4&z=10", on_error: :warn)
+
+      render_hook(view, "map_ready", %{})
+      refute_push_event(view, "request_geolocation", %{})
+    end
+
+    test "a tracked callsign skips the request", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?call=W5ISP-9", on_error: :warn)
+
+      render_hook(view, "map_ready", %{})
+      refute_push_event(view, "request_geolocation", %{})
+    end
+
+    test "session geolocation skips the request", %{conn: conn} do
+      conn = init_test_session(conn, %{ip_geolocation: %{"lat" => 50.0, "lng" => 14.4}})
+
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_hook(view, "map_ready", %{})
+      refute_push_event(view, "request_geolocation", %{})
+    end
+  end
+
   describe "map page layout" do
     test "the rendered map page opts into the map layout", %{conn: conn} do
       # Guards the real mount path rather than a hand-built socket: when this
