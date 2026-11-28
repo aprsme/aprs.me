@@ -549,8 +549,9 @@ defmodule Aprsme.Accounts do
   defp maybe_send_confirmation_instructions(email, confirmation_url_fun) do
     case get_user_by_email(email) do
       %User{confirmed_at: nil} = user ->
-        url = mint_confirmation_url(user, confirmation_url_fun)
-        _task = Task.start(fn -> UserNotifier.deliver_confirmation_instructions(user, url) end)
+        {url, minted} = mint_confirmation_url(user, confirmation_url_fun)
+        deliver = confirmation_deliverer()
+        _task = Task.start(fn -> deliver_confirmation_instructions(user, url, minted, deliver) end)
         :ok
 
       _unknown_or_confirmed ->
@@ -574,8 +575,17 @@ defmodule Aprsme.Accounts do
   """
   def deliver_user_confirmation_instructions(%User{confirmed_at: nil} = user, confirmation_url_fun)
       when is_function(confirmation_url_fun, 1) do
-    url = mint_confirmation_url(user, confirmation_url_fun)
-    UserNotifier.deliver_confirmation_instructions(user, url)
+    {url, minted} = mint_confirmation_url(user, confirmation_url_fun)
+
+    case confirmation_deliverer().(user, url) do
+      {:ok, _} = ok ->
+        settle_confirmation_tokens(minted)
+        ok
+
+      {:error, _reason} = error ->
+        discard_confirmation_token(minted)
+        error
+    end
   end
 
   def deliver_user_confirmation_instructions(%User{confirmed_at: confirmed_at} = _user, _confirmation_url_fun)
@@ -594,38 +604,64 @@ defmodule Aprsme.Accounts do
   """
   def start_user_confirmation(%User{confirmed_at: nil} = user, confirmation_url_fun)
       when is_function(confirmation_url_fun, 1) do
-    url = mint_confirmation_url(user, confirmation_url_fun)
-
-    _ =
-      Task.start(fn ->
-        case UserNotifier.deliver_confirmation_instructions(user, url) do
-          {:ok, _} ->
-            :ok
-
-          {:error, reason} ->
-            Logger.error("confirmation mail delivery failed user_id=#{user.id} reason=#{inspect(reason)}")
-        end
-      end)
-
+    {url, minted} = mint_confirmation_url(user, confirmation_url_fun)
+    deliver = confirmation_deliverer()
+    _ = Task.start(fn -> deliver_confirmation_instructions(user, url, minted, deliver) end)
     :ok
   end
 
   ## Reset password
 
-  # Replaces any outstanding confirmation token instead of adding to it. Only
-  # the token's hash is stored, so an outstanding token cannot be handed out a
-  # second time; replacing it keeps at most one live token per account no
-  # matter how many resends are requested.
+  # Adds a token alongside any outstanding one instead of replacing it: the
+  # outstanding token was delivered, and the new one has not been yet. Only the
+  # token's hash is stored, so an outstanding token cannot be handed out a
+  # second time. Once the new mail is accepted, settle_confirmation_tokens/1
+  # prunes every older token, keeping at most one delivered token per account
+  # no matter how many resends are requested; if it is rejected,
+  # discard_confirmation_token/1 removes just the new one, so the link the user
+  # already holds keeps working. Overlapping sends each touch only their own
+  # row or older ones, so any interleaving of successes and failures leaves the
+  # newest delivered token live.
   defp mint_confirmation_url(user, confirmation_url_fun) do
     {encoded_token, user_token} = UserToken.build_email_token(user, "confirm")
+    minted = Repo.insert!(user_token)
+    {confirmation_url_fun.(encoded_token), minted}
+  end
 
-    {:ok, _changes} =
-      Multi.new()
-      |> Multi.delete_all(:previous_tokens, UserToken.user_and_contexts_query(user, ["confirm"]))
-      |> Multi.insert(:token, user_token)
-      |> Repo.transaction()
+  # Delivery runs unlinked so mail latency never lands in the response, which
+  # also means a failed delivery has no caller to report to. Log it keyed on
+  # the user id, matching the reset path, before touching any tokens so a
+  # database problem can never hide the rejection.
+  defp deliver_confirmation_instructions(user, url, minted, deliver) do
+    case deliver.(user, url) do
+      {:ok, _} ->
+        settle_confirmation_tokens(minted)
 
-    confirmation_url_fun.(encoded_token)
+      {:error, reason} ->
+        Logger.error("confirmation mail delivery failed user_id=#{user.id} reason=#{inspect(reason)}")
+        discard_confirmation_token(minted)
+    end
+  end
+
+  # The minted token reached the mailer: every token minted before it is
+  # superseded. Tokens minted after it belong to sends still in flight and are
+  # left for those sends to settle or discard.
+  defp settle_confirmation_tokens(%UserToken{id: id, user_id: user_id}) do
+    Repo.delete_all(from(t in UserToken, where: t.user_id == ^user_id and t.context == "confirm" and t.id < ^id))
+    :ok
+  end
+
+  defp discard_confirmation_token(%UserToken{id: id}) do
+    Repo.delete_all(from(t in UserToken, where: t.id == ^id and t.context == "confirm"))
+    :ok
+  end
+
+  # Tests replace the delivery function through the process dictionary so a
+  # rejected send can be exercised without touching global mailer config. It
+  # is captured in the caller because the unlinked task gets a fresh
+  # dictionary.
+  defp confirmation_deliverer do
+    Process.get(:test_confirmation_deliverer, &UserNotifier.deliver_confirmation_instructions/2)
   end
 
   @doc """

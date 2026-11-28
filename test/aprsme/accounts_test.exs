@@ -541,7 +541,7 @@ defmodule Aprsme.AccountsTest do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
       end
 
-      settled = Repo.one!(confirm_tokens(user))
+      settled = newest_confirm_token_id(user)
 
       # Refused requests are reported exactly like accepted ones, and no new
       # token is minted.
@@ -549,7 +549,7 @@ defmodule Aprsme.AccountsTest do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, ip, &confirmation_url/1)
       end
 
-      assert Repo.one!(confirm_tokens(user)).id == settled.id
+      assert newest_confirm_token_id(user) == settled
     end
 
     test "the cooldown follows the address across sources" do
@@ -559,10 +559,10 @@ defmodule Aprsme.AccountsTest do
         assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
       end
 
-      settled = Repo.one!(confirm_tokens(user))
+      settled = newest_confirm_token_id(user)
 
       assert :ok = Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
-      assert Repo.one!(confirm_tokens(user)).id == settled.id
+      assert newest_confirm_token_id(user) == settled
     end
 
     test "the per-source budget refuses a client spraying many addresses" do
@@ -578,6 +578,109 @@ defmodule Aprsme.AccountsTest do
       fresh = unconfirmed_user_fixture()
       assert :ok = Accounts.resend_confirmation_instructions(fresh.email, ip, &confirmation_url/1)
       assert Repo.all(confirm_tokens(fresh)) == []
+    end
+
+    test "a rejected resend logs the failure and keeps the previously mailed link working" do
+      user = unconfirmed_user_fixture()
+
+      {:ok, _} =
+        Accounts.deliver_user_confirmation_instructions(user, fn token ->
+          Process.put(:mailed_token, token)
+          confirmation_url(token)
+        end)
+
+      mailed_token = Process.get(:mailed_token)
+      previous = Repo.one!(confirm_tokens(user))
+
+      Process.put(:test_confirmation_deliverer, fn _user, _url -> {:error, :rejected} end)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok =
+                   Accounts.resend_confirmation_instructions(user.email, unique_ip(), &confirmation_url/1)
+
+          # The delivery task is unlinked; poll until the discard lands.
+          assert_eventually(fn ->
+            case Repo.all(confirm_tokens(user)) do
+              [%{token: hash}] -> hash == previous.token
+              _pending -> false
+            end
+          end)
+        end)
+
+      assert log =~ "confirmation mail delivery failed user_id=#{user.id}"
+
+      # The link the user already had still confirms the account.
+      assert {:ok, confirmed} = Accounts.confirm_user(mailed_token)
+      assert confirmed.id == user.id
+    end
+
+    test "a rejected send leaves a token minted by a later successful send alone" do
+      user = unconfirmed_user_fixture()
+      ok_deliverer = fn _user, url -> {:ok, url} end
+
+      # Send A is rejected, but only after send B has minted and delivered its
+      # own token: A's rollback must not destroy B's link.
+      Process.put(:test_confirmation_deliverer, fn delivered_user, _url ->
+        Process.put(:test_confirmation_deliverer, ok_deliverer)
+
+        {:ok, _} =
+          Accounts.deliver_user_confirmation_instructions(delivered_user, fn token ->
+            Process.put(:mailed_token, token)
+            confirmation_url(token)
+          end)
+
+        {:error, :rejected}
+      end)
+
+      assert {:error, :rejected} = Accounts.deliver_user_confirmation_instructions(user, &confirmation_url/1)
+
+      assert [_only] = Repo.all(confirm_tokens(user))
+      assert {:ok, confirmed} = Accounts.confirm_user(Process.get(:mailed_token))
+      assert confirmed.id == user.id
+    end
+
+    test "overlapping rejected sends leave the previously delivered link working" do
+      user = unconfirmed_user_fixture()
+
+      {:ok, _} =
+        Accounts.deliver_user_confirmation_instructions(user, fn token ->
+          Process.put(:mailed_token, token)
+          confirmation_url(token)
+        end)
+
+      previous = Repo.one!(confirm_tokens(user))
+      reject = fn _user, _url -> {:error, :rejected} end
+
+      # Send A is still in flight when send B mints; both are rejected, B
+      # first. Neither undelivered token may be left as the only live one.
+      Process.put(:test_confirmation_deliverer, fn delivered_user, _url ->
+        Process.put(:test_confirmation_deliverer, reject)
+        {:error, :rejected} = Accounts.deliver_user_confirmation_instructions(delivered_user, &confirmation_url/1)
+        {:error, :rejected}
+      end)
+
+      assert {:error, :rejected} = Accounts.deliver_user_confirmation_instructions(user, &confirmation_url/1)
+
+      assert [%UserToken{token: hash}] = Repo.all(confirm_tokens(user))
+      assert hash == previous.token
+      assert {:ok, confirmed} = Accounts.confirm_user(Process.get(:mailed_token))
+      assert confirmed.id == user.id
+    end
+
+    test "a rejected unlinked send logs the failure and leaves no token behind" do
+      user = unconfirmed_user_fixture()
+      Process.put(:test_confirmation_deliverer, fn _user, _url -> {:error, :rejected} end)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert :ok = Accounts.start_user_confirmation(user, &confirmation_url/1)
+
+          # With no earlier token, discarding the rejected one leaves none.
+          assert_eventually(fn -> Repo.all(confirm_tokens(user)) == [] end)
+        end)
+
+      assert log =~ "confirmation mail delivery failed user_id=#{user.id}"
     end
   end
 
@@ -726,6 +829,24 @@ defmodule Aprsme.AccountsTest do
 
   defp confirm_tokens(user) do
     from(t in UserToken, where: t.user_id == ^user.id and t.context == "confirm")
+  end
+
+  # Deliveries settle in unlinked tasks, so older tokens may still be present
+  # while one is in flight; the newest id shows whether anything was minted.
+  defp newest_confirm_token_id(user) do
+    Repo.one!(from(t in confirm_tokens(user), select: max(t.id)))
+  end
+
+  # The confirmation delivery task is unlinked, so a test that needs its side
+  # effects polls until they land or the attempts run out.
+  defp assert_eventually(fun, attempts \\ 100)
+  defp assert_eventually(fun, 0), do: assert(fun.())
+
+  defp assert_eventually(fun, attempts) do
+    if !fun.() do
+      Process.sleep(10)
+      assert_eventually(fun, attempts - 1)
+    end
   end
 
   describe "purge_unconfirmed_users/0" do

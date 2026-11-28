@@ -2,6 +2,7 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
+  import Ecto.Query
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts.UserToken
@@ -33,7 +34,7 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
 
       assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "If your email is in our system"
 
-      assert Repo.get_by!(UserToken, user_id: user.id).context == "confirm"
+      assert [%UserToken{context: "confirm"}] = Repo.all(from(t in UserToken, where: t.user_id == ^user.id))
     end
 
     test "does not send confirmation token for unknown email", %{conn: conn} do
@@ -67,15 +68,21 @@ defmodule AprsmeWeb.UserConfirmationInstructionsLiveTest do
     test "repeated resends for one address are refused by the cooldown", %{conn: conn, user: user} do
       responses = for _ <- 1..@confirm_email_limit, do: response_for(conn, user.email)
 
-      settled = Repo.get_by!(UserToken, user_id: user.id, context: "confirm")
+      settled = newest_confirm_token_id(user)
 
       # Past the cooldown the response is unchanged, but no further token is
       # minted and no further mail is sent.
       refused = for _ <- 1..3, do: response_for(conn, user.email)
 
       assert [_single_response] = Enum.uniq(responses ++ refused)
-      assert Repo.get_by!(UserToken, user_id: user.id, context: "confirm").id == settled.id
+      assert newest_confirm_token_id(user) == settled
     end
+  end
+
+  # Deliveries settle in unlinked tasks, so older tokens may still be present
+  # while one is in flight; the newest id shows whether anything was minted.
+  defp newest_confirm_token_id(user) do
+    Repo.one!(from(t in UserToken, where: t.user_id == ^user.id and t.context == "confirm", select: max(t.id)))
   end
 
   defp resend(conn, email) do
