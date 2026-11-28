@@ -248,7 +248,17 @@ const setStoredTheme = (theme: string) => {
 
 // Apply initial theme from localStorage
 applyTheme(getStoredTheme());
-markActiveTheme(getStoredTheme());
+
+// The theme menu is not parsed when this module runs in <head>; mark the
+// stored choice once the DOM is ready and again after every LiveView
+// navigation rebuilds the menu.
+const markStoredTheme = () => markActiveTheme(getStoredTheme());
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", markStoredTheme);
+} else {
+  markStoredTheme();
+}
+window.addEventListener("phx:page-loading-stop", markStoredTheme);
 
 const colorSchemeQuery = window.matchMedia
   ? window.matchMedia("(prefers-color-scheme: dark)")
