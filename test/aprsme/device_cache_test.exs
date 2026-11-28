@@ -6,7 +6,12 @@ defmodule Aprsme.DeviceCacheTest do
 
   alias Aprsme.DeviceCache
 
-  setup do
+  setup tags do
+    # handle_info(:refresh_cache, _) reads the devices table before fetching
+    # upstream. Without its own sandbox owner that read borrows whatever shared
+    # owner another test left, which can see that test's fresh device rows (so
+    # no fetch and no warning) or exit mid-query.
+    Aprsme.DataCase.setup_sandbox(tags)
     pid = Process.whereis(DeviceCache)
 
     if pid do

@@ -25,8 +25,10 @@ ExUnit.start(
   capture_log: true,
   exclude: [:integration],
   # Only failing waits pay this timeout, and it also feeds render_async/2.
-  # The 100ms default is too tight for a loaded, fully parallel suite.
-  assert_receive_timeout: 500
+  # The 100ms default is too tight for a loaded, fully parallel suite, and 500ms
+  # still timed out channel replies and history replays when several suites
+  # shared one Postgres. Passing waits return as soon as the message lands.
+  assert_receive_timeout: 2_000
 )
 
 # Configure Mox. `Aprsme.PacketsBehaviour` was removed with the pipeline

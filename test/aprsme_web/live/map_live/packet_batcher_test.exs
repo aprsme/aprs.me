@@ -138,18 +138,16 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
           end
         end)
 
+      # Assert on the link, not a monitor. start_link has linked the batcher
+      # to this (exit-trapping) process before it returns, so the :EXIT always
+      # carries the real reason. Process.monitor/1 is an asynchronous signal:
+      # the parent's :DOWN, sent by a different process, can reach the batcher
+      # first, the batcher stops, and the monitor then reports :noproc.
       {:ok, batcher_pid} = PacketBatcher.start_link(parent)
-      ref = Process.monitor(batcher_pid)
 
-      # Kill the parent
       Process.exit(parent, :kill)
 
-      # Batcher should stop. Under CI load the monitor has been observed to
-      # report :noproc (the batcher was already gone), which still proves it
-      # stopped; any other reason would be a crash.
-      assert_receive {:DOWN, ^ref, :process, ^batcher_pid, reason}, 1000
-      assert reason in [:normal, :noproc]
-      refute Process.alive?(batcher_pid)
+      assert_receive {:EXIT, ^batcher_pid, :normal}
     end
   end
 

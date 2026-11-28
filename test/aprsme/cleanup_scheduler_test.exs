@@ -5,7 +5,11 @@ defmodule Aprsme.CleanupSchedulerTest do
 
   alias Aprsme.CleanupScheduler
 
-  setup do
+  # handle_info(:schedule_cleanup, _) runs PacketCleanupWorker, which hits the
+  # Repo. Without its own sandbox owner the test borrows whatever shared owner
+  # another test left behind and crashes when that owner exits mid-query.
+  setup tags do
+    Aprsme.DataCase.setup_sandbox(tags)
     original = Application.get_env(:aprsme, :cleanup_scheduler)
     on_exit(fn -> Application.put_env(:aprsme, :cleanup_scheduler, original || []) end)
     :ok

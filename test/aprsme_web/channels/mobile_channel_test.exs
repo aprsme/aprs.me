@@ -340,7 +340,7 @@ defmodule AprsmeWeb.MobileChannelTest do
               "west" => -96.3
             })
 
-          assert_reply ref, status, _, 500
+          assert_reply ref, status, _
           status
         end)
 
@@ -1385,7 +1385,7 @@ defmodule AprsmeWeb.MobileChannelTest do
         Enum.map(1..35, fn i ->
           bounds = Map.put(bounds, "north", 33.0 + i * 0.01)
           ref = push(socket, "subscribe_bounds", bounds)
-          assert_reply ref, status, _, 500
+          assert_reply ref, status, _
           status
         end)
 
@@ -1397,7 +1397,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       results =
         Enum.map(1..35, fn _i ->
           ref = push(socket, "search_callsign", %{"query" => "W5ISP"})
-          assert_reply ref, status, _, 500
+          assert_reply ref, status, _
           status
         end)
 
@@ -1408,7 +1408,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       results =
         Enum.map(1..35, fn i ->
           ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-#{i}"})
-          assert_reply ref, status, _, 500
+          assert_reply ref, status, _
           status
         end)
 
