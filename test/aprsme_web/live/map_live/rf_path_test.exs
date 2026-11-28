@@ -252,7 +252,7 @@ defmodule AprsmeWeb.MapLive.RfPathTest do
       # Set map bounds to a small area around Texas that excludes the outside station
       bounds = texas_bounds()
 
-      render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      render_hook(view, "update_map_state", %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5, "bounds" => bounds})
 
       # Now hover over a marker with a path that includes both inside and outside stations
       render_hook(view, "marker_hover_start", %{
@@ -274,7 +274,7 @@ defmodule AprsmeWeb.MapLive.RfPathTest do
       # Set very restrictive bounds that exclude both stations
       bounds = restrictive_bounds()
 
-      render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      render_hook(view, "update_map_state", %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5, "bounds" => bounds})
 
       # Hover with path containing stations outside these bounds
       render_hook(view, "marker_hover_start", %{

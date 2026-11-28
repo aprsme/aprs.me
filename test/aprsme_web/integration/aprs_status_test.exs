@@ -119,7 +119,11 @@ defmodule AprsmeWeb.Integration.AprsStatusTest do
       }
 
       # Should not crash when handling events without APRS connection
-      assert render_hook(view, "bounds_changed", bounds_params)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+             )
 
       render(view)
 

@@ -6,7 +6,6 @@ defmodule AprsmeWeb.MapLive.Navigation do
   import Phoenix.Component, only: [assign: 3]
 
   alias AprsmeWeb.Live.Shared.BoundsUtils
-  alias AprsmeWeb.Live.Shared.ParamUtils
   alias AprsmeWeb.Live.Shared.TrackedCallsign
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.UrlParams
@@ -69,24 +68,6 @@ defmodule AprsmeWeb.MapLive.Navigation do
       _ ->
         {map_center, map_zoom}
     end
-  end
-
-  @doc """
-  Handle callsign search with validation.
-  """
-  @spec handle_callsign_search(binary(), Socket.t()) :: {:noreply, Socket.t()}
-  def handle_callsign_search("", socket), do: {:noreply, socket}
-
-  def handle_callsign_search(callsign, socket) do
-    dispatch_callsign_search(ParamUtils.valid_callsign?(callsign), callsign, socket)
-  end
-
-  defp dispatch_callsign_search(true, callsign, socket) do
-    {:noreply, LiveView.push_navigate(socket, to: "/#{callsign}")}
-  end
-
-  defp dispatch_callsign_search(false, _callsign, socket) do
-    {:noreply, LiveView.put_flash(socket, :error, "Invalid callsign format")}
   end
 
   @doc """

@@ -103,7 +103,9 @@ defmodule AprsmeWeb.MapLive.MapDisplayTest do
       {:ok, view, _html} = live(conn, "/W5ABC?lat=33&lng=-96&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 10,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -119,7 +121,9 @@ defmodule AprsmeWeb.MapLive.MapDisplayTest do
       {:ok, view, _html} = live(conn, "/?lat=33&lng=-96&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 10,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -137,7 +141,9 @@ defmodule AprsmeWeb.MapLive.MapDisplayTest do
       {:ok, view, _html} = live(conn, "/W5LIVE-1?lat=33&lng=-96&z=9", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 9,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -166,7 +172,9 @@ defmodule AprsmeWeb.MapLive.MapDisplayTest do
       {:ok, view, _html} = live(conn, "/?lat=33&lng=-96&z=5", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 5,
         "bounds" => %{"north" => 36.0, "south" => 30.0, "east" => -93.0, "west" => -99.0}
       })
 

@@ -34,8 +34,8 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       assert render_hook(
                view,
-               "bounds_changed",
-               bounds_params
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
              )
 
       initial_packet = %{
@@ -88,8 +88,8 @@ defmodule AprsmeWeb.MapLive.MovementTest do
 
       assert render_hook(
                view,
-               "bounds_changed",
-               bounds_params
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 15})
              )
 
       Phoenix.LiveViewTest.render(view)

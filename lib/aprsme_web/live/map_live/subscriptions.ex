@@ -120,7 +120,6 @@ defmodule AprsmeWeb.MapLive.Subscriptions do
   defp _teardown_all_timers(socket) do
     _ = cancel_if_exists(socket.assigns[:buffer_timer])
     _ = cancel_if_exists(socket.assigns[:low_zoom_refresh_timer])
-    _ = cancel_if_exists(socket.assigns[:bounds_update_timer])
     _ = cancel_if_exists(socket.assigns[:hover_end_timer])
     _ = cancel_if_exists(socket.assigns[:cleanup_timer])
   end

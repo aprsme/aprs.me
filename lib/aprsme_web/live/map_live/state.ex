@@ -80,8 +80,6 @@ defmodule AprsmeWeb.MapLive.State do
       packet_age_threshold: packet_age_threshold,
       map_ready: false,
       historical_loaded: false,
-      bounds_update_timer: nil,
-      pending_bounds: nil,
       initial_bounds_loaded: false,
       historical_loading: false,
       loading_generation: 0,

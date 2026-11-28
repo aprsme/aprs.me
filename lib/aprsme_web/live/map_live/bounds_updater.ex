@@ -15,8 +15,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
   require Logger
 
-  @bounds_update_debounce_ms Application.compile_env(:aprsme, :bounds_update_debounce_ms, 400)
-
   # Maximum viewport area in square degrees. Aprsme.SpatialPubSub indexes
   # clients on a 1.0-degree grid, so a viewport's cell count is approximately
   # (north - south) * (east - west). The entire globe is 180° × 360° =
@@ -26,27 +24,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   @max_viewport_area_degrees 64_800.0
 
   @doc """
-  Main entry point for bounds updates from client events.
-  Delegates to debounce pipeline or processes immediately.
-  """
-  @spec handle_bounds_update(map(), Socket.t()) :: {:noreply, Socket.t()}
-  def handle_bounds_update(bounds, socket) do
-    case validate_bounds(bounds) do
-      {:ok, map_bounds} ->
-        if socket.assigns.historical_loading do
-          {:noreply, assign(socket, pending_bounds: map_bounds)}
-        else
-          handle_valid_bounds_update(map_bounds, socket)
-        end
-
-      :error ->
-        Logger.warning("Rejected invalid map bounds update")
-        {:noreply, socket}
-    end
-  end
-
-  @doc """
-  Process a pending bounds update from the debounce timer or from a forced initial load.
+  Process a bounds update queued by `update_map_state` as a `{:process_bounds_update, bounds}` message.
 
   This is the single funnel into the spatial subscription and the historical
   query, so it revalidates: an invalid payload leaves the socket — and the
@@ -56,7 +34,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
   def process_bounds_update(bounds, socket) do
     case validate_bounds(bounds) do
       {:ok, map_bounds} ->
-        # map_ready, update_map_state and bounds_changed can each queue a
+        # map_ready and update_map_state can each queue a
         # {:process_bounds_update, bounds} message before the first one is
         # processed, so send-time dedupe can't catch them. Drop repeats here
         # instead of re-running the whole historical load for identical bounds.
@@ -118,29 +96,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
     end
   end
 
-  # Schedule a debounced bounds update. Cancels any pending timer first.
-  @spec schedule_bounds_update(map(), Socket.t()) :: {:noreply, Socket.t()}
-  defp schedule_bounds_update(map_bounds, socket) do
-    if socket.assigns[:bounds_update_timer] do
-      case Process.cancel_timer(socket.assigns.bounds_update_timer) do
-        false ->
-          receive do
-            {:process_bounds_update, _} -> :ok
-          after
-            0 -> :ok
-          end
-
-        _ ->
-          :ok
-      end
-    end
-
-    socket = HistoricalLoader.cancel_pending_loads(socket)
-
-    timer_ref = Process.send_after(self(), {:process_bounds_update, map_bounds}, @bounds_update_debounce_ms)
-    {:noreply, assign(socket, bounds_update_timer: timer_ref, pending_bounds: map_bounds)}
-  end
-
   # --- Bounds validation -----------------------------------------------------
 
   @doc """
@@ -198,21 +153,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
 
   defp clamp_coordinate(value, lower, upper) do
     Aprsme.Bounds.clamp_coordinate(value, lower, upper)
-  end
-
-  defp handle_valid_bounds_update(map_bounds, socket) do
-    cond do
-      socket.assigns[:needs_initial_historical_load] ->
-        Logger.debug("Processing initial bounds update immediately (forced): #{inspect(map_bounds)}")
-        socket = process_bounds_update(map_bounds, socket)
-        {:noreply, socket}
-
-      BoundsUtils.compare_bounds(map_bounds, socket.assigns.map_bounds) ->
-        {:noreply, socket}
-
-      true ->
-        schedule_bounds_update(map_bounds, socket)
-    end
   end
 
   defp bounds_update_state(socket, map_bounds) do

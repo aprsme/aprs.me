@@ -178,6 +178,16 @@ defmodule AprsmeWeb.MapLive.DisplayManager do
   end
 
   @doc """
+  Check if a zoom change crosses from heat-map mode into marker mode. Only
+  this direction reloads history in `apply_zoom_change/3`; the downward
+  crossing redraws the heat map from the data already held.
+  """
+  @spec entering_marker_zoom?(integer(), integer()) :: boolean()
+  def entering_marker_zoom?(old_zoom, new_zoom) do
+    old_zoom <= @heat_map_max_zoom and new_zoom > @heat_map_max_zoom
+  end
+
+  @doc """
   Send heat map data for current bounds.
   """
   @spec send_heat_map_for_current_bounds(Socket.t()) :: Socket.t()

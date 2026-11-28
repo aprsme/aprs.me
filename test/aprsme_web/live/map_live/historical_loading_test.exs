@@ -55,7 +55,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       # Send map_ready event to trigger initialization
       assert render_hook(view, "map_ready", %{})
 
-      # Send bounds_changed event with NYC area bounds
+      # Send bounds update with NYC area bounds
       bounds = %{
         "north" => 40.9,
         "south" => 40.5,
@@ -63,7 +63,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.3
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => bounds
+             })
 
       # Verify the packets are in the database (queried directly, not through LV)
       recent_packets =
@@ -109,7 +113,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.3
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => bounds
+             })
 
       # Verify the old packet would be included with 6-hour window
       recent_packets =
@@ -164,7 +172,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -97.0
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => bounds
+             })
 
       # Both packets should be loaded since they're in the bounds
       recent_packets =
@@ -203,7 +215,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.5
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => bounds
+             })
 
       # At zoom level 5, the limit should be 100 packets
       # This is defined in HistoricalLoader's @zoom_packet_limits
@@ -249,8 +265,12 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.1
       }
 
-      # Send bounds_changed event
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      # Send bounds update
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 12,
+               "bounds" => bounds
+             })
 
       # Verify all packets would be included in the query
       recent_packets =
@@ -295,7 +315,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
       }
 
       # This should not cause an error, but bounds won't be processed
-      assert render_hook(view, "bounds_changed", %{"bounds" => invalid_bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => invalid_bounds
+             })
 
       # Since we can't check internal state, we verify the view is still functional
       # by sending valid bounds and checking it still works
@@ -306,7 +330,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.3
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => valid_bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
+               "bounds" => valid_bounds
+             })
     end
   end
 
@@ -334,7 +362,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoadingTest do
         "west" => -74.5
       }
 
-      assert render_hook(view, "bounds_changed", %{"bounds" => bounds})
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 8,
+               "bounds" => bounds
+             })
 
       render(view)
 

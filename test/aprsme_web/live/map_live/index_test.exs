@@ -21,7 +21,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert has_element?(view, "#aprs-map")
     end
 
-    test "handles bounds_changed event with float values", %{conn: conn} do
+    test "handles update_map_state bounds update with float values", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
       # Simulate JavaScript sending float values (the problematic case)
@@ -35,10 +35,14 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       }
 
       # This should not crash with ArgumentError: not a binary
-      assert render_hook(view, "bounds_changed", bounds_params)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+             )
     end
 
-    test "handles bounds_changed event with string values", %{conn: conn} do
+    test "handles update_map_state bounds update with string values", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
       # Simulate JavaScript sending string values (expected case)
@@ -51,10 +55,14 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         }
       }
 
-      assert render_hook(view, "bounds_changed", bounds_params)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+             )
     end
 
-    test "handles bounds_changed event with mixed value types", %{conn: conn} do
+    test "handles update_map_state bounds update with mixed value types", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
       # Test mixed types (float, string, integer)
@@ -71,7 +79,11 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         }
       }
 
-      assert render_hook(view, "bounds_changed", bounds_params)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+             )
     end
 
     test "loads historical packets when map is ready", %{conn: conn} do
@@ -234,7 +246,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
 
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 5,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -337,20 +351,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render_hook(view, "update_trail_duration", %{"trail_duration" => "2"})
     end
 
-    test "handles search_callsign event", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/")
-      assert render_hook(view, "search_callsign", %{"callsign" => "K1ABC"})
-    end
-
     test "handles toggle_slideover event", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
       assert render_hook(view, "toggle_slideover", %{})
-    end
-
-    test "handles set_slideover_state event", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/")
-      assert render_hook(view, "set_slideover_state", %{"open" => true})
-      assert render_hook(view, "set_slideover_state", %{"open" => false})
     end
 
     test "handles geolocation_error event", %{conn: conn} do
@@ -393,7 +396,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     test "rejects a non-finite longitude viewport without crashing", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
                "bounds" => %{"north" => 90.0, "south" => -90.0, "east" => 1.0e9, "west" => -1.0e9}
              })
 
@@ -403,15 +408,21 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     test "rejects out-of-range, non-numeric, and inverted bounds", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 60, "lng" => 5},
+               "zoom" => 5,
                "bounds" => %{"north" => 100.0, "south" => 20.0, "east" => 10.0, "west" => 0.0}
              })
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 0, "lng" => 0},
+               "zoom" => 5,
                "bounds" => %{"north" => "abc", "south" => 20.0, "east" => 10.0, "west" => 0.0}
              })
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 25, "lng" => 5},
+               "zoom" => 5,
                "bounds" => %{"north" => 20.0, "south" => 30.0, "east" => 10.0, "west" => 0.0}
              })
 
@@ -433,7 +444,9 @@ defmodule AprsmeWeb.MapLive.IndexTest do
     test "accepts a valid antimeridian viewport", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 25, "lng" => 0},
+               "zoom" => 5,
                "bounds" => %{"north" => 30.0, "south" => 20.0, "east" => -170.0, "west" => 170.0}
              })
 
@@ -690,10 +703,12 @@ defmodule AprsmeWeb.MapLive.IndexTest do
              })
     end
 
-    test "bounds_changed with very zoomed-in bounds", %{conn: conn} do
+    test "update_map_state with very zoomed-in bounds", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
 
-      assert render_hook(view, "bounds_changed", %{
+      assert render_hook(view, "update_map_state", %{
+               "center" => %{"lat" => 40.745, "lng" => -73.985},
+               "zoom" => 5,
                "bounds" => %{
                  "north" => 40.75,
                  "south" => 40.74,
@@ -1020,15 +1035,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert Process.alive?(view.pid)
     end
 
-    test "handles process_pending_bounds with no pending", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-      send(view.pid, {:process_pending_bounds})
-      # render/1 is a GenServer.call, so it queues behind the message just
-      # sent and settles it before the assertion below.
-      _ = render(view)
-      assert Process.alive?(view.pid)
-    end
-
     test "tracking a callsign then postgres_packet for the same callsign is processed", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/TRACKED1", on_error: :warn)
 
@@ -1116,7 +1122,12 @@ defmodule AprsmeWeb.MapLive.IndexTest do
         }
       }
 
-      assert render_hook(view, "bounds_changed", bounds_params)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+             )
+
       assert Process.alive?(view.pid)
     end
 
@@ -1200,17 +1211,6 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
 
-    test "search_callsign event is rate-limited", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/")
-
-      # Use empty string — no-op path that still goes through rate-limit check
-      Enum.each(1..35, fn _i ->
-        assert render_hook(view, "search_callsign", %{"callsign" => ""})
-      end)
-
-      assert render(view) =~ "aprs-map"
-    end
-
     test "update_trail_duration event is rate-limited", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
@@ -1233,7 +1233,7 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       assert render(view) =~ "aprs-map"
     end
 
-    test "bounds_changed event is NOT rate-limited (core UX event)", %{conn: conn} do
+    test "update_map_state bounds updates are NOT rate-limited (core UX event)", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/")
 
       # Bounds events fire frequently during map interaction — send a bunch
@@ -1247,7 +1247,11 @@ defmodule AprsmeWeb.MapLive.IndexTest do
           }
         }
 
-        assert render_hook(view, "bounds_changed", bounds_params)
+        assert render_hook(
+                 view,
+                 "update_map_state",
+                 Map.merge(bounds_params, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 5})
+               )
       end)
 
       assert render(view) =~ "aprs-map"

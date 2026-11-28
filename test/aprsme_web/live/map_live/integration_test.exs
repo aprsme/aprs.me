@@ -2,11 +2,10 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
-  import AprsmeWeb.TestHelpers, only: [wait_until: 1]
   import Phoenix.LiveViewTest
 
   describe "MapLive.Index with real packet data" do
-    test "renders a map with pre-existing packets and simulates bounds_changed", %{conn: conn} do
+    test "renders a map with pre-existing packets and simulates a bounds update", %{conn: conn} do
       # Seed some packets in the bounds we'll scroll to.
       now = DateTime.utc_now()
 
@@ -25,7 +24,7 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       {:ok, view, _html} = live(conn, "/?lat=40.0&lng=-74.0&z=11", on_error: :warn)
 
-      # Fire a bounds_changed event covering the seeded region.
+      # Fire a bounds update covering the seeded region.
       bounds = %{
         "bounds" => %{
           "north" => 41.0,
@@ -35,7 +34,12 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
         }
       }
 
-      assert render_hook(view, "bounds_changed", bounds)
+      assert render_hook(
+               view,
+               "update_map_state",
+               Map.merge(bounds, %{"center" => %{"lat" => 0, "lng" => 0}, "zoom" => 11})
+             )
+
       assert render_hook(view, "map_ready", %{})
 
       # Allow async historical loading to run.
@@ -82,7 +86,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
     test "spatial_packet arriving for an in-bounds callsign triggers display", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 12,
         "bounds" => %{
           "north" => 34.0,
           "south" => 32.0,
@@ -113,7 +119,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
     test "handles a batch of packets including out-of-bounds ones", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 12,
         "bounds" => %{
           "north" => 34.0,
           "south" => 32.0,
@@ -157,13 +165,11 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
   end
 
   describe "MapLive handle_event coverage for less-exercised events" do
-    test "popup_closed, set_slideover_state, request_geolocation, geolocation_error", %{conn: conn} do
+    test "popup_closed, request_geolocation, geolocation_error", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
       assert render_hook(view, "popup_closed", %{})
-      assert render_hook(view, "set_slideover_state", %{"open" => false})
-      assert render_hook(view, "set_slideover_state", %{"open" => true})
       assert render_hook(view, "request_geolocation", %{})
       assert render_hook(view, "geolocation_error", %{"error" => "denied"})
       assert render_hook(view, "toggle_slideover", %{})
@@ -181,11 +187,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
              })
 
       assert render_hook(view, "marker_hover_end", %{})
-    end
-
-    test "search_callsign with empty input no-ops", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-      assert render_hook(view, "search_callsign", %{"callsign" => "   "})
     end
 
     test "track_callsign with empty input clears tracking", %{conn: conn} do
@@ -289,6 +290,71 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
              })
     end
 
+    test "zoom threshold crossing starts a single historical load for the new bounds", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=5", on_error: :warn)
+      render_hook(view, "map_ready", %{})
+
+      # First bounds report runs the initial load; flush its queued
+      # {:process_bounds_update, bounds} message so loading_generation settles.
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 5,
+        "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
+      })
+
+      _ = render(view)
+
+      %{socket: %{assigns: assigns_before}} = :sys.get_state(view.pid)
+      generation_before = Map.get(assigns_before, :loading_generation, 0)
+
+      # Zooming 5 -> 9 crosses the heat-map threshold and arrives with new
+      # bounds: one load against the new bounds, not one stale-bounds load
+      # from apply_zoom_change plus a second from the bounds update.
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.2, "lng" => -96.1},
+        "zoom" => 9,
+        "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
+      })
+
+      _ = render(view)
+
+      %{socket: %{assigns: assigns_after}} = :sys.get_state(view.pid)
+      assert Map.get(assigns_after, :loading_generation, 0) == generation_before + 1
+    end
+
+    test "zooming down into heat-map mode loads history for the new bounds", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=9", on_error: :warn)
+      render_hook(view, "map_ready", %{})
+
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 9,
+        "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
+      })
+
+      _ = render(view)
+
+      %{socket: %{assigns: assigns_before}} = :sys.get_state(view.pid)
+      generation_before = Map.get(assigns_before, :loading_generation, 0)
+
+      # Zooming 9 -> 8 crosses into heat-map mode, which redraws from the
+      # history already held. The wider viewport must still get its own load,
+      # or the heat map misses every station outside the old bounds.
+      wider_bounds = %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
+
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 8,
+        "bounds" => wider_bounds
+      })
+
+      _ = render(view)
+
+      %{socket: %{assigns: assigns_after}} = :sys.get_state(view.pid)
+      assert Map.get(assigns_after, :loading_generation, 0) == generation_before + 1
+      assert assigns_after.map_bounds == %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+    end
+
     test "a pan after the first load trims markers instead of clearing them", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=5", on_error: :warn)
       render_hook(view, "map_ready", %{})
@@ -352,13 +418,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render(view) =~ "aprs-map"
     end
 
-    test ":initialize_replay message reaches handle_info_initialize_replay", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-      render_hook(view, "map_ready", %{})
-      send(view.pid, :initialize_replay)
-      assert render(view) =~ "aprs-map"
-    end
-
     test "{:load_rf_path_station_packets, _} message hits get_latest_packets_for_callsigns", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
       send(view.pid, {:load_rf_path_station_packets, ["FOO", "BAR"]})
@@ -408,12 +467,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       assert render(view) =~ "aprs-map"
     end
 
-    test "{:process_pending_bounds} message", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-      send(view.pid, {:process_pending_bounds})
-      assert render(view) =~ "aprs-map"
-    end
-
     test "Logger.debug-laden bounds-update path runs format strings at :debug level", %{conn: conn} do
       # The test config runs Logger at :debug, so these debug format strings are
       # evaluated without reconfiguring the global level — which is
@@ -426,7 +479,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # their string interpolations evaluated.
       send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 10,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -472,55 +527,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       # The handle_info DOWN handler should have spawned a new batcher.
       %{socket: %{assigns: %{batcher_pid: new_pid}}} = :sys.get_state(view.pid)
       assert is_pid(new_pid)
-    end
-
-    test "{:process_pending_bounds} with pending_bounds set triggers handle_bounds_update", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-      render_hook(view, "map_ready", %{})
-
-      :sys.replace_state(view.pid, fn channel_state ->
-        %{assigns: assigns} = channel_state.socket
-
-        %{
-          channel_state
-          | socket: %{
-              channel_state.socket
-              | assigns:
-                  assigns
-                  |> Map.put(:pending_bounds, %{north: 35.0, south: 31.0, east: -94.0, west: -98.0})
-                  |> Map.put(:historical_loading, false)
-            }
-        }
-      end)
-
-      send(view.pid, {:process_pending_bounds})
-      assert render(view) =~ "aprs-map"
-    end
-
-    test "stale bounds-update Logger.debug branch with :debug log level", %{conn: conn} do
-      # The test config runs Logger at :debug, so the stale-branch format string
-      # is evaluated without reconfiguring the global level.
-      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-
-      # The LV channel state nests the socket under :socket. Set pending_bounds
-      # via :sys.replace_state with that wrapper structure.
-      :sys.replace_state(view.pid, fn channel_state ->
-        %{assigns: assigns} = channel_state.socket
-
-        %{
-          channel_state
-          | socket: %{
-              channel_state.socket
-              | assigns: Map.put(assigns, :pending_bounds, %{north: 99.0, south: 0.0, east: 1.0, west: 0.0})
-            }
-        }
-      end)
-
-      # Send a different bounds — should hit the "stale" Logger.debug branch
-      # (line 1003 in index.ex), evaluating the format string at :debug level.
-      send(view.pid, {:process_bounds_update, %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}})
-
-      assert render(view) =~ "aprs-map"
     end
 
     test "tracked-callsign postgres_packet path with batcher_pid forced nil", %{conn: conn} do
@@ -754,7 +760,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=12", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 12,
         "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
       })
 
@@ -811,84 +819,6 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
 
       # Non-binary, non-numeric — to_float(_) → nil fallback.
       assert render_hook(view, "set_location", %{"lat" => %{"junk" => "shape"}, "lng" => :weird})
-    end
-
-    test "back-to-back bounds_changed events debounce: second cancels first pending timer", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=10", on_error: :warn)
-      render_hook(view, "map_ready", %{})
-
-      # The optimized startup path sends the initial bounds through the
-      # update_map_state payload instead of a separate bounds_changed event.
-      # Consume that forced initial bounds update so the debounce assertions
-      # below start from the post-initial-load state.
-      render_hook(view, "update_map_state", %{
-        "center" => %{"lat" => 33.0, "lng" => -96.0},
-        "zoom" => 10,
-        "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
-      })
-
-      # First bounds_changed schedules a debounce timer via BoundsUpdater.schedule_bounds_update.
-      render_hook(view, "bounds_changed", %{
-        "bounds" => %{"north" => 34.0, "south" => 32.0, "east" => -95.0, "west" => -97.0}
-      })
-
-      %{socket: %{assigns: first_assigns}} = :sys.get_state(view.pid)
-      first_timer = first_assigns.bounds_update_timer
-      assert is_reference(first_timer)
-      assert first_assigns.pending_bounds == %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
-
-      # Second bounds_changed, sent before the debounce window elapses, must
-      # cancel the first pending timer (schedule_bounds_update's
-      # Process.cancel_timer branch) and schedule a new one with the latest
-      # bounds, instead of processing both updates.
-      render_hook(view, "bounds_changed", %{
-        "bounds" => %{"north" => 35.0, "south" => 31.0, "east" => -94.0, "west" => -98.0}
-      })
-
-      %{socket: %{assigns: second_assigns}} = :sys.get_state(view.pid)
-      second_timer = second_assigns.bounds_update_timer
-      assert is_reference(second_timer)
-      assert second_timer != first_timer
-      assert second_assigns.pending_bounds == %{north: 35.0, south: 31.0, east: -94.0, west: -98.0}
-
-      # The first pending update must never have been applied to map_bounds —
-      # proof the debounce actually discarded it rather than processing both.
-      assert second_assigns.map_bounds != %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
-
-      # The debounce window is real elapsed time, so poll for the timer to fire
-      # instead of sleeping a guessed interval: this returns as soon as the
-      # update lands and only spends its budget if the test is really failing.
-      final_assigns =
-        wait_until(fn ->
-          %{socket: %{assigns: assigns}} = :sys.get_state(view.pid)
-          if is_nil(assigns.bounds_update_timer), do: assigns
-        end)
-
-      # Only the latest (second) bounds were applied.
-      assert final_assigns.map_bounds == %{north: 35.0, south: 31.0, east: -94.0, west: -98.0}
-      assert render(view) =~ "aprs-map"
-    end
-
-    test ":initialize_replay reschedules itself when map_bounds is nil", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/", on_error: :warn)
-      render_hook(view, "map_ready", %{})
-
-      # Force map_bounds to nil so handle_info_initialize_replay hits the
-      # else-branch (line 1042) that schedules :initialize_replay later.
-      :sys.replace_state(view.pid, fn channel_state ->
-        %{assigns: assigns} = channel_state.socket
-
-        %{
-          channel_state
-          | socket: %{
-              channel_state.socket
-              | assigns: assigns |> Map.put(:map_bounds, nil) |> Map.put(:historical_loaded, false)
-            }
-        }
-      end)
-
-      send(view.pid, :initialize_replay)
-      assert render(view) =~ "aprs-map"
     end
 
     test "process_bounds_update with out-of-bounds visible_packets exercises remove_markers_batch", %{conn: conn} do
@@ -1204,7 +1134,9 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
       {:ok, view, _html} = live(conn, "/?call=BATCH&lat=33.0&lng=-96.0&z=12", on_error: :warn)
       render_hook(view, "map_ready", %{})
 
-      render_hook(view, "bounds_changed", %{
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33, "lng" => -96},
+        "zoom" => 12,
         "bounds" => %{
           "north" => 34.0,
           "south" => 32.0,

@@ -21,6 +21,7 @@ defmodule AprsmeWeb.MapLive.Events do
   alias AprsmeWeb.MapLive.DisplayManager
   alias AprsmeWeb.MapLive.Navigation
   alias AprsmeWeb.MapLive.RfPath
+  alias AprsmeWeb.MapLive.Subscriptions
   alias AprsmeWeb.MapLive.UrlParams
   alias AprsmeWeb.Plugs.RateLimiter, as: RateLimiterPlug
   alias Phoenix.LiveView.Socket
@@ -303,28 +304,9 @@ defmodule AprsmeWeb.MapLive.Events do
     end
   end
 
-  @spec handle_search_callsign(String.t(), Socket.t()) :: {:noreply, Socket.t()}
-  def handle_search_callsign(callsign, socket) do
-    case check_event_rate(socket, "search_callsign", 30) do
-      :ok ->
-        callsign
-        |> String.trim()
-        |> String.upcase()
-        |> Navigation.handle_callsign_search(socket)
-
-      {:deny, _retry_after} ->
-        {:noreply, socket}
-    end
-  end
-
   @spec handle_toggle_slideover(Socket.t()) :: {:noreply, Socket.t()}
   def handle_toggle_slideover(socket) do
     {:noreply, assign(socket, slideover_open: !socket.assigns.slideover_open)}
-  end
-
-  @spec handle_set_slideover_state(boolean(), Socket.t()) :: {:noreply, Socket.t()}
-  def handle_set_slideover_state(open, socket) do
-    {:noreply, assign(socket, slideover_open: open)}
   end
 
   @spec handle_geolocation_error(String.t(), Socket.t()) :: {:noreply, Socket.t()}
@@ -351,7 +333,7 @@ defmodule AprsmeWeb.MapLive.Events do
     socket =
       if map_center != socket.assigns.map_center or zoom != socket.assigns.map_zoom do
         socket
-        |> update_map_state(map_center, zoom)
+        |> update_map_state(map_center, zoom, params)
         |> handle_url_update(lat, lng, zoom)
       else
         socket
@@ -423,12 +405,30 @@ defmodule AprsmeWeb.MapLive.Events do
     ParamUtils.clamp_zoom(zoom)
   end
 
-  defp update_map_state(socket, map_center, zoom) do
+  defp update_map_state(socket, map_center, zoom, params) do
     old_zoom = socket.assigns.map_zoom
 
     socket
+    |> maybe_assign_bounds_before_crossing(old_zoom, zoom, params)
     |> assign(map_center: map_center, map_zoom: zoom)
     |> DisplayManager.apply_zoom_change(old_zoom, zoom)
+  end
+
+  # Crossing up into marker mode loads history from map_bounds, so the new
+  # bounds must be assigned before apply_zoom_change. process_bounds_from_params
+  # then sees them already current and skips a duplicate load. Crossing down
+  # into heat-map mode loads nothing itself, so its bounds are left for
+  # process_bounds_from_params to load once against the new viewport.
+  defp maybe_assign_bounds_before_crossing(socket, old_zoom, zoom, params) do
+    with true <- DisplayManager.entering_marker_zoom?(old_zoom, zoom),
+         bounds when not is_nil(bounds) <- Map.get(params, "bounds"),
+         {:ok, map_bounds} <- BoundsUpdater.validate_bounds(bounds),
+         false <- BoundsUtils.compare_bounds(map_bounds, socket.assigns.map_bounds) do
+      Subscriptions.update_viewport(socket, map_bounds)
+      assign(socket, map_bounds: map_bounds)
+    else
+      _ -> socket
+    end
   end
 
   defp handle_url_update(socket, lat, lng, zoom) do

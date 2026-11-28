@@ -113,12 +113,6 @@ defmodule AprsmeWeb.MapLive.Index do
   # unroutable values are dropped before reaching an assign. Format
   # validation stays in the track-callsign form and the search box.
 
-  # Handle both bounds_changed and update_bounds events
-  @impl true
-  def handle_event(event, %{"bounds" => bounds}, socket) when event in ["bounds_changed", "update_bounds"] do
-    BoundsUpdater.handle_bounds_update(bounds, socket)
-  end
-
   @impl true
   def handle_event("locate_me", _params, socket), do: Events.handle_locate_me(socket)
 
@@ -162,15 +156,7 @@ defmodule AprsmeWeb.MapLive.Index do
     do: Events.handle_update_historical_hours(hours, socket)
 
   @impl true
-  def handle_event("search_callsign", %{"callsign" => callsign}, socket),
-    do: Events.handle_search_callsign(callsign, socket)
-
-  @impl true
   def handle_event("toggle_slideover", _params, socket), do: Events.handle_toggle_slideover(socket)
-
-  @impl true
-  def handle_event("set_slideover_state", %{"open" => open}, socket),
-    do: Events.handle_set_slideover_state(open, socket)
 
   @impl true
   def handle_event("geolocation_error", %{"error" => error}, socket), do: Events.handle_geolocation_error(error, socket)
@@ -382,8 +368,6 @@ defmodule AprsmeWeb.MapLive.Index do
   def handle_info({:process_bounds_update, map_bounds}, socket),
     do: handle_info_process_bounds_update(map_bounds, socket)
 
-  def handle_info(:initialize_replay, socket), do: handle_info_initialize_replay(socket)
-
   def handle_info(:cleanup_old_packets, socket), do: handle_cleanup_old_packets(socket)
 
   def handle_info(:reload_historical_packets, socket), do: handle_reload_historical_packets(socket)
@@ -446,16 +430,6 @@ defmodule AprsmeWeb.MapLive.Index do
     {:noreply, socket}
   end
 
-  def handle_info({:process_pending_bounds}, socket) do
-    if socket.assigns.pending_bounds && !socket.assigns.historical_loading do
-      bounds = socket.assigns.pending_bounds
-      socket = assign(socket, pending_bounds: nil)
-      BoundsUpdater.handle_bounds_update(bounds, socket)
-    else
-      {:noreply, socket}
-    end
-  end
-
   def handle_info({:load_historical_batch, batch_offset}, socket) do
     # For backward compatibility with old messages
     socket =
@@ -499,36 +473,7 @@ defmodule AprsmeWeb.MapLive.Index do
   end
 
   defp handle_info_process_bounds_update(map_bounds, socket) do
-    # Check if this is a stale update (newer bounds have been scheduled)
-    if socket.assigns[:pending_bounds] && socket.assigns.pending_bounds != map_bounds do
-      Logger.debug("Skipping stale bounds update, newer bounds pending")
-      {:noreply, socket}
-    else
-      # Clear the timer reference since we're processing this update
-      socket = assign(socket, bounds_update_timer: nil, pending_bounds: nil)
-
-      socket = BoundsUpdater.process_bounds_update(map_bounds, socket)
-      {:noreply, socket}
-    end
-  end
-
-  defp handle_info_initialize_replay(socket) do
-    if not socket.assigns.historical_loaded and socket.assigns.map_ready do
-      # Only proceed if we have actual map bounds - don't use world bounds
-      if socket.assigns.map_bounds do
-        # Use progressive loading for better performance
-        socket = HistoricalLoader.start_progressive_historical_loading(socket)
-        socket = assign(socket, historical_loaded: true)
-        {:noreply, socket}
-      else
-        # Wait a bit longer for map bounds to be available
-        # Increase delay to give client more time to send real bounds
-        Process.send_after(self(), :initialize_replay, 500)
-        {:noreply, socket}
-      end
-    else
-      {:noreply, socket}
-    end
+    {:noreply, BoundsUpdater.process_bounds_update(map_bounds, socket)}
   end
 
   @impl true

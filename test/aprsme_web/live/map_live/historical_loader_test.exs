@@ -37,7 +37,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       historical_packets: %{},
       loading_generation: 0,
       pending_batch_tasks: [],
-      pending_bounds: nil,
       tracked_callsign: "",
       # Production mounts always set this; the 9-10 final-batch trail re-send
       # reads it. Defaulting to now filters stored packets out of the trail.
@@ -293,19 +292,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       %{assigns: assigns} = result
       assert assigns.loading_batch == 1
       refute assigns.historical_loading
-    end
-
-    test "handles empty result with pending bounds set" do
-      socket =
-        load_socket(%{
-          pending_bounds: %{north: 1.0, south: 0.0, east: 1.0, west: 0.0}
-        })
-
-      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
-      %{assigns: assigns} = result
-      refute assigns.historical_loading
-      # process_pending_bounds is sent when loading completes with pending bounds.
-      assert_received {:process_pending_bounds}
     end
   end
 
@@ -621,25 +607,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       refute pushed_event?(result, "show_heat_map")
       # The next batch is scheduled via a timer.
       assert assigns.pending_batch_tasks != []
-    end
-  end
-
-  describe "finish_historical_loading with pending_bounds set" do
-    test "sends :process_pending_bounds when pending_bounds is non-nil" do
-      socket =
-        load_socket(%{
-          total_batches: 4,
-          pending_bounds: %{north: 1.0, south: 0.0, east: 1.0, west: 0.0}
-        })
-
-      # batch_offset 3 with limit-1500 (zoom 10) and batch_size 500 →
-      # packets_so_far = 3 * 500 = 1500 ≥ max → finish_historical_loading.
-      # The budget exit fires before any query, so no rows are needed.
-      result = HistoricalLoader.load_historical_batch(socket, 3, nil)
-      %{assigns: assigns} = result
-      refute assigns.historical_loading
-      # process_pending_bounds was sent.
-      assert_received {:process_pending_bounds}
     end
   end
 

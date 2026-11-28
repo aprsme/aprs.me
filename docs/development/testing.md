@@ -77,7 +77,7 @@ pure waiting) was the second-largest win here. Use, in order of preference:
 | a message to arrive | `assert_receive` (honours `assert_receive_timeout`, 500 ms) |
 | a process to die | `spawn_monitor/1` + `assert_receive {:DOWN, ...}` |
 | a `Process.send_after` timer inside the code under test | send that message yourself, then a barrier; or `AprsmeWeb.TestHelpers.wait_until/2` |
-| genuinely elapsed time (a TTL, a debounce) | a sleep is acceptable — say so in a comment, and prefer making the interval config-driven (see `:bounds_update_debounce_ms`) |
+| genuinely elapsed time (a TTL, a debounce) | a sleep is acceptable — say so in a comment, and prefer making the interval config-driven (see `:packets_live_flush_interval_ms`) |
 
 A local `Phoenix.PubSub.broadcast/3` dispatches to local subscribers
 synchronously in the *calling* process, so the message is already in the

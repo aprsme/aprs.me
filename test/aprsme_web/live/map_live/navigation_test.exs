@@ -65,30 +65,6 @@ defmodule AprsmeWeb.MapLive.NavigationTest do
     end
   end
 
-  describe "handle_callsign_search/2" do
-    test "empty string returns the socket untouched" do
-      socket = %Socket{assigns: %{__changed__: %{}}}
-      assert {:noreply, ^socket} = Navigation.handle_callsign_search("", socket)
-    end
-
-    test "invalid callsign puts a flash error" do
-      socket = %Socket{assigns: %{__changed__: %{}, flash: %{}}}
-      {:noreply, result} = Navigation.handle_callsign_search("HELLO WORLD", socket)
-      assert result.assigns.flash["error"] == "Invalid callsign format"
-    end
-
-    test "valid callsign triggers push_navigate" do
-      socket = %Socket{
-        assigns: %{__changed__: %{}, flash: %{}},
-        redirected: nil
-      }
-
-      {:noreply, result} = Navigation.handle_callsign_search("K5ABC-9", socket)
-      # push_navigate/2 sets the `redirected` field on the socket.
-      assert result.redirected
-    end
-  end
-
   describe "update_and_zoom_to_location/4" do
     test "sets map_center and map_zoom assigns, and pushes a zoom event" do
       socket = %Socket{assigns: %{__changed__: %{}, map_zoom: 8, tracked_callsign: ""}}

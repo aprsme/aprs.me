@@ -247,15 +247,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         )
 
         # Empty batch → we've drained the window; stop regardless of batch count.
-        socket =
-          socket
-          |> assign(:loading_batch, batch_offset + 1)
-          |> maybe_push_final_heat_map()
-          |> maybe_push_final_trail_line()
-          |> update_loading_status(true)
-
-        # Process any pending bounds update
-        handle_pending_bounds(socket, true)
+        socket
+        |> assign(:loading_batch, batch_offset + 1)
+        |> maybe_push_final_heat_map()
+        |> maybe_push_final_trail_line()
+        |> update_loading_status(true)
       end
     end
   end
@@ -350,7 +346,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     socket = maybe_schedule_next_batch(socket, batch_offset, is_final_batch)
 
-    handle_pending_bounds(socket, is_final_batch)
+    socket
   end
 
   defp process_loaded_packets(socket, historical_packets, packet_data_list, batch_offset, has_more) do
@@ -371,10 +367,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
 
     # Schedule the next batch if there's more to load. Batches run sequentially
     # because each inherits the :historical_cursor advanced by the previous one.
-    socket = maybe_schedule_next_batch(socket, batch_offset, is_final_batch)
-
-    # Process any pending bounds update if loading is complete
-    handle_pending_bounds(socket, is_final_batch)
+    maybe_schedule_next_batch(socket, batch_offset, is_final_batch)
   end
 
   defp maybe_schedule_next_batch(socket, _batch_offset, true), do: socket
@@ -500,13 +493,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
   defp update_loading_status(socket, true), do: assign(socket, :historical_loading, false)
   defp update_loading_status(socket, false), do: socket
 
-  defp handle_pending_bounds(%{assigns: %{pending_bounds: pending}} = socket, true) when not is_nil(pending) do
-    send(self(), {:process_pending_bounds})
-    socket
-  end
-
-  defp handle_pending_bounds(socket, _), do: socket
-
   # Consolidated zoom-based loading parameters
   @spec get_loading_params_for_zoom(integer()) :: {batch_size :: integer(), batch_count :: integer()}
   # Very zoomed in - load everything at once, minimal batches
@@ -541,13 +527,6 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
     socket
     |> assign(:historical_loading, false)
     |> assign(:loading_batch, socket.assigns.total_batches)
-    |> then(fn s ->
-      if s.assigns.pending_bounds do
-        send(self(), {:process_pending_bounds})
-      end
-
-      s
-    end)
   end
 
   # Low-zoom mode (zoom <= 8) relies on the final batch to push accumulated

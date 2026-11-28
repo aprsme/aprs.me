@@ -40,12 +40,6 @@ config :aprsme, AprsmeWeb.Endpoint,
 # Tests that simulate untrusted peers override the trusted_proxies via init/1 opts.
 config :aprsme, AprsmeWeb.Plugs.RemoteIp, trusted_proxies: ["127.0.0.0/8", "::1/128"]
 
-# The map's bounds debounce is real elapsed time that no barrier can shortcut,
-# so tests waiting for it pay it directly. 50 ms keeps the "a second event
-# arrives before the window elapses" behaviour comfortably testable while
-# cutting ~350 ms off every test that waits for the timer to fire.
-config :aprsme, :bounds_update_debounce_ms, 50
-
 # Disable cleanup scheduler in test environment
 config :aprsme, :cleanup_scheduler, enabled: false
 

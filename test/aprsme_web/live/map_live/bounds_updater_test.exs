@@ -21,8 +21,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
       historical_packets: %{},
       loading_generation: 0,
       pending_batch_tasks: [],
-      pending_bounds: nil,
-      bounds_update_timer: nil,
       tracked_callsign: "",
       historical_hours: "1",
       historical_loading: false,
@@ -52,8 +50,8 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
 
       result = BoundsUpdater.process_bounds_update(@bounds, socket)
 
-      # A duplicate {:process_bounds_update, bounds} message (map_ready,
-      # update_map_state and bounds_changed all race one in at startup) must
+      # A duplicate {:process_bounds_update, bounds} message (map_ready
+      # and update_map_state race one in at startup) must
       # not restart progressive historical loading.
       assert result.assigns.loading_generation == 3
       refute result.assigns.historical_loading
@@ -164,70 +162,6 @@ defmodule AprsmeWeb.MapLive.BoundsUpdaterTest do
       clamped = BoundsUpdater.clamp_bounds(%{north: 100.0, south: -100.0, east: 190.0, west: -190.0})
 
       assert clamped == %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
-    end
-  end
-
-  describe "handle_bounds_update/2 rejection" do
-    test "rejects invalid bounds and leaves the socket untouched" do
-      socket = build_socket(%{map_bounds: @bounds})
-
-      {:noreply, result} =
-        BoundsUpdater.handle_bounds_update(%{north: "abc", south: 20.0, east: -170.0, west: 170.0}, socket)
-
-      assert result == socket
-    end
-
-    test "collapses a viewport 360° wide or more to the whole world" do
-      # worldCopyJump clients zoomed way out send spans ≥ 360°; they subscribe
-      # to the whole world (the area cap) rather than being rejected.
-      socket = build_socket(%{map_bounds: @bounds})
-
-      {:noreply, result} =
-        BoundsUpdater.handle_bounds_update(%{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9}, socket)
-
-      assert result.assigns.pending_bounds == %{north: 90.0, south: -90.0, east: 180.0, west: -180.0}
-      # The debounce must not apply the new bounds yet.
-      assert result.assigns.map_bounds == @bounds
-      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
-    end
-
-    test "newest bounds win while historical loading is in flight" do
-      socket = build_socket(%{map_bounds: @bounds, historical_loading: true, pending_bounds: @bounds})
-      new_bounds = %{north: 35.0, south: 33.0, east: -94.0, west: -98.0}
-
-      {:noreply, result} = BoundsUpdater.handle_bounds_update(new_bounds, socket)
-
-      # The in-flight load keeps running against the old viewport; the
-      # {:process_pending_bounds} reload picks up the newest bounds when it
-      # finishes.
-      assert result.assigns.pending_bounds == new_bounds
-      assert result.assigns.map_bounds == @bounds
-      # No debounce is scheduled mid-load — the fallback path would also
-      # cancel the in-flight historical batches this branch protects.
-      assert result.assigns.bounds_update_timer == nil
-    end
-
-    test "accepts a valid viewport and schedules a debounced update" do
-      socket = build_socket(%{map_bounds: @bounds})
-      new_bounds = %{"north" => "34.5", "south" => "32.5", "east" => "-94.5", "west" => "-96.5"}
-
-      {:noreply, result} = BoundsUpdater.handle_bounds_update(new_bounds, socket)
-
-      assert is_reference(result.assigns.bounds_update_timer)
-      assert result.assigns.pending_bounds == %{north: 34.5, south: 32.5, east: -94.5, west: -96.5}
-      # The debounce must not apply the new bounds yet.
-      assert result.assigns.map_bounds == @bounds
-      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
-    end
-
-    test "accepts an antimeridian viewport" do
-      socket = build_socket(%{map_bounds: @bounds})
-
-      {:noreply, result} =
-        BoundsUpdater.handle_bounds_update(%{north: 30.0, south: 20.0, east: -170.0, west: 170.0}, socket)
-
-      assert result.assigns.pending_bounds == %{north: 30.0, south: 20.0, east: -170.0, west: 170.0}
-      _ = Process.cancel_timer(result.assigns.bounds_update_timer)
     end
   end
 
