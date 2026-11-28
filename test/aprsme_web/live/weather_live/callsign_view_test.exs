@@ -119,10 +119,10 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
   end
 
   describe "dew point" do
-    test "uses the Fahrenheit approximation on °F data", %{conn: conn} do
-      # 72.5°F at 55% RH → 72.5 - (100-55)*9/25 = 56.3°F. The Celsius form
-      # (÷5 instead of ×9/25) yields 63.5, so a numeric assertion on the
-      # history table catches a unit mix-up.
+    test "renders the Magnus dew point for °F data", %{conn: conn} do
+      # 72.5°F at 55% RH → Magnus gives 55.4°F. The old linear rule gave
+      # 56.3 and treating the °F reading as °C would give a wildly different
+      # value, so a numeric assertion on the history table catches both.
       packet_fixture(%{
         sender: "WXDEW-1",
         received_at: DateTime.utc_now(),
@@ -135,8 +135,8 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
 
       {:ok, _lv, html} = live(conn, ~p"/weather/WXDEW-1", on_error: :warn)
 
-      assert html =~ ">56.3<"
-      refute html =~ ">63.5<"
+      assert html =~ ">55.4<"
+      refute html =~ ">56.3<"
     end
   end
 

@@ -220,13 +220,21 @@ defmodule AprsmeWeb.WeatherLive.CallsignView do
     TimeHelpers.time_range(:last_two_days)
   end
 
-  defp calc_dew_point(temp, humidity) when is_number(temp) and is_number(humidity) do
-    # Stored temperatures are °F (format_temperature/2 converts from °F), so
-    # use the Fahrenheit form of the approximation: depression = (100-RH) * 9/25.
-    temp - (100 - humidity) * 9 / 25
+  @doc """
+  Dew point in °F from a °F temperature and relative humidity, via the Magnus
+  formula (a = 17.625, b = 243.04 °C). The old linear rule
+  `T - (100 - RH) * 9 / 25` was only honest above ~50% RH and overstated dew
+  point by up to ~19 °F in dry air.
+  """
+  @spec calc_dew_point(number(), number() | nil) :: float() | nil
+  def calc_dew_point(temp, humidity) when is_number(temp) and is_number(humidity) and humidity > 0 do
+    temp_c = (temp - 32) * 5 / 9
+    gamma = :math.log(humidity / 100) + 17.625 * temp_c / (243.04 + temp_c)
+    dew_c = 243.04 * gamma / (17.625 - gamma)
+    dew_c * 9 / 5 + 32
   end
 
-  defp calc_dew_point(_, _), do: nil
+  def calc_dew_point(_, _), do: nil
 
   defp convert_weather_history_to_json(weather_history, locale) do
     weather_history
