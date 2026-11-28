@@ -83,7 +83,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     build_packet_data(packet, false, "en")
   end
 
-  defp build_minimal_packet_data(packet, is_most_recent, has_weather) do
+  defp build_minimal_packet_data(packet, is_most_recent, has_weather, locale) do
     # Build minimal packet data without calling expensive build_packet_data
     {lat, lon, _} = get_coordinates(packet)
 
@@ -115,9 +115,9 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       }
 
       if is_most_recent do
-        Map.put(packet_data, "popup", build_simple_popup(packet, has_weather))
+        Map.put(packet_data, "popup", build_simple_popup(packet, has_weather, locale))
       else
-        Map.merge(packet_data, build_lazy_popup_data(packet, has_weather))
+        Map.merge(packet_data, build_lazy_popup_data(packet, has_weather, locale))
       end
     else
       # Log invalid coordinates for debugging
@@ -139,8 +139,8 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   Build packet data list for historical display.
   Moved from historical_loader.ex.
   """
-  @spec build_packet_data_list(list()) :: list()
-  def build_packet_data_list(historical_packets) do
+  @spec build_packet_data_list(list(), String.t()) :: list()
+  def build_packet_data_list(historical_packets, locale \\ "en") do
     # Group by display name so objects/items are grouped by their name, not sender
     grouped_packets =
       Enum.group_by(historical_packets, fn packet ->
@@ -166,7 +166,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
 
           # Always include the selected packet
           has_weather = MapSet.member?(weather_callsigns, String.upcase(callsign))
-          most_recent_data = build_minimal_packet_data(selected_packet, true, has_weather)
+          most_recent_data = build_minimal_packet_data(selected_packet, true, has_weather, locale)
 
           # Get coordinates of selected packet for distance filtering
           {most_recent_lat, most_recent_lon, _} = get_coordinates(selected_packet)
@@ -176,7 +176,7 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
             filter_historical_by_distance(historical, most_recent_lat, most_recent_lon)
 
           # Build data for remaining historical packets
-          historical_data = build_historical_packet_data(filtered_historical, has_weather)
+          historical_data = build_historical_packet_data(filtered_historical, has_weather, locale)
 
           # Sort chronologically (oldest first) within the group for proper trail drawing
           group_packets = Enum.filter([most_recent_data | historical_data], & &1)
@@ -186,15 +186,15 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     |> Enum.filter(& &1)
   end
 
-  @spec build_simple_popup(map(), boolean()) :: String.t()
-  defp build_simple_popup(packet, has_weather) do
+  @spec build_simple_popup(map(), boolean(), String.t()) :: String.t()
+  defp build_simple_popup(packet, has_weather, locale) do
     packet
-    |> build_simple_popup_data()
+    |> build_simple_popup_data(locale)
     |> Map.put(:weather_link, has_weather || SharedPacketUtils.has_weather_data?(packet))
     |> render_popup()
   end
 
-  defp build_lazy_popup_data(packet, has_weather) do
+  defp build_lazy_popup_data(packet, has_weather, locale) do
     is_weather = SharedPacketUtils.has_weather_data?(packet)
 
     popup_data = %{
@@ -203,54 +203,31 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     }
 
     if is_weather do
-      Map.merge(popup_data, %{
-        "temperature" => get_weather_field(packet, :temperature),
-        "temp_unit" => "°F",
-        "humidity" => get_weather_field(packet, :humidity),
-        "wind_direction" => get_weather_field(packet, :wind_direction),
-        "wind_speed" => get_weather_field(packet, :wind_speed),
-        "wind_unit" => "mph",
-        "wind_gust" => get_weather_field(packet, :wind_gust),
-        "gust_unit" => "mph",
-        "pressure" => get_weather_field(packet, :pressure),
-        "rain_1h" => get_weather_field(packet, :rain_1h),
-        "rain_24h" => get_weather_field(packet, :rain_24h),
-        "rain_since_midnight" => get_weather_field(packet, :rain_since_midnight),
-        "rain_1h_unit" => "in",
-        "rain_24h_unit" => "in",
-        "rain_since_midnight_unit" => "in"
-      })
+      weather =
+        packet
+        |> weather_fields(locale)
+        |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
+
+      Map.merge(popup_data, weather)
     else
       popup_data
     end
   end
 
-  defp build_simple_popup_data(packet) do
+  defp build_simple_popup_data(packet, locale) do
     is_weather = SharedPacketUtils.has_weather_data?(packet)
 
     if is_weather do
-      %{
-        callsign: display_name(packet),
-        comment: nil,
-        timestamp_dt: get_packet_received_at(packet),
-        cache_buster: System.system_time(:millisecond),
-        weather: true,
-        temperature: get_weather_field(packet, :temperature),
-        temp_unit: "°F",
-        humidity: get_weather_field(packet, :humidity),
-        wind_direction: get_weather_field(packet, :wind_direction),
-        wind_speed: get_weather_field(packet, :wind_speed),
-        wind_unit: "mph",
-        wind_gust: get_weather_field(packet, :wind_gust),
-        gust_unit: "mph",
-        pressure: get_weather_field(packet, :pressure),
-        rain_1h: get_weather_field(packet, :rain_1h),
-        rain_24h: get_weather_field(packet, :rain_24h),
-        rain_since_midnight: get_weather_field(packet, :rain_since_midnight),
-        rain_1h_unit: "in",
-        rain_24h_unit: "in",
-        rain_since_midnight_unit: "in"
-      }
+      Map.merge(
+        %{
+          callsign: display_name(packet),
+          comment: nil,
+          timestamp_dt: get_packet_received_at(packet),
+          cache_buster: System.system_time(:millisecond),
+          weather: true
+        },
+        weather_fields(packet, locale)
+      )
     else
       raw_comment = get_packet_field(packet, :comment, "")
       clean_comment = Aprsme.EncodingUtils.sanitize_comment(raw_comment)
@@ -382,29 +359,35 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     timestamp_dt = TimeHelpers.to_datetime(received_at)
     cache_buster = System.system_time(:millisecond)
 
-    # Get weather data and convert units based on locale
-    temperature_raw = get_weather_field(packet, :temperature)
-    wind_speed_raw = get_weather_field(packet, :wind_speed)
-    wind_gust_raw = get_weather_field(packet, :wind_gust)
-    rain_1h_raw = get_weather_field(packet, :rain_1h)
-    rain_24h_raw = get_weather_field(packet, :rain_24h)
-    rain_since_midnight_raw = get_weather_field(packet, :rain_since_midnight)
-
-    # Convert units if the values are numbers
-    {temperature, temp_unit} = convert_temperature(temperature_raw, locale)
-    {wind_speed, wind_unit} = convert_wind_speed(wind_speed_raw, locale)
-    {wind_gust, gust_unit} = convert_wind_speed(wind_gust_raw, locale)
-    {rain_1h, rain_1h_unit} = convert_rain(rain_1h_raw, locale)
-    {rain_24h, rain_24h_unit} = convert_rain(rain_24h_raw, locale)
-    {rain_since_midnight, rain_since_midnight_unit} = convert_rain(rain_since_midnight_raw, locale)
-
     %{
       callsign: sender,
       comment: nil,
       timestamp_dt: timestamp_dt,
       cache_buster: cache_buster,
       weather: true,
-      weather_link: true,
+      weather_link: true
+    }
+    |> Map.merge(weather_fields(packet, locale))
+    |> PopupComponent.popup()
+    |> Safe.to_iodata()
+    |> IO.iodata_to_binary()
+  end
+
+  # The one place weather units are read and converted for a locale. Every
+  # popup builder (live HTML, historical simple popup, historical lazy popup
+  # data) merges this map so a metric visitor never sees imperial units on
+  # any path.
+  defp weather_fields(packet, locale) do
+    {temperature, temp_unit} = convert_temperature(get_weather_field(packet, :temperature), locale)
+    {wind_speed, wind_unit} = convert_wind_speed(get_weather_field(packet, :wind_speed), locale)
+    {wind_gust, gust_unit} = convert_wind_speed(get_weather_field(packet, :wind_gust), locale)
+    {rain_1h, rain_1h_unit} = convert_rain(get_weather_field(packet, :rain_1h), locale)
+    {rain_24h, rain_24h_unit} = convert_rain(get_weather_field(packet, :rain_24h), locale)
+
+    {rain_since_midnight, rain_since_midnight_unit} =
+      convert_rain(get_weather_field(packet, :rain_since_midnight), locale)
+
+    %{
       temperature: temperature,
       temp_unit: temp_unit,
       humidity: get_weather_field(packet, :humidity),
@@ -421,9 +404,6 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
       rain_24h_unit: rain_24h_unit,
       rain_since_midnight_unit: rain_since_midnight_unit
     }
-    |> PopupComponent.popup()
-    |> Safe.to_iodata()
-    |> IO.iodata_to_binary()
   end
 
   @spec build_packet_result(
@@ -659,9 +639,9 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     end
   end
 
-  defp build_historical_packet_data(filtered_historical, has_weather) do
+  defp build_historical_packet_data(filtered_historical, has_weather, locale) do
     filtered_historical
-    |> Enum.map(fn packet -> build_minimal_packet_data(packet, false, has_weather) end)
+    |> Enum.map(fn packet -> build_minimal_packet_data(packet, false, has_weather, locale) end)
     |> Enum.filter(& &1)
   end
 

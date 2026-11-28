@@ -413,7 +413,8 @@ defmodule AprsmeWeb.MapLive.Index do
     socket =
       if Enum.any?(station_packets) do
         # Build packet data for the RF path stations
-        packet_data_list = DataBuilder.build_packet_data_list(station_packets)
+        packet_data_list =
+          DataBuilder.build_packet_data_list(station_packets, Map.get(socket.assigns, :locale, "en"))
 
         # Send these packets to the frontend
         DisplayManager.add_markers_if_any(socket, packet_data_list)

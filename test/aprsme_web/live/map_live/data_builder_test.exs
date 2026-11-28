@@ -349,5 +349,89 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
       assert popup =~ "X3234025"
       refute popup =~ "WA0YMH-2"
     end
+
+    test "historical weather popups convert units for a metric locale" do
+      now = DateTime.utc_now()
+
+      base = %{
+        sender: "K5GVL-10",
+        base_callsign: "K5GVL",
+        ssid: "10",
+        symbol_table_id: "/",
+        symbol_code: "_",
+        comment: "wx",
+        path: "WIDE1-1",
+        temperature: 72.0,
+        wind_speed: 10.0,
+        rain_1h: 0.5
+      }
+
+      newest = Map.merge(base, %{id: Ecto.UUID.generate(), lat: 33.1, lon: -96.5, received_at: now})
+
+      older =
+        Map.merge(base, %{
+          id: Ecto.UUID.generate(),
+          lat: 33.101,
+          lon: -96.5,
+          received_at: DateTime.shift(now, minute: -5)
+        })
+
+      results = DataBuilder.build_packet_data_list([newest, older], "de")
+      current = Enum.find(results, & &1["is_most_recent_for_callsign"])
+      historical = Enum.find(results, &(not &1["is_most_recent_for_callsign"]))
+
+      # Lazy popup data (the historical marker) carries converted units.
+      assert historical["temp_unit"] == "°C"
+      assert historical["wind_unit"] == "km/h"
+      assert historical["rain_1h_unit"] == "mm"
+      assert_in_delta historical["temperature"], 22.2, 0.1
+      assert_in_delta historical["wind_speed"], 16.1, 0.1
+      assert_in_delta historical["rain_1h"], 12.7, 0.1
+
+      # The most-recent marker's rendered popup matches the same locale.
+      assert current["popup"] =~ "°C"
+      refute current["popup"] =~ "°F"
+    end
+
+    test "historical weather popups keep imperial units for an imperial locale" do
+      now = DateTime.utc_now()
+
+      base = %{
+        sender: "K5GVL-10",
+        base_callsign: "K5GVL",
+        ssid: "10",
+        symbol_table_id: "/",
+        symbol_code: "_",
+        comment: "wx",
+        path: "WIDE1-1",
+        temperature: 72.0,
+        wind_speed: 10.0,
+        rain_1h: 0.5
+      }
+
+      newest = Map.merge(base, %{id: Ecto.UUID.generate(), lat: 33.1, lon: -96.5, received_at: now})
+
+      older =
+        Map.merge(base, %{
+          id: Ecto.UUID.generate(),
+          lat: 33.101,
+          lon: -96.5,
+          received_at: DateTime.shift(now, minute: -5)
+        })
+
+      results = DataBuilder.build_packet_data_list([newest, older], "en")
+      current = Enum.find(results, & &1["is_most_recent_for_callsign"])
+      historical = Enum.find(results, &(not &1["is_most_recent_for_callsign"]))
+
+      assert historical["temp_unit"] == "°F"
+      assert historical["wind_unit"] == "mph"
+      assert historical["rain_1h_unit"] == "in"
+      assert historical["temperature"] == 72.0
+      assert historical["wind_speed"] == 10.0
+      assert historical["rain_1h"] == 0.5
+
+      assert current["popup"] =~ "°F"
+      refute current["popup"] =~ "°C"
+    end
   end
 end

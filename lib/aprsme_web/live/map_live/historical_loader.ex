@@ -221,7 +221,7 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
               )
             end
 
-            DataBuilder.build_packet_data_list(valid_packets)
+            DataBuilder.build_packet_data_list(valid_packets, Map.get(socket.assigns, :locale, "en"))
           rescue
             e ->
               Logger.error("Error building packet data list: #{inspect(e)}")
