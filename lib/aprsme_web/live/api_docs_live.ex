@@ -183,7 +183,7 @@ defmodule AprsmeWeb.ApiDocsLive do
       "longitude": -122.0,
       "course": 90,
       "speed": 35.5,
-      "altitude": 152.4
+      "altitude": 500.0
     },
     "symbol": {
       "code": ">",
@@ -276,11 +276,17 @@ defmodule AprsmeWeb.ApiDocsLive do
 }|
 
   defp weather_error_param_json, do: ~s|{
-  "error": "Missing required parameter: lat"
+  "error": {
+    "message": "Missing required parameter: lat",
+    "code": "generic_error"
+  }
 }|
 
   defp weather_error_invalid_json, do: ~s|{
-  "error": "Invalid latitude: must be a number between -90 and 90"
+  "error": {
+    "message": "Invalid latitude: must be between -90 and 90",
+    "code": "generic_error"
+  }
 }|
 
   @impl true
@@ -616,6 +622,43 @@ defmodule AprsmeWeb.ApiDocsLive do
                     </td>
                   </tr>
                   <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      position.latitude
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Latitude in degrees</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      position.longitude
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Longitude in degrees</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      position.course
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">integer</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
+                      Direction of travel in degrees (0-359)
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      position.speed
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Speed in knots</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      position.altitude
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Altitude in feet</td>
+                  </tr>
+                  <tr>
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">symbol</td>
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">object</td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
@@ -627,6 +670,75 @@ defmodule AprsmeWeb.ApiDocsLive do
                     <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">object</td>
                     <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
                       Weather data if present (temperature, humidity, wind, etc.)
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.temperature
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Temperature in °F</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.humidity
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Relative humidity in percent</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.wind_speed
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Wind speed in mph</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.wind_direction
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">integer</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Wind direction in degrees</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.wind_gust
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Wind gust in mph</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.pressure
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">Barometric pressure in hPa</td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.rain_1h
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
+                      Rain in the last hour, in inches
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.rain_24h
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
+                      Rain in the last 24 hours, in inches
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400 font-mono">
+                      weather.rain_since_midnight
+                    </td>
+                    <td class="whitespace-nowrap px-3 py-4 text-sm text-gray-500 dark:text-gray-400">float</td>
+                    <td class="px-3 py-4 text-sm text-gray-500 dark:text-gray-400">
+                      Rain since midnight, in inches
                     </td>
                   </tr>
                   <tr>

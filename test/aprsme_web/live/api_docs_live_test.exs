@@ -311,6 +311,43 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       refute Enum.any?(messages, &match?({:call_api, _}, &1))
     end
 
+    test "the documented weather error bodies match the real responses", %{conn: conn} do
+      missing_lat =
+        conn
+        |> get(~p"/api/v1/weather/nearby", %{"lon" => "-96.0"})
+        |> json_response(400)
+
+      invalid_lat =
+        conn
+        |> get(~p"/api/v1/weather/nearby", %{"lat" => "999", "lon" => "-96.0", "radius" => "25"})
+        |> json_response(422)
+
+      {:ok, _lv, html} = live(conn, ~p"/api", on_error: :warn)
+
+      # The endpoint renders a nested error object, so the docs must show the
+      # same shape and the same messages, not a bare string. Decode every
+      # rendered example block as JSON and compare structurally, so the check
+      # does not depend on how the highlighter or the HTML renderer treats the
+      # whitespace between tokens.
+      documented =
+        html
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("pre code")
+        |> Enum.map(&LazyHTML.text/1)
+        |> Enum.flat_map(fn text ->
+          case Jason.decode(text) do
+            {:ok, decoded} -> [decoded]
+            {:error, _} -> []
+          end
+        end)
+
+      for body <- [missing_lat, invalid_lat] do
+        assert %{"error" => %{"message" => message, "code" => code}} = body
+        assert is_binary(message) and is_binary(code)
+        assert body in documented
+      end
+    end
+
     test "the tester returns the same body as the endpoint for an old packet and an object name",
          %{conn: conn} do
       # 45 days old: outside the 30-day window the panel used to apply but
