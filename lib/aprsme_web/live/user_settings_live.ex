@@ -227,6 +227,17 @@ defmodule AprsmeWeb.UserSettingsLive do
                 </button>
               </div>
             </.simple_form>
+
+            <%= if @current_user.callsign not in [nil, ""] do %>
+              <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+                <.link
+                  navigate={~p"/info/#{@current_user.callsign}"}
+                  class="font-semibold text-indigo-600 hover:text-indigo-500 dark:text-indigo-400 dark:hover:text-indigo-300"
+                >
+                  View your station's info page
+                </.link>
+              </p>
+            <% end %>
           </div>
 
           <!-- Change Password Section -->

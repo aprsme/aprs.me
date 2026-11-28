@@ -12,6 +12,8 @@ defmodule AprsmeWeb.MapLive.Controls do
 
   import AprsmeWeb.TimeHelpers, only: [time_ago_in_words: 1]
 
+  alias AprsmeWeb.Live.Shared.ParamUtils
+
   @doc "Locate-me button pushed by the Geolocation client hook."
   def locate_button(assigns) do
     ~H"""
@@ -271,6 +273,18 @@ defmodule AprsmeWeb.MapLive.Controls do
                   </div>
                 <% end %>
               </form>
+
+              <%= if own_callsign(@current_user) && @tracked_callsign != @current_user.callsign do %>
+                <button
+                  type="button"
+                  phx-click="track_callsign"
+                  phx-value-callsign={@current_user.callsign}
+                  id="track-own-station"
+                  class="mt-2 flex w-full items-center justify-center gap-1.5 rounded-md bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-300 dark:hover:bg-indigo-500/20"
+                >
+                  {gettext("Track my station: %{callsign}", callsign: @current_user.callsign)}
+                </button>
+              <% end %>
             </div>
 
             <!-- Other SSIDs -->
@@ -464,4 +478,15 @@ defmodule AprsmeWeb.MapLive.Controls do
     </div>
     """
   end
+
+  # The user's own station chip only renders for a signed-in user with a
+  # callsign on file that the track_callsign handler will accept. Registration
+  # allows some 7-char callsigns (e.g. DL25ABC) that fail the AX.25 gate the
+  # handler applies, so showing the chip for those would offer a click that
+  # only flashes "Invalid callsign format".
+  defp own_callsign(%{callsign: callsign}) when is_binary(callsign) do
+    ParamUtils.valid_callsign?(String.upcase(String.trim(callsign)))
+  end
+
+  defp own_callsign(_user), do: false
 end

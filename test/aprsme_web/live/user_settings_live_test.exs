@@ -2,6 +2,7 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
+  import Ecto.Query
   import Phoenix.LiveViewTest
 
   alias Aprsme.Accounts
@@ -33,6 +34,22 @@ defmodule AprsmeWeb.UserSettingsLiveTest do
       assert html =~ "Change Email"
       assert html =~ "Change Callsign"
       assert html =~ "Change Password"
+    end
+
+    test "links to the user's station info page when a callsign is on file", %{conn: conn, user: user} do
+      {:ok, _lv, html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      assert html =~ ~s(href="/info/#{user.callsign}")
+    end
+
+    test "hides the station info link when the user has no callsign", %{conn: conn, user: user} do
+      # The changeset requires a callsign, so blank it at the DB level to model
+      # a user who has no callsign on file.
+      Aprsme.Repo.update_all(from(u in User, where: u.id == ^user.id), set: [callsign: ""])
+
+      {:ok, _lv, html} = live(conn, ~p"/users/settings", on_error: :warn)
+
+      refute html =~ ~s(href="/info/")
     end
 
     test "does not show validation errors on initial load", %{conn: conn} do

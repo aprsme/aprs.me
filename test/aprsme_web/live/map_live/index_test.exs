@@ -1,7 +1,9 @@
 defmodule AprsmeWeb.MapLive.IndexTest do
   use AprsmeWeb.ConnCase, async: true
 
+  import Aprsme.AccountsFixtures
   import Aprsme.PacketsFixtures
+  import Ecto.Query
   import Phoenix.ConnTest, except: [build_conn: 0]
   import Phoenix.LiveViewTest
 
@@ -698,6 +700,65 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       for hrs <- ["1", "2", "6", "12", "24"] do
         assert render_hook(view, "update_historical_hours", %{"historical_hours" => hrs})
       end
+    end
+
+    test "signed-in user with callsign sees the track-my-station chip", %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      assert has_element?(view, "#track-own-station")
+      assert render(view) =~ user.callsign
+    end
+
+    test "clicking track-my-station starts tracking the user's callsign", %{conn: conn} do
+      user = user_fixture()
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      html =
+        view
+        |> element("#track-own-station")
+        |> render_click()
+
+      assert html =~ "Tracking:"
+      assert html =~ user.callsign
+      refute html =~ "track-own-station"
+    end
+
+    test "signed-in user without a callsign sees no track-my-station chip", %{conn: conn} do
+      user = user_fixture()
+
+      # The changeset requires a callsign, so blank it at the DB level to model
+      # a user who has no callsign on file.
+      Aprsme.Repo.update_all(
+        from(u in Aprsme.Accounts.User, where: u.id == ^user.id),
+        set: [callsign: ""]
+      )
+
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      refute has_element?(view, "#track-own-station")
+    end
+
+    test "user whose callsign fails the AX.25 track gate sees no track-my-station chip", %{conn: conn} do
+      # Registration accepts 7-char callsigns like DL25ABC, but the
+      # track_callsign handler rejects anything over 6 chars, so the chip
+      # must not offer a click that can only fail.
+      user = user_fixture(%{callsign: "DL25ABC"})
+      assert user.callsign == "DL25ABC"
+
+      conn = log_in_user(conn, user)
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      refute has_element?(view, "#track-own-station")
+    end
+
+    test "anonymous visitor sees no track-my-station chip", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      refute has_element?(view, "#track-own-station")
     end
   end
 
