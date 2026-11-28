@@ -78,6 +78,24 @@ defmodule AprsmeWeb.PageControllerTest do
       assert Enum.any?(anchors, &String.contains?(&1, "/api/v1"))
       assert Enum.any?(anchors, &String.contains?(&1, "/mobile/websocket"))
     end
+
+    test "every service-doc href is absolute and points at the canonical repository", %{conn: conn} do
+      conn = get(conn, "/.well-known/api-catalog")
+      body = Jason.decode!(conn.resp_body)
+
+      hrefs =
+        body["linkset"]
+        |> Enum.flat_map(fn entry -> entry["service-doc"] || [] end)
+        |> Enum.map(& &1["href"])
+
+      assert hrefs != []
+
+      for href <- hrefs do
+        assert URI.parse(href).scheme in ["http", "https"]
+      end
+
+      assert Enum.any?(hrefs, &String.starts_with?(&1, "https://github.com/aprsme/aprs.me"))
+    end
   end
 
   describe "GET /status.json (status_json/2)" do

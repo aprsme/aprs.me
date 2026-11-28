@@ -103,7 +103,7 @@ defmodule AprsmeWeb.PageController do
           anchor: "#{ws_url}/mobile/websocket",
           "service-doc": [
             %{
-              href: "https://github.com/gmcintire/aprs.me/blob/main/docs/mobile-api.md",
+              href: "https://github.com/aprsme/aprs.me/blob/main/docs/mobile-api.md",
               type: "text/markdown"
             }
           ],
