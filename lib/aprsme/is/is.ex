@@ -179,11 +179,21 @@ defmodule Aprsme.Is do
   defp status_from(nil), do: disconnected_status(nil)
 
   defp status_from(pid) when is_pid(pid) do
-    GenServer.call(__MODULE__, :get_status, Application.get_env(:aprsme, :is_call_timeout_ms, 5_000))
+    __MODULE__
+    |> GenServer.call(:get_status, Application.get_env(:aprsme, :is_call_timeout_ms, 5_000))
+    |> merge_storage_stats()
   catch
     # GenServer exists but isn't responding — treat as disconnected but
     # fall back to the rotate.aprs2.net default server string.
     :exit, _ -> disconnected_status(~c"rotate.aprs2.net")
+  end
+
+  # The storage stats come from Postgres. They run here in the caller, never
+  # inside the Is GenServer: a slow database must not stall the socket reader
+  # or make a healthy connection look disconnected.
+  defp merge_storage_stats(status) do
+    {stored_packet_count, oldest_packet_timestamp} = safe_packet_storage_stats()
+    %{status | stored_packet_count: stored_packet_count, oldest_packet_timestamp: oldest_packet_timestamp}
   end
 
   # Build the "I'm not connected" status map. `default_server` is only used
@@ -296,8 +306,9 @@ defmodule Aprsme.Is do
   def handle_call(:get_status, _from, state) do
     connected = state.socket != nil
 
-    {stored_packet_count, oldest_packet_timestamp} = safe_packet_storage_stats()
-
+    # In-memory state only. The two storage stats are filled in by the caller
+    # of get_status/0 (see merge_storage_stats/1) so a slow Postgres cannot
+    # stall the socket reader or pile up inbound APRS-IS data in the mailbox.
     status = %{
       connected: connected,
       server: server_to_string(state.server),
@@ -307,8 +318,8 @@ defmodule Aprsme.Is do
       login_id: state.login_params.user_id,
       filter: state.login_params.filter,
       packet_stats: current_packet_stats(state.packet_stats),
-      stored_packet_count: stored_packet_count,
-      oldest_packet_timestamp: oldest_packet_timestamp
+      stored_packet_count: nil,
+      oldest_packet_timestamp: nil
     }
 
     {:reply, status, state}
