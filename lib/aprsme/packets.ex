@@ -720,28 +720,53 @@ defmodule Aprsme.Packets do
           symbol_code: p.symbol_code
         }
 
+    # The latest packet is often a status or telemetry frame with no position,
+    # so distance needs coordinates from each sender's newest *positioned*
+    # packet instead. No-GPS-fix default coordinates are skipped so the table
+    # agrees with the map, which never plots them. Object and item packets
+    # carry the object's position, not the beaconing station's, so they are
+    # skipped too (as in PreparedQueries.get_nearby_stations/4).
+    positions =
+      exclude_bogus_positions(
+        from(p in Packet,
+          where: p.base_callsign == ^base_callsign,
+          where: p.is_object == false,
+          where: p.is_item == false,
+          where: p.received_at >= ^one_hour_ago,
+          where: p.sender != ^callsign,
+          where: not is_nil(p.lat) and not is_nil(p.lon),
+          distinct: [asc: p.sender],
+          order_by: [desc: p.received_at],
+          select: %{sender: p.sender, lat: p.lat, lon: p.lon}
+        )
+      )
+
     query =
       from l in subquery(latest),
+        left_join: pos in subquery(positions),
+        on: pos.sender == l.sender,
         order_by: [desc: l.received_at, asc: l.sender],
         limit: 10,
-        select: l
+        select: %{latest: l, lat: pos.lat, lon: pos.lon}
 
     query
     |> Repo.all()
     |> Enum.map(fn row ->
       packet = %Packet{
-        id: row.id,
-        sender: row.sender,
-        ssid: row.ssid,
-        received_at: row.received_at,
-        symbol_table_id: row.symbol_table_id,
-        symbol_code: row.symbol_code
+        id: row.latest.id,
+        sender: row.latest.sender,
+        ssid: row.latest.ssid,
+        received_at: row.latest.received_at,
+        symbol_table_id: row.latest.symbol_table_id,
+        symbol_code: row.latest.symbol_code,
+        lat: row.lat,
+        lon: row.lon
       }
 
       %{
-        callsign: row.sender,
-        ssid: row.ssid,
-        received_at: row.received_at,
+        callsign: row.latest.sender,
+        ssid: row.latest.ssid,
+        received_at: row.latest.received_at,
         packet: packet
       }
     end)

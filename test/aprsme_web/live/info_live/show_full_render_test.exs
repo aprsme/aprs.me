@@ -589,5 +589,63 @@ defmodule AprsmeWeb.InfoLive.ShowFullRenderTest do
       {:ok, _lv, html} = live(conn, ~p"/info/PATHZ", on_error: :warn)
       assert html =~ "PATHZ"
     end
+
+    test "Other SSIDs table shows distance and direction for positioned SSIDs", %{conn: conn} do
+      _base =
+        packet_fixture(%{
+          sender: "DISTA",
+          base_callsign: "DISTA",
+          ssid: "0",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("33.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          data_type: "position"
+        })
+
+      _other =
+        packet_fixture(%{
+          sender: "DISTA-1",
+          base_callsign: "DISTA",
+          ssid: "1",
+          received_at: DateTime.utc_now(),
+          lat: Decimal.new("34.0"),
+          lon: Decimal.new("-96.5"),
+          has_position: true,
+          data_type: "position"
+        })
+
+      _nopos =
+        packet_fixture(%{
+          sender: "DISTA-2",
+          base_callsign: "DISTA",
+          ssid: "2",
+          received_at: DateTime.utc_now(),
+          lat: nil,
+          lon: nil,
+          has_position: false,
+          data_type: "status"
+        })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/DISTA", on_error: :warn)
+
+      # Scope to the Other SSIDs row (marked by its ssid-time id): the
+      # neighbours table also lists DISTA-1 with a distance, so a page-wide
+      # match would not catch a regression.
+      [dista1_row] =
+        html
+        |> String.split("</tr>")
+        |> Enum.filter(&(&1 =~ "DISTA-1" and &1 =~ "ssid-time-"))
+
+      assert dista1_row =~ ~r/(mi|km) @/
+
+      # The unpositioned SSID's row still renders the placeholder cell
+      [nopos_row] =
+        html
+        |> String.split("</tr>")
+        |> Enum.filter(&(&1 =~ "DISTA-2"))
+
+      refute nopos_row =~ ~r/(mi|km) @/
+    end
   end
 end

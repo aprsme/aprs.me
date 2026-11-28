@@ -842,6 +842,133 @@ defmodule Aprsme.PacketsTest do
       assert %DateTime{} = result.received_at
       refute Map.has_key?(result, :last_heard)
     end
+
+    test "packet carries lat/lon from the sender's newest positioned packet" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "POSN-1",
+        base_callsign: "POSN",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -30),
+        lat: 41.0,
+        lon: -75.0
+      })
+
+      # The newest packet overall is a status frame with no position; the
+      # coordinates must still come from the older positioned packet.
+      PacketsFixtures.packet_fixture(%{
+        sender: "POSN-1",
+        base_callsign: "POSN",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: nil,
+        lon: nil
+      })
+
+      [result] = Packets.get_other_ssids("POSN")
+
+      assert Decimal.compare(result.packet.lat, Decimal.new("41.0")) == :eq
+      assert Decimal.compare(result.packet.lon, Decimal.new("-75.0")) == :eq
+    end
+
+    test "packet lat/lon skip no-GPS-fix default coordinates" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "BOGUS-1",
+        base_callsign: "BOGUS",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: 50.0,
+        lon: -3.0
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "BOGUS-2",
+        base_callsign: "BOGUS",
+        ssid: "2",
+        received_at: DateTime.shift(now, minute: -30),
+        lat: 41.0,
+        lon: -75.0
+      })
+
+      # The newer packet for BOGUS-2 sits on a no-GPS-fix default, so the
+      # older real fix must not be overridden by it either.
+      PacketsFixtures.packet_fixture(%{
+        sender: "BOGUS-2",
+        base_callsign: "BOGUS",
+        ssid: "2",
+        received_at: DateTime.shift(now, minute: -2),
+        lat: 0.0,
+        lon: 0.0
+      })
+
+      results = Map.new(Packets.get_other_ssids("BOGUS"), &{&1.callsign, &1.packet})
+
+      assert results["BOGUS-1"].lat == nil
+      assert results["BOGUS-1"].lon == nil
+      assert Decimal.compare(results["BOGUS-2"].lat, Decimal.new("41.0")) == :eq
+      assert Decimal.compare(results["BOGUS-2"].lon, Decimal.new("-75.0")) == :eq
+    end
+
+    test "packet lat/lon skip object and item reports" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "OBJ-1",
+        base_callsign: "OBJ",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -30),
+        lat: 41.0,
+        lon: -75.0
+      })
+
+      # Newer positioned frames are an object and an item beaconed by OBJ-1;
+      # their coordinates belong to the object, not the station.
+      PacketsFixtures.packet_fixture(%{
+        sender: "OBJ-1",
+        base_callsign: "OBJ",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -10),
+        lat: 10.0,
+        lon: 10.0,
+        is_object: true
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "OBJ-1",
+        base_callsign: "OBJ",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: 20.0,
+        lon: 20.0,
+        is_item: true
+      })
+
+      [result] = Packets.get_other_ssids("OBJ")
+
+      assert Decimal.compare(result.packet.lat, Decimal.new("41.0")) == :eq
+      assert Decimal.compare(result.packet.lon, Decimal.new("-75.0")) == :eq
+    end
+
+    test "packet lat/lon stay nil when the sender has no positioned packet" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "NOPOS-1",
+        base_callsign: "NOPOS",
+        ssid: "1",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: nil,
+        lon: nil
+      })
+
+      [result] = Packets.get_other_ssids("NOPOS")
+
+      assert result.packet.lat == nil
+      assert result.packet.lon == nil
+    end
   end
 
   describe "get_latest_positions_for_callsigns/1" do
