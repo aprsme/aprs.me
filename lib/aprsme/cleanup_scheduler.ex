@@ -23,10 +23,13 @@ defmodule Aprsme.CleanupScheduler do
     enabled = Keyword.get(config, :enabled, true)
     # 6 hours
     interval = Keyword.get(config, :interval, 6 * 60 * 60 * 1000)
+    # First cleanup runs shortly after boot so a pod replaced within one
+    # interval still performs it; later runs keep the full interval.
+    initial_delay = Keyword.get(config, :initial_delay, to_timeout(minute: 1))
 
     if enabled do
       Logger.info("Starting packet cleanup scheduler with #{interval}ms interval")
-      schedule_next_cleanup(interval)
+      schedule_next_cleanup(initial_delay)
       {:ok, %{interval: interval}}
     else
       Logger.info("Packet cleanup scheduler disabled")

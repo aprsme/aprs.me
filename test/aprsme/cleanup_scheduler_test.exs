@@ -34,12 +34,23 @@ defmodule Aprsme.CleanupSchedulerTest do
       assert is_integer(interval)
     end
 
-    test "init schedules a follow-up :schedule_cleanup message when enabled" do
-      Application.put_env(:aprsme, :cleanup_scheduler, enabled: true, interval: 10)
+    test "init schedules the first :schedule_cleanup after initial_delay, not the full interval" do
+      Application.put_env(:aprsme, :cleanup_scheduler,
+        enabled: true,
+        interval: 6 * 60 * 60 * 1000,
+        initial_delay: 50
+      )
+
       {:ok, _state} = CleanupScheduler.init([])
-      # Process.send_after targets self() (the test process in this call context),
-      # so we should receive the scheduled message shortly.
-      assert_receive :schedule_cleanup, 1000
+      # Process.send_after targets self() (the test process in this call context).
+      assert_receive :schedule_cleanup, 1_000
+    end
+
+    test "later runs keep the configured interval" do
+      state = %{interval: 6 * 60 * 60 * 1000}
+      assert {:noreply, ^state} = CleanupScheduler.handle_info(:schedule_cleanup, state)
+      # Rescheduled for the full interval, so nothing arrives soon.
+      refute_receive :schedule_cleanup, 100
     end
   end
 
