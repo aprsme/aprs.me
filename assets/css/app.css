@@ -281,6 +281,24 @@
     z-index: 15 !important;
 }
 
+/* Bundle load failure message shown inside the hook element */
+.bundle-load-error {
+    padding: 1rem;
+    margin: 0.5rem;
+    border-radius: 0.5rem;
+    background-color: #fee2e2;
+    color: #991b1b;
+}
+
+.bundle-load-error a {
+    text-decoration: underline;
+}
+
+[data-theme="dark"] .bundle-load-error {
+    background-color: rgba(153, 27, 27, 0.4);
+    color: #fecaca;
+}
+
 /* JSON syntax highlighting for API docs */
 .json-key {
     color: #7c3aed;

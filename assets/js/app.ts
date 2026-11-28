@@ -52,73 +52,124 @@ interface DeferredHookContext {
 
 const Hooks: Record<string, HookDef> = {};
 
-// Singleton map bundle loader — ensures the script is only appended once
-let mapBundleCallbacks: Array<() => void> = [];
-let mapBundleLoading = false;
+// Singleton bundle loaders: the script is appended once per attempt and a
+// failed load retries with backoff before reporting failure to every queued
+// hook. Previously onerror just re-armed the loader and waited for the next
+// hook mount, but nothing ever remounts the map hook, so a failed bundle
+// left a silent blank map.
+interface BundleRequest {
+  onLoad: () => void;
+  onError: () => void;
+}
 
-function loadMapBundle(callback: () => void) {
-  if (window.mapBundleLoaded) {
-    callback();
-    return;
-  }
+interface BundleLoader {
+  requests: BundleRequest[];
+  loading: boolean;
+}
 
-  mapBundleCallbacks.push(callback);
+const BUNDLE_LOAD_MAX_ATTEMPTS = 3;
+const BUNDLE_RETRY_DELAY_MS = 500;
 
-  if (mapBundleLoading) {
-    return;
-  }
+const mapBundleLoader: BundleLoader = { requests: [], loading: false };
+const chartBundleLoader: BundleLoader = { requests: [], loading: false };
 
-  mapBundleLoading = true;
+function attemptBundleLoad(
+  src: string,
+  loader: BundleLoader,
+  attempt: number,
+  markLoaded: () => void,
+) {
   const script = document.createElement("script");
-  script.src = "/assets/vendor/js/map-bundle.js";
+  script.src = src;
   script.onload = () => {
-    window.mapBundleLoaded = true;
-    mapBundleLoading = false;
-    const cbs = mapBundleCallbacks;
-    mapBundleCallbacks = [];
-    cbs.forEach((cb) => cb());
+    markLoaded();
+    loader.loading = false;
+    const requests = loader.requests;
+    loader.requests = [];
+    requests.forEach((r) => r.onLoad());
   };
   script.onerror = () => {
-    console.error("Failed to load map bundle");
-    // Keep the queued callbacks and clear the loading flag so the next hook
-    // mount retries the load and delivers them — dropping them here left
-    // already-mounted hooks uninitialized until a remount.
-    mapBundleLoading = false;
     script.remove();
+    if (attempt < BUNDLE_LOAD_MAX_ATTEMPTS) {
+      setTimeout(
+        () => attemptBundleLoad(src, loader, attempt + 1, markLoaded),
+        BUNDLE_RETRY_DELAY_MS * attempt,
+      );
+      return;
+    }
+    console.error(`Failed to load ${src} after ${attempt} attempts`);
+    loader.loading = false;
+    const requests = loader.requests;
+    loader.requests = [];
+    requests.forEach((r) => {
+      try {
+        r.onError();
+      } catch (e) {
+        console.error("bundle error handler failed:", e);
+      }
+    });
   };
   document.head.appendChild(script);
 }
 
-let chartBundleLoading = false;
-let chartBundleCallbacks: Array<() => void> = [];
-
-function loadChartBundle(callback: () => void) {
-  if (window.chartBundleLoaded || window.Chart) {
-    callback();
+function loadBundle(
+  src: string,
+  isLoaded: () => boolean,
+  markLoaded: () => void,
+  loader: BundleLoader,
+  request: BundleRequest,
+) {
+  if (isLoaded()) {
+    request.onLoad();
     return;
   }
 
-  chartBundleCallbacks.push(callback);
-  if (chartBundleLoading) return;
+  loader.requests.push(request);
+  if (loader.loading) {
+    return;
+  }
 
-  chartBundleLoading = true;
-  const script = document.createElement("script");
-  script.src = "/assets/vendor/js/chart-bundle.js";
-  script.onload = () => {
-    window.chartBundleLoaded = true;
-    chartBundleLoading = false;
-    const callbacks = chartBundleCallbacks;
-    chartBundleCallbacks = [];
-    callbacks.forEach((cb) => cb());
-  };
-  script.onerror = () => {
-    console.error("Failed to load chart bundle");
-    // Same contract as the map bundle: keep queued callbacks and clear the
-    // loading flag so a later mount retries instead of stranding hooks.
-    chartBundleLoading = false;
-    script.remove();
-  };
-  document.head.appendChild(script);
+  loader.loading = true;
+  attemptBundleLoad(src, loader, 1, markLoaded);
+}
+
+function loadMapBundle(onLoad: () => void, onError: () => void) {
+  loadBundle(
+    "/assets/vendor/js/map-bundle.js",
+    () => !!window.mapBundleLoaded,
+    () => {
+      window.mapBundleLoaded = true;
+    },
+    mapBundleLoader,
+    { onLoad, onError },
+  );
+}
+
+function loadChartBundle(onLoad: () => void, onError: () => void) {
+  loadBundle(
+    "/assets/vendor/js/chart-bundle.js",
+    () => !!(window.chartBundleLoaded || window.Chart),
+    () => {
+      window.chartBundleLoaded = true;
+    },
+    chartBundleLoader,
+    { onLoad, onError },
+  );
+}
+
+// A final bundle failure renders a visible message (with a reload link)
+// inside the hook element instead of leaving a blank area.
+function renderBundleError(el: HTMLElement | undefined, subject: string) {
+  if (!el) return;
+  const message = document.createElement("div");
+  message.className = "bundle-load-error";
+  message.setAttribute("role", "alert");
+  message.textContent = `${subject} failed to load. `;
+  const reload = document.createElement("a");
+  reload.href = "";
+  reload.textContent = "Reload the page";
+  message.appendChild(reload);
+  el.appendChild(message);
 }
 
 function isHookActive(context: DeferredHookContext): boolean {
@@ -133,11 +184,14 @@ Hooks.APRSMap = {
   mounted() {
     const self = this as DeferredHookContext;
     self.__appDestroyed = false;
-    loadMapBundle(() => {
-      if (originalMapMounted && isHookActive(self)) {
-        originalMapMounted.call(self);
-      }
-    });
+    loadMapBundle(
+      () => {
+        if (originalMapMounted && isHookActive(self)) {
+          originalMapMounted.call(self);
+        }
+      },
+      () => renderBundleError(self.el, "Map"),
+    );
   },
   destroyed() {
     const self = this as DeferredHookContext;
@@ -154,11 +208,14 @@ Hooks.InfoMap = {
   mounted() {
     const self = this as DeferredHookContext;
     self.__appDestroyed = false;
-    loadMapBundle(() => {
-      if (InfoMap.mounted && isHookActive(self)) {
-        InfoMap.mounted.call(self);
-      }
-    });
+    loadMapBundle(
+      () => {
+        if (InfoMap.mounted && isHookActive(self)) {
+          InfoMap.mounted.call(self);
+        }
+      },
+      () => renderBundleError(self.el, "Map"),
+    );
   },
   destroyed() {
     const self = this as DeferredHookContext;
@@ -179,11 +236,14 @@ Object.keys(WeatherChartHooks).forEach((hookName) => {
       const self = this as DeferredHookContext;
       self.__appDestroyed = false;
       self.__chartBundleCheckCount = 0;
-      loadChartBundle(() => {
-        if (isHookActive(self) && originalHook.mounted) {
-          originalHook.mounted.call(self);
-        }
-      });
+      loadChartBundle(
+        () => {
+          if (isHookActive(self) && originalHook.mounted) {
+            originalHook.mounted.call(self);
+          }
+        },
+        () => renderBundleError(self.el, "Weather charts"),
+      );
     },
     destroyed() {
       const self = this as DeferredHookContext;
