@@ -975,6 +975,78 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
+  describe "postgres_packet path: positionless packets reach callsign subscribers" do
+    test "delivers a positionless packet for the tracked callsign live", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WX1"})
+      assert_reply ref, :ok, _
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WX1", data_type: "status", received_at: DateTime.utc_now()}}
+      )
+
+      assert_packet_pushed("WX1")
+    end
+
+    test "delivers positionless packets from SSID variants of a tracked base callsign", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WX5"})
+      assert_reply ref, :ok, _
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WX5-9", data_type: "message", received_at: DateTime.utc_now()}}
+      )
+
+      assert_packet_pushed("WX5-9")
+    end
+
+    test "a positioned packet on the all-packets topic is not pushed again", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WX2"})
+      assert_reply ref, :ok, _
+
+      # Positioned packets already arrive as :spatial_packet through the
+      # unbounded registration; the topic copy must not produce a second push.
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WX2", lat: 33.0, lon: -96.5, received_at: DateTime.utc_now()}}
+      )
+
+      refute_packet_pushed(socket, "WX2")
+    end
+
+    test "positionless packets for other callsigns are filtered", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WX4"})
+      assert_reply ref, :ok, _
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "OTHER1", data_type: "status", received_at: DateTime.utc_now()}}
+      )
+
+      refute_packet_pushed(socket, "OTHER1")
+    end
+
+    test "positionless packets stop after unsubscribe_callsign", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WX3"})
+      assert_reply ref, :ok, _
+
+      ref = push(socket, "unsubscribe_callsign", %{})
+      assert_reply ref, :ok, _
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WX3", data_type: "status", received_at: DateTime.utc_now()}}
+      )
+
+      refute_packet_pushed(socket, "WX3")
+    end
+  end
+
   describe "handle_in catch-all: malformed frames" do
     test "an unknown event replies with an error instead of crashing", %{socket: socket} do
       ref = push(socket, "not_a_real_event", %{"whatever" => 1})

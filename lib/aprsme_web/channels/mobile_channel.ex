@@ -285,6 +285,21 @@ defmodule AprsmeWeb.MobileChannel do
     {:noreply, socket}
   end
 
+  # SpatialPubSub drops packets without coordinates before fan-out, so while a
+  # callsign is tracked the channel also listens on the writer's all-packets
+  # topic to deliver status, message, telemetry and other positionless frames
+  # live. Only positionless packets are forwarded here: positioned ones
+  # already arrive as :spatial_packet through the unbounded registration, and
+  # pushing both would duplicate every position beacon.
+  def handle_info({:postgres_packet, packet}, socket) do
+    if socket.assigns[:tracked_callsign] && positionless?(packet) &&
+         should_queue_packet?(socket, packet) do
+      push(socket, "packet", build_mobile_packet(packet))
+    end
+
+    {:noreply, socket}
+  end
+
   def handle_info(_message, socket) do
     {:noreply, socket}
   end
@@ -385,7 +400,10 @@ defmodule AprsmeWeb.MobileChannel do
     case ensure_callsign_subscription(socket) do
       {:ok, socket} ->
         # Store tracked callsign in socket
-        socket = assign(socket, :tracked_callsign, callsign)
+        socket =
+          socket
+          |> assign(:tracked_callsign, callsign)
+          |> subscribe_all_packets_topic()
 
         {:reply, {:ok, %{callsign: callsign, message: "Subscribed to callsign updates"}}, socket}
 
@@ -738,13 +756,41 @@ defmodule AprsmeWeb.MobileChannel do
   end
 
   defp remove_callsign_subscription(socket) do
-    ViewportSubscription.release_unbounded(
-      socket,
+    socket
+    |> ViewportSubscription.release_unbounded(
       callsign_subscription_active?(socket),
       socket.assigns[:callsign_client_id],
       :callsign_client_id,
       :callsign_subscription_active
     )
+    |> unsubscribe_all_packets_topic()
+  end
+
+  # The positionless-packet complement to the SpatialPubSub registration (see
+  # the :postgres_packet handler). The topic carries every packet, so joining
+  # it must track the callsign-subscription lifecycle exactly: joined in
+  # track_callsign/2 and left in remove_callsign_subscription/1, which is also
+  # reached from unsubscribe_callsign, the generic unsubscribe, and a switch
+  # back to a bounds subscription. Channel termination needs no explicit
+  # unsubscribe, since PubSub registrations die with the process.
+  defp subscribe_all_packets_topic(socket) do
+    if !socket.assigns[:callsign_feed_subscribed] do
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+    end
+
+    assign(socket, :callsign_feed_subscribed, true)
+  end
+
+  defp unsubscribe_all_packets_topic(socket) do
+    if socket.assigns[:callsign_feed_subscribed] do
+      :ok = Phoenix.PubSub.unsubscribe(Aprsme.PubSub, "postgres:aprsme_packets")
+    end
+
+    assign(socket, :callsign_feed_subscribed, false)
+  end
+
+  defp positionless?(packet) do
+    is_nil(get_field(packet, :lat)) or is_nil(get_field(packet, :lon))
   end
 
   defp callsign_subscription_active?(socket) do

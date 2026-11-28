@@ -312,6 +312,8 @@ Subscribe to live updates for a specific callsign or pattern. When subscribed, y
 
 The live subscription is established *before* the history is queried, so no packet falls between the two. A packet that arrives while the history loads can therefore appear in both: deduplicate by packet `id`.
 
+The live stream delivers the same packet types as the history: position beacons, status, message, telemetry, and other positionless frames.
+
 **Event:** `subscribe_callsign`
 
 **Payload:**
