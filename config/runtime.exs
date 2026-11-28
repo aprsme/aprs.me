@@ -281,6 +281,10 @@ if config_env() == :prod do
     aprs_is_default_filter: System.get_env("APRS_FILTER"),
     aprs_is_login_id: System.get_env("APRS_CALLSIGN"),
     aprs_is_password: System.get_env("APRS_PASSWORD") || System.get_env("APRS_PASSCODE"),
+    # Registrations per source IP per hour. Read from the environment so a
+    # shared-egress false positive (CGNAT, office NAT) can be lifted without
+    # a release.
+    registration_ip_limit: String.to_integer(System.get_env("REGISTRATION_IP_LIMIT") || "20"),
     # Packet retention period in days (default: 7 days)
     packet_retention_days: String.to_integer(System.get_env("PACKET_RETENTION_DAYS") || "7"),
     # Callsigns whose packets are preserved indefinitely (never pruned)
@@ -290,10 +294,6 @@ if config_env() == :prod do
       |> Enum.map(&String.trim/1)
       |> Enum.reject(&(&1 == "")),
     env: :prod
-
-  # Configure Hammer for production environment
-  config :hammer,
-    backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
 
   # Configure libcluster topology based on environment
   if cluster_enabled do

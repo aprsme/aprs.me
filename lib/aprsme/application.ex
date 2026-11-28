@@ -45,7 +45,7 @@ defmodule Aprsme.Application do
           Aprsme.PartitionManager,
           # ETS-based rate limiter — must start before the Endpoint so early
           # requests through the rate-limit plug don't hit a missing Hammer backend
-          Aprsme.RateLimiter,
+          {Aprsme.RateLimiter, clean_period: to_timeout(minute: 10)},
           # Start the Endpoint (http/https)
           AprsmeWeb.Endpoint,
           # Start cleanup scheduler for periodic packet cleanup

@@ -186,6 +186,10 @@ spec:
               value: "25"
             - name: PACKET_RETENTION_DAYS
               value: "1"
+            - name: REGISTRATION_IP_LIMIT
+              # Registrations per source IP per hour. Raising it here beats a
+              # release when one shared egress address hits the limit.
+              value: "20"
             - name: DB_TELEMETRY_ENABLED
               value: "false"
             - name: DB_TELEMETRY_INTERVAL_MS

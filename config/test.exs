@@ -102,10 +102,6 @@ config :bcrypt_elixir, :log_rounds, 1
 # Disable ErrorTracker in test environment to avoid database ownership issues
 config :error_tracker, enabled: false
 
-# Configure Hammer for test environment
-config :hammer,
-  backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
-
 # Disable logging during test for better performance
 config :logger, level: :debug
 
