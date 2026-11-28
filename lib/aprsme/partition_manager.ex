@@ -362,16 +362,19 @@ defmodule Aprsme.PartitionManager do
     |> Enum.uniq()
   end
 
-  # Builds `(base_callsign ILIKE $1 OR sender ILIKE $1) OR ...` with the
-  # matching `W5ISP%`-style parameters, in order.
+  # Builds `upper(sender::text) LIKE $1 OR ...` with the matching
+  # `W5ISP%`-style parameters, in order. The base callsign is always a prefix
+  # of the sender (sender minus the -SSID suffix), so a sender prefix match
+  # covers it, and the predicate is served by the
+  # `idx_packets_upper_sender_pattern` index instead of seq-scanning the
+  # expiring partition as ILIKE did.
   defp protected_where_clause(callsigns) do
     {clauses, params} =
       callsigns
       |> Enum.with_index(1)
       |> Enum.reduce({[], []}, fn {callsign, idx}, {clauses, params} ->
         pattern = "#{callsign}%"
-        clause = "(base_callsign ILIKE $#{idx} OR sender ILIKE $#{idx})"
-        {[clause | clauses], [pattern | params]}
+        {["upper(sender::text) LIKE $#{idx}" | clauses], [pattern | params]}
       end)
 
     {Enum.join(Enum.reverse(clauses), " OR "), Enum.reverse(params)}

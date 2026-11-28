@@ -363,6 +363,11 @@ defmodule Aprsme.Packets do
   # history, turning an anonymous search into a full-partition scan.
   @min_search_prefix 2
   @max_search_prefix 20
+  # `packets_preserved` mirrors the `packets` column layout (kept in lockstep
+  # by migration), so the {source, schema} tuple loads Packet structs straight
+  # from the archive of protected-callsign packets copied out of expired
+  # partitions.
+  @preserved_source {"packets_preserved", Packet}
 
   # Callsign searches only consider recently heard stations. This predicate is
   # what lets Postgres prune the daily `packets` partitions rather than scanning
@@ -455,17 +460,25 @@ defmodule Aprsme.Packets do
       {:ok, prefix} ->
         since = DateTime.shift(DateTime.utc_now(), hour: -clamp_hours_back(hours_back))
 
-        from(p in Packet,
-          where: p.received_at >= ^since,
-          where: fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "%")),
-          # DESC + LIMIT returns the newest rows: with asc, a station emitting
-          # more packets than the limit in the window would lose its most
-          # recent history exactly where the live stream resumes.
-          order_by: [desc: p.received_at],
-          limit: ^clamp_limit(limit)
-        )
-        |> restrict_to_station(callsign, prefix)
-        |> Repo.all()
+        clamped = clamp_limit(limit)
+
+        query = fn source ->
+          from(p in source,
+            where: p.received_at >= ^since,
+            where: fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "%")),
+            # DESC + LIMIT returns the newest rows: with asc, a station emitting
+            # more packets than the limit in the window would lose its most
+            # recent history exactly where the live stream resumes.
+            order_by: [desc: p.received_at],
+            limit: ^clamped
+          )
+          |> restrict_to_station(callsign, prefix)
+          |> Repo.all()
+        end
+
+        Packet
+        |> query.()
+        |> merge_live_and_preserved(query.(@preserved_source), clamped)
         # Documented ascending order, restored after the newest-first limit.
         |> Enum.reverse()
 
@@ -484,13 +497,18 @@ defmodule Aprsme.Packets do
   @spec get_packets_for_callsign(String.t(), pos_integer()) :: [Packet.t()]
   def get_packets_for_callsign(callsign, limit) when is_binary(callsign) and is_integer(limit) do
     normalized_callsign = String.upcase(String.trim(callsign))
+    clamped = clamp_limit(limit)
 
-    Repo.all(
-      from p in Packet,
-        where: fragment("upper(?)", p.sender) == ^normalized_callsign,
-        order_by: [desc: p.received_at],
-        limit: ^clamp_limit(limit)
-    )
+    query = fn source ->
+      Repo.all(
+        from p in source,
+          where: fragment("upper(?)", p.sender) == ^normalized_callsign,
+          order_by: [desc: p.received_at],
+          limit: ^clamped
+      )
+    end
+
+    merge_live_and_preserved(query.(Packet), query.(@preserved_source), clamped)
   end
 
   # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE
@@ -507,6 +525,16 @@ defmodule Aprsme.Packets do
           fragment("upper(?::text)", p.sender) == ^prefix or
             fragment("upper(?::text) LIKE ?", p.sender, ^(prefix <> "-%"))
     end
+  end
+
+  # Live and preserved results are each newest-first and capped at `limit`.
+  # A packet is never visible in both tables at once (the archive copy and
+  # the partition drop are one transaction), so concatenating, re-sorting
+  # and re-limiting is exact.
+  defp merge_live_and_preserved(live, preserved, limit) do
+    (live ++ preserved)
+    |> Enum.sort_by(& &1.received_at, {:desc, DateTime})
+    |> Enum.take(limit)
   end
 
   @doc """

@@ -106,9 +106,14 @@ defmodule Aprsme.PartitionManagerTest do
       assert {:ok, %{rows: [["W5ISP-7"]]}} =
                Repo.query("SELECT sender FROM packets_preserved WHERE base_callsign = 'W5ISP'")
 
+      # ...and remains reachable through the callsign queries.
+      assert [%{sender: "W5ISP-7"} | _] = Aprsme.Packets.get_packets_for_callsign("W5ISP-7", 10)
+
       # Unprotected packet is gone with its dropped partition.
       assert {:ok, %{rows: []}} =
                Repo.query("SELECT sender FROM packets_preserved WHERE base_callsign = 'K5GVL'")
+
+      assert Aprsme.Packets.get_packets_for_callsign("K5GVL-10", 10) == []
     end
   end
 
