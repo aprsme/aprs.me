@@ -8,6 +8,8 @@ defmodule Aprsme.DeviceIdentification do
   alias Aprsme.Devices
   alias Aprsme.Repo
 
+  require Logger
+
   @url "https://aprs-deviceid.aprsfoundation.org/tocalls.dense.json"
   @week_seconds 7 * 24 * 60 * 60
 
@@ -44,9 +46,19 @@ defmodule Aprsme.DeviceIdentification do
   defp fetch_and_upsert_devices do
     url = Application.get_env(:aprsme, :device_id_url, @url)
 
-    case CircuitBreaker.call(:aprs_foundation_api, fn -> fetch_devices_from_url(url) end, 15_000) do
-      {:ok, result} -> result
-      {:error, reason} -> {:error, reason}
+    result =
+      case CircuitBreaker.call(:aprs_foundation_api, fn -> fetch_devices_from_url(url) end, 15_000) do
+        {:ok, result} -> result
+        {:error, reason} -> {:error, reason}
+      end
+
+    case result do
+      {:error, reason} ->
+        Logger.warning("Device identification refresh failed: #{inspect(reason)}")
+        {:error, reason}
+
+      ok ->
+        ok
     end
   end
 

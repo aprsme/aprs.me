@@ -6,6 +6,7 @@ defmodule Aprsme.DeviceCache do
   use GenServer
 
   alias Aprsme.Cache
+  alias Aprsme.DeviceIdentification
   alias Aprsme.Devices
   alias Aprsme.Repo
 
@@ -99,6 +100,12 @@ defmodule Aprsme.DeviceCache do
   end
 
   def handle_info(:refresh_cache, state) do
+    # Give the upstream device catalog a chance to refresh first. The call is
+    # a no-op while stored rows are less than a week old, so on a failed or
+    # absent boot-time fetch this is the retry that eventually repopulates
+    # the table. Blocking this GenServer for the fetch duration is fine: the
+    # tick runs once a day and lookup_device/1 reads ETS, not the server.
+    _ = DeviceIdentification.maybe_refresh_devices()
     load_devices_into_cache()
 
     # Schedule next refresh

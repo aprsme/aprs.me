@@ -128,6 +128,21 @@ defmodule Aprsme.DeviceCacheTest do
                DeviceCache.handle_info(:initial_load, %{initial_load_done: false})
     end
 
+    test "handle_info(:refresh_cache, state) attempts an upstream refresh and logs a failure" do
+      # config/test.exs points device_id_url at an unroutable port, so the
+      # refresh fails fast and the warning proves the tick ran it. Two ticks
+      # show the retry happens on every timer, not just at boot.
+      state = %{initial_load_done: true, refresh_ref: nil}
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)
+          assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)
+        end)
+
+      assert log |> String.split("Device identification refresh failed") |> length() == 3
+    end
+
     test "handle_info(:refresh_cache, state) keeps the state and schedules a periodic refresh" do
       state = %{initial_load_done: true}
       assert {:noreply, ^state} = DeviceCache.handle_info(:refresh_cache, state)

@@ -162,6 +162,13 @@ defmodule Aprsme.CircuitBreaker do
     task = Task.Supervisor.async_nolink(Aprsme.CircuitBreaker.TaskSupervisor, fn -> fun.() end)
 
     case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
+      {:ok, {:error, _}} = task_result ->
+        # The task finished but reported a soft failure (HTTP error status,
+        # transport error). Count it, otherwise a perpetually failing
+        # upstream never opens the circuit.
+        record_failure(service_name)
+        task_result
+
       {:ok, result} ->
         record_success(service_name)
         {:ok, result}

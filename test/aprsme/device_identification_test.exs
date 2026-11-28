@@ -11,6 +11,14 @@ defmodule Aprsme.DeviceIdentificationTest do
   @feed_url "https://example.test/devices.json"
 
   describe "maybe_refresh_devices/0" do
+    setup do
+      # Failed feeds now count toward the circuit breaker failure threshold;
+      # reset between tests so one test's 503s cannot open the circuit and
+      # change what the next test observes.
+      :sys.replace_state(Aprsme.CircuitBreaker, fn _state -> %{} end)
+      :ok
+    end
+
     test "replaces every row in the devices table with the fetched feed" do
       Repo.delete_all(Devices)
 
@@ -153,6 +161,45 @@ defmodule Aprsme.DeviceIdentificationTest do
       assert {:error, _reason} = DeviceIdentification.maybe_refresh_devices()
       assert Repo.all(Devices) == []
     end
+
+    test "logs a warning when the refresh fails" do
+      Repo.delete_all(Devices)
+
+      plug = fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("text/plain")
+        |> Plug.Conn.send_resp(503, "unavailable")
+      end
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          # Req retries 5xx by default; retry: false keeps the stub fast.
+          with_feed(plug, [retry: false], fn ->
+            assert {:error, {:http_error, 503}} = DeviceIdentification.maybe_refresh_devices()
+          end)
+        end)
+
+      assert log =~ "Device identification refresh failed"
+    end
+
+    test "failed refresh attempts count toward the circuit breaker" do
+      Repo.delete_all(Devices)
+
+      plug = fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("text/plain")
+        |> Plug.Conn.send_resp(503, "unavailable")
+      end
+
+      with_feed(plug, [retry: false], fn ->
+        for _ <- 1..5 do
+          assert {:error, {:http_error, 503}} = DeviceIdentification.maybe_refresh_devices()
+        end
+
+        # After the failure threshold the breaker opens instead of calling out.
+        assert {:error, :circuit_open} = DeviceIdentification.maybe_refresh_devices()
+      end)
+    end
   end
 
   describe "lookup_device_by_identifier/1" do
@@ -215,12 +262,14 @@ defmodule Aprsme.DeviceIdentificationTest do
   end
 
   # Points the refresh at a stubbed feed for the duration of `fun`.
-  defp with_feed(plug, fun) do
+  defp with_feed(plug, fun), do: with_feed(plug, [], fun)
+
+  defp with_feed(plug, extra_req_opts, fun) do
     original_url = Application.get_env(:aprsme, :device_id_url)
     original_opts = Application.get_env(:aprsme, :device_id_req_opts)
 
     Application.put_env(:aprsme, :device_id_url, @feed_url)
-    Application.put_env(:aprsme, :device_id_req_opts, plug: plug)
+    Application.put_env(:aprsme, :device_id_req_opts, [plug: plug] ++ extra_req_opts)
 
     try do
       fun.()
