@@ -43,8 +43,7 @@ defmodule Aprsme.MixProject do
       ],
       releases: [
         aprsme: [
-          steps: [:assemble],
-          validate_compile_env: false
+          steps: [:assemble]
         ]
       ]
     ]

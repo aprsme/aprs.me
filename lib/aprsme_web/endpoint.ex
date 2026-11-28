@@ -18,9 +18,7 @@ defmodule AprsmeWeb.Endpoint do
   # Computed at compile-time by merging defaults with any endpoint config
   @session_options Keyword.merge(
                      @default_session_options,
-                     :aprsme
-                     |> Application.compile_env(AprsmeWeb.Endpoint, [])
-                     |> Keyword.get(:session_options, [])
+                     Application.compile_env(:aprsme, [AprsmeWeb.Endpoint, :session_options], [])
                    )
 
   def session_options, do: @session_options

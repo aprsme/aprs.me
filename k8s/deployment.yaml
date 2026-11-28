@@ -91,8 +91,6 @@ spec:
                 secretKeyRef:
                   name: aprs-secrets
                   key: LIVE_VIEW_SIGNING_SALT
-            - name: RELEASE_VALIDATE_COMPILE_ENV
-              value: "false"
             - name: DB_SSL
               # Database TLS is required; fail closed rather than fall back to
               # plaintext. Kept literal so the repository states the
