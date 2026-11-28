@@ -91,7 +91,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
     socket =
       socket
       |> DisplayManager.remove_markers_batch(packets_to_remove)
-      |> maybe_clear_historical_packets(bounds_state)
+      |> maybe_trim_historical_markers(bounds_state, map_bounds)
       |> assign(map_bounds: map_bounds, visible_packets: new_visible_packets)
       |> assign(needs_initial_historical_load: false)
 
@@ -110,8 +110,7 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
       end
 
     # Mark initial loads as completed. `initial_bounds_loaded` stays false
-    # forever otherwise, which kept is_initial_load true on every update and
-    # made maybe_clear_historical_packets's clear-on-pan clause unreachable.
+    # forever otherwise, which kept is_initial_load true on every update.
     if bounds_state.is_initial_load do
       assign(socket, initial_historical_completed: true, initial_bounds_loaded: true)
     else
@@ -239,16 +238,19 @@ defmodule AprsmeWeb.MapLive.BoundsUpdater do
     }
   end
 
-  defp maybe_clear_historical_packets(socket, %{
-         bounds_changed: true,
-         is_initial_load: false,
-         initial_historical_completed: true
-       }) do
-    Logger.debug("Bounds changed after initial load - clearing historical packets")
-    push_event(socket, "clear_historical_packets", %{})
+  defp maybe_trim_historical_markers(
+         socket,
+         %{bounds_changed: true, is_initial_load: false, initial_historical_completed: true},
+         map_bounds
+       ) do
+    # A pan keeps history markers still in view: the client prunes markers
+    # outside the padded viewport instead of clearing every marker, which
+    # would close an open popup bound to a removed marker.
+    Logger.debug("Bounds changed after initial load - trimming out-of-view markers")
+    push_event(socket, "filter_markers_by_bounds", %{bounds: map_bounds})
   end
 
-  defp maybe_clear_historical_packets(socket, _bounds_state) do
+  defp maybe_trim_historical_markers(socket, _bounds_state, _map_bounds) do
     Logger.debug("Initial load or no significant change - keeping existing markers")
     socket
   end

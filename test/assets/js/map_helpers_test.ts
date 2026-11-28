@@ -6,10 +6,23 @@ import {
   safePushEvent,
   isLiveViewConnected,
   getLiveSocket,
-  splitTrailAtLargeHops
+  splitTrailAtLargeHops,
+  wrapAwareBoundsCorners
 } from '../../../assets/js/map_helpers';
 
 describe('map_helpers', () => {
+  describe('wrapAwareBoundsCorners', () => {
+    test('keeps an ordinary viewport unchanged', () => {
+      expect(wrapAwareBoundsCorners({ south: 30, west: -100, north: 35, east: -90 }))
+        .toEqual([[30, -100], [35, -90]]);
+    });
+
+    test('shifts east past 180 for an antimeridian viewport', () => {
+      expect(wrapAwareBoundsCorners({ south: -20, west: 170, north: -10, east: -170 }))
+        .toEqual([[-20, 170], [-10, 190]]);
+    });
+  });
+
   describe('splitTrailAtLargeHops', () => {
     test('breaks false long-distance joins and drops isolated points', () => {
       expect(splitTrailAtLargeHops([

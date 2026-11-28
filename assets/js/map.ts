@@ -71,6 +71,7 @@ import {
   isValidCoordinate,
   splitTrailAtLargeHops,
   unwrapLongitudes,
+  wrapAwareBoundsCorners,
 } from "./map_helpers";
 
 // markerStates entries also carry the packet timestamp and RF path (beyond
@@ -1629,11 +1630,12 @@ let MapAPRSMap = {
       "filter_markers_by_bounds",
       (data: { bounds: BoundsData }) => {
         if (data.bounds) {
-          // Create Leaflet bounds object from server data
-          const bounds = L.latLngBounds(
-            [data.bounds.south, data.bounds.west],
-            [data.bounds.north, data.bounds.east],
-          );
+          // Create Leaflet bounds object from server data. Antimeridian
+          // viewports arrive as west > east, so build them wrap-aware or
+          // Leaflet collapses them into a near-world box that never prunes
+          // by longitude.
+          const [southWest, northEast] = wrapAwareBoundsCorners(data.bounds);
+          const bounds = L.latLngBounds(southWest, northEast);
           self.removeMarkersOutsideBounds(bounds);
         }
       },
@@ -2174,10 +2176,15 @@ let MapAPRSMap = {
       }
     }
 
-    // Make sure historical markers and trails stay visible
+    // Make sure historical markers and trails stay visible. A batch pushes
+    // hundreds of markers, so share one timer instead of scheduling a
+    // bringToFront per added marker.
     if (data.historical || data.is_most_recent_for_callsign) {
-      if (self.trailLayer) {
-        setTimeout(() => self.trailLayer?.bringToFront(), 50);
+      if (self.trailLayer && !self.trailBringToFrontTimer) {
+        self.trailBringToFrontTimer = setTimeout(() => {
+          self.trailBringToFrontTimer = null;
+          self.trailLayer?.bringToFront();
+        }, 50);
       }
     }
 
@@ -2515,19 +2522,11 @@ let MapAPRSMap = {
     const markersToRemove: string[] = [];
 
     self.markers!.forEach((marker: L.Marker, id: string) => {
-      // Preserve historical markers (trail dots) — they can legitimately
-      // extend beyond the viewport for a tracked station.
       const markerState = self.markerStates!.get(String(id));
-      const isHistorical =
-        (marker as APRSMarker)._isHistorical ||
-        (markerState && markerState.historical);
-
-      if (isHistorical) {
-        return; // Skip this marker, don't remove it
-      }
 
       // Tracked-station markers live outside the cluster group and must
-      // survive pans so the full track stays drawn.
+      // survive pans so the full track stays drawn. Untracked historical
+      // markers get pruned with everything else.
       if (
         self.isTrackedCallsign(
           markerState?.callsign,

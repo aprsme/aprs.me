@@ -289,6 +289,31 @@ defmodule AprsmeWeb.MapLive.IntegrationTest do
              })
     end
 
+    test "a pan after the first load trims markers instead of clearing them", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=33.0&lng=-96.0&z=5", on_error: :warn)
+      render_hook(view, "map_ready", %{})
+
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 33.0, "lng" => -96.0},
+        "zoom" => 5,
+        "bounds" => %{"north" => 33.5, "south" => 32.5, "east" => -95.5, "west" => -96.5}
+      })
+
+      _ = render(view)
+
+      # A pan keeps markers still in view (and their open popups): the client
+      # prunes markers outside the padded viewport instead of clearing every
+      # historical marker, which would close a removed marker's popup.
+      render_hook(view, "update_map_state", %{
+        "center" => %{"lat" => 34.0, "lng" => -95.0},
+        "zoom" => 5,
+        "bounds" => %{"north" => 34.5, "south" => 33.5, "east" => -94.5, "west" => -95.5}
+      })
+
+      assert_push_event(view, "filter_markers_by_bounds", %{})
+      refute_push_event(view, "clear_historical_packets", %{})
+    end
+
     test "marker_clicked event", %{conn: conn} do
       {:ok, view, _html} = live(conn, "/", on_error: :warn)
       assert render_hook(view, "marker_clicked", %{})

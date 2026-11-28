@@ -252,3 +252,24 @@ function haversineDistanceKm(a: [number, number], b: [number, number]): number {
 
   return 6371 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
+
+/**
+ * Corner points for a server-sent viewport, safe to hand to L.latLngBounds.
+ * The server wraps longitudes into [-180, 180], so a viewport across the
+ * antimeridian arrives as west > east (e.g. west=170, east=-170). Leaflet
+ * would take the min/max of those and build a 340 degree box, so shift east
+ * by 360 to keep the box as the real 20 degree span (170..190).
+ */
+export function wrapAwareBoundsCorners(bounds: {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}): [[number, number], [number, number]] {
+  const { south, west, north, east } = bounds;
+  const adjustedEast = west > east ? east + 360 : east;
+  return [
+    [south, west],
+    [north, adjustedEast],
+  ];
+}
