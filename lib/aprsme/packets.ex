@@ -7,6 +7,7 @@ defmodule Aprsme.Packets do
 
   alias Aprsme.BadPacket
   alias Aprsme.Callsign
+  alias Aprsme.EncodingUtils
   alias Aprsme.GeoUtils
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
@@ -113,7 +114,7 @@ defmodule Aprsme.Packets do
     :telemetry.execute([:aprsme, :bad_packet, :shed], %{count: 1}, %{reason: reason})
   end
 
-  defp raw_packet_string(data) when is_binary(data), do: Aprsme.EncodingUtils.sanitize_string(data)
+  defp raw_packet_string(data) when is_binary(data), do: EncodingUtils.sanitize_string(data)
   defp raw_packet_string(%{raw_packet: rp}), do: rp
   defp raw_packet_string(%{"raw_packet" => rp}), do: rp
   defp raw_packet_string(data), do: inspect(data)
@@ -406,6 +407,9 @@ defmodule Aprsme.Packets do
 
   Returns `{:ok, results}` where each result is shaped
   `%{callsign, base_callsign, last_seen, lat, lon}`, or `{:error, reason}`.
+  `last_seen` is the station's newest packet of any type. `lat`/`lon` come
+  from its newest positioned packet in the window, excluding known no-GPS-fix
+  defaults, and are `nil` when it reported no usable position.
   """
   @spec search_callsigns(String.t(), pos_integer()) ::
           {:ok, [map()]}
@@ -441,6 +445,11 @@ defmodule Aprsme.Packets do
   defp run_callsign_search(prefix, wildcard?, limit) do
     since = DateTime.shift(DateTime.utc_now(), hour: -@search_window_hours)
 
+    # One row per sender: `last_seen` is the newest packet of any type, so a
+    # status-only station or igate is still found. lat/lon come from that
+    # sender's newest positioned packet in the window (a status or message
+    # frame must not shadow it), skipping no-GPS-fix defaults; both are nil
+    # when the station reported no usable position.
     latest =
       from(p in Packet,
         where: p.received_at >= ^since,
@@ -450,18 +459,56 @@ defmodule Aprsme.Packets do
         select: %{
           callsign: p.sender,
           base_callsign: p.base_callsign,
-          last_seen: p.received_at,
-          lat: p.lat,
-          lon: p.lon
+          last_seen: p.received_at
         }
       )
 
-    Repo.all(
+    positioned =
+      exclude_bogus_positions(
+        from(p in Packet,
+          # Matches the `idx_packets_upper_sender` expression exactly: a bare
+          # `sender =` has no index and walks the whole window per row.
+          where: fragment("upper(?::text)", p.sender) == fragment("upper(?::text)", parent_as(:latest).callsign),
+          where: p.received_at >= ^since,
+          where: not is_nil(p.lat) and not is_nil(p.lon),
+          # Object and item packets carry the object's position, not the
+          # station's: including them would place the station at wherever it
+          # parked an object.
+          where: p.is_object == false,
+          where: p.is_item == false,
+          order_by: [desc: p.received_at],
+          limit: 1,
+          select: %{lat: p.lat, lon: p.lon}
+        )
+      )
+
+    # Limit before the lateral join so the position lookup runs only for the
+    # rows actually returned.
+    top =
       from(l in subquery(latest),
         order_by: [desc: l.last_seen],
         limit: ^limit
       )
+
+    # lat/lon come back as floats, not Decimal, so the JSON reply carries
+    # numbers rather than quoted strings.
+    from(l in subquery(top),
+      as: :latest,
+      left_lateral_join: pos in subquery(positioned),
+      on: true,
+      order_by: [desc: l.last_seen],
+      select: %{
+        callsign: l.callsign,
+        base_callsign: l.base_callsign,
+        last_seen: l.last_seen,
+        lat: pos.lat,
+        lon: pos.lon
+      }
     )
+    |> Repo.all()
+    |> Enum.map(fn row ->
+      %{row | lat: EncodingUtils.to_float(row.lat), lon: EncodingUtils.to_float(row.lon)}
+    end)
   end
 
   # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE

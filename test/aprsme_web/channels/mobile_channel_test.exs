@@ -548,6 +548,209 @@ defmodule AprsmeWeb.MobileChannelTest do
       assert message =~ "max 20 characters"
     end
 
+    test "lat and lon serialize as JSON numbers", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP-9"})
+      assert_reply ref, :ok, %{results: results}
+
+      assert [result | _] = results
+      assert result.callsign == "W5ISP-9"
+
+      decoded =
+        result
+        |> Jason.encode!()
+        |> Jason.decode!()
+
+      assert is_float(decoded["lat"])
+      assert is_float(decoded["lon"])
+    end
+
+    test "returns the sender's newest positioned packet, not null coordinates", %{socket: socket} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      # A status packet is the newest frame; the position it should not shadow
+      # arrived one minute earlier.
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5STA-1",
+          base_callsign: "W5STA",
+          ssid: "1",
+          has_position: false,
+          received_at: now,
+          raw_packet: "W5STA-1>APRS:>status",
+          data_type: "status"
+        })
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5STA-1",
+          base_callsign: "W5STA",
+          ssid: "1",
+          lat: Decimal.new("33.4"),
+          lon: Decimal.new("-96.5"),
+          location: %Geo.Point{coordinates: {-96.5, 33.4}, srid: 4326},
+          has_position: true,
+          received_at: DateTime.shift(now, minute: -1)
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5STA-1"})
+      assert_reply ref, :ok, %{results: results}
+
+      assert [result | _] = results
+      assert result.callsign == "W5STA-1"
+      assert result.lat == 33.4
+      assert result.lon == -96.5
+    end
+
+    test "returns a status-only station with null coordinates", %{socket: socket} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5NOP-2",
+          base_callsign: "W5NOP",
+          ssid: "2",
+          has_position: false,
+          received_at: now,
+          raw_packet: "W5NOP-2>APRS:>status only",
+          data_type: "status"
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5NOP-2"})
+      assert_reply ref, :ok, %{results: results, count: 1}
+
+      assert [result] = results
+      assert result.callsign == "W5NOP-2"
+      assert result.last_seen == now
+      assert is_nil(result.lat)
+      assert is_nil(result.lon)
+    end
+
+    test "keeps last_seen on the newest packet of any type", %{socket: socket} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5LST-3",
+          base_callsign: "W5LST",
+          ssid: "3",
+          has_position: false,
+          received_at: now,
+          raw_packet: "W5LST-3>APRS:>status",
+          data_type: "status"
+        })
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5LST-3",
+          base_callsign: "W5LST",
+          ssid: "3",
+          lat: Decimal.new("33.4"),
+          lon: Decimal.new("-96.5"),
+          location: %Geo.Point{coordinates: {-96.5, 33.4}, srid: 4326},
+          has_position: true,
+          received_at: DateTime.shift(now, minute: -5)
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5LST-3"})
+      assert_reply ref, :ok, %{results: [result]}
+
+      assert result.last_seen == now
+      assert result.lat == 33.4
+      assert result.lon == -96.5
+    end
+
+    test "skips no-GPS-fix default positions", %{socket: socket} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5GPS-4",
+          base_callsign: "W5GPS",
+          ssid: "4",
+          lat: Decimal.new("0.0"),
+          lon: Decimal.new("0.0"),
+          location: %Geo.Point{coordinates: {0.0, 0.0}, srid: 4326},
+          has_position: true,
+          received_at: now
+        })
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5GPS-4",
+          base_callsign: "W5GPS",
+          ssid: "4",
+          lat: Decimal.new("33.4"),
+          lon: Decimal.new("-96.5"),
+          location: %Geo.Point{coordinates: {-96.5, 33.4}, srid: 4326},
+          has_position: true,
+          received_at: DateTime.shift(now, minute: -1)
+        })
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5GPS-5",
+          base_callsign: "W5GPS",
+          ssid: "5",
+          lat: Decimal.new("0.0"),
+          lon: Decimal.new("0.0"),
+          location: %Geo.Point{coordinates: {0.0, 0.0}, srid: 4326},
+          has_position: true,
+          received_at: now
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5GPS"})
+      assert_reply ref, :ok, %{results: results}
+
+      by_call = Map.new(results, &{&1.callsign, &1})
+      assert by_call["W5GPS-4"].lat == 33.4
+      assert by_call["W5GPS-4"].lon == -96.5
+      assert is_nil(by_call["W5GPS-5"].lat)
+      assert is_nil(by_call["W5GPS-5"].lon)
+    end
+
+    test "skips object and item positions when locating the station", %{socket: socket} do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      # The station's own position is older than the object and item it
+      # parked; the search must report where the station is, not its objects.
+      for {flags, offset} <- [{[is_object: true], 0}, {[is_item: true], -1}] do
+        {:ok, _} =
+          Repo.insert(
+            struct!(
+              %Packet{
+                sender: "W5OBJ-6",
+                base_callsign: "W5OBJ",
+                ssid: "6",
+                lat: Decimal.new("40.0"),
+                lon: Decimal.new("-100.0"),
+                location: %Geo.Point{coordinates: {-100.0, 40.0}, srid: 4326},
+                has_position: true,
+                received_at: DateTime.shift(now, minute: offset)
+              },
+              flags
+            )
+          )
+      end
+
+      {:ok, _} =
+        Repo.insert(%Packet{
+          sender: "W5OBJ-6",
+          base_callsign: "W5OBJ",
+          ssid: "6",
+          lat: Decimal.new("33.4"),
+          lon: Decimal.new("-96.5"),
+          location: %Geo.Point{coordinates: {-96.5, 33.4}, srid: 4326},
+          has_position: true,
+          received_at: DateTime.shift(now, minute: -2)
+        })
+
+      ref = push(socket, "search_callsign", %{"query" => "W5OBJ-6"})
+      assert_reply ref, :ok, %{results: [result]}
+
+      assert result.lat == 33.4
+      assert result.lon == -96.5
+    end
+
     test "returns one row per callsign, newest first", %{socket: socket} do
       ref = push(socket, "search_callsign", %{"query" => "W5ISP"})
       assert_reply ref, :ok, %{results: results}
