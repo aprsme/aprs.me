@@ -93,6 +93,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
 
     test "the playground applies the endpoint's rule: a CWOP station is looked up, not rejected", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv |> element("#test-api-form") |> render_change(%{"callsign" => "CW1234"})
       lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "CW1234"}) |> render_submit()
@@ -112,6 +113,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
 
     test "valid callsign with no packets returns 'No packets found'", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv
       |> element("#test-api-form")
@@ -146,6 +148,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
         })
 
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv
       |> element("#test-api-form")
@@ -179,6 +182,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
         })
 
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv
       |> element("#test-api-form")
@@ -211,6 +215,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
         })
 
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv
       |> element("#test-api-form")
@@ -241,6 +246,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
         })
 
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
 
       lv
       |> element("#test-api-form")
@@ -304,5 +310,42 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       assert {:messages, messages} = Process.info(lv.pid, :messages)
       refute Enum.any?(messages, &match?({:call_api, _}, &1))
     end
+
+    test "a raised lookup logs the detail and shows a generic message", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      Mox.allow(Aprsme.PacketsMock, self(), lv.pid)
+
+      Mox.expect(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+        raise %Ecto.QueryError{message: "kaboom SELECT secret_table"}
+      end)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "K5ABC-9"})
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          lv
+          |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "K5ABC-9"})
+          |> render_submit()
+
+          render(lv)
+        end)
+
+      assert log =~ "api docs tester lookup failed"
+      assert log =~ "kaboom"
+
+      rendered = render(lv)
+      assert rendered =~ "unable to complete the lookup"
+      refute rendered =~ "kaboom"
+      refute rendered =~ "Ecto.QueryError"
+    end
+  end
+
+  # The tester's lookup resolves through :packets_module, which is the Mox
+  # mock in the test env; delegate it to the real context so lookup tests
+  # still exercise the database, and let the LiveView process share this
+  # test's allowances.
+  defp delegate_packets_mock(lv) do
+    Mox.stub(Aprsme.PacketsMock, :get_recent_packets, &Aprsme.Packets.get_recent_packets/1)
+    Mox.allow(Aprsme.PacketsMock, self(), lv.pid)
   end
 end

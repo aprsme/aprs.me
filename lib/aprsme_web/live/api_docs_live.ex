@@ -7,6 +7,8 @@ defmodule AprsmeWeb.ApiDocsLive do
   alias Aprsme.Packet
   alias AprsmeWeb.Plugs.RateLimiter
 
+  require Logger
+
   # Shared with the REST API's `:api` pipeline (see router.ex). The tester is
   # mounted on the ordinary browser LiveView session, so it never traverses that
   # pipeline — apply the same per-IP quota here and deliberately reuse the same
@@ -100,7 +102,6 @@ defmodule AprsmeWeb.ApiDocsLive do
   end
 
   defp make_http_request(callsign) do
-    alias Aprsme.Packets
     alias AprsmeWeb.TimeHelpers
 
     # Same rule as the controller: whatever the app treats as a valid station.
@@ -114,7 +115,7 @@ defmodule AprsmeWeb.ApiDocsLive do
         limit: 1
       }
 
-      case Packets.get_recent_packets(opts) do
+      case packets_module().get_recent_packets(opts) do
         [] ->
           response = %{
             "data" => nil,
@@ -169,7 +170,18 @@ defmodule AprsmeWeb.ApiDocsLive do
     end
   rescue
     error ->
-      {:error, "Request error: #{inspect(error)}"}
+      # The inspect text of a Postgrex/Ecto exception carries the SQL
+      # statement, module names and file paths; keep it in the log and off
+      # the unauthenticated page.
+      Logger.error("api docs tester lookup failed: #{Exception.message(error)}")
+
+      {:error, "Request error: unable to complete the lookup"}
+  end
+
+  # Resolved per call so tests can point :packets_module at a stub. In
+  # production the env is unset and the real context answers.
+  defp packets_module do
+    Application.get_env(:aprsme, :packets_module, Aprsme.Packets)
   end
 
   defp format_callsign(base_callsign, nil), do: base_callsign
