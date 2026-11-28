@@ -200,6 +200,13 @@ spec:
               value: "10152"
             - name: APRS_HOST
               value: "204.110.191.232"
+            # APRS_FILTER is intentionally unset, so Aprsme.Is sends its
+            # documented default filter r/33/-96/100 in the login line. Port
+            # 10152 is the APRS-IS full-feed port and ignores login filters
+            # ("# No user-specified filters on this port"), so production
+            # still ingests the global feed by design. To actually restrict
+            # ingest, switch APRS_PORT to the filtered port 14580 and admit
+            # 14580 in networkpolicy-egress.yaml.
             - name: APRS_PASSCODE
               valueFrom:
                 secretKeyRef:

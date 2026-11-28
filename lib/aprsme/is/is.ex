@@ -13,6 +13,7 @@ defmodule Aprsme.Is do
   @backpressure_safety_valve_timeout 30_000
   @fallback_server "noam.aprs2.net"
   @fallback_timeout_seconds 300
+  @default_filter "r/33/-96/100"
   # APRS-IS maximum frame length in bytes. A partial line longer than this is
   # malformed; drop the connection rather than buffering unboundedly.
   @max_packet_length 512
@@ -94,7 +95,7 @@ defmodule Aprsme.Is do
       end
 
     port = Application.get_env(:aprsme, :aprs_is_port, 14_580)
-    default_filter = Application.get_env(:aprsme, :aprs_is_default_filter, "r/33/-96/100")
+    default_filter = resolve_default_filter()
     aprs_user_id = Application.get_env(:aprsme, :aprs_is_login_id, "W5ISP")
     aprs_passcode = Application.get_env(:aprsme, :aprs_is_password, "-1")
 
@@ -188,7 +189,7 @@ defmodule Aprsme.Is do
       connected_at: nil,
       uptime_seconds: 0,
       login_id: Application.get_env(:aprsme, :aprs_is_login_id, "W5ISP"),
-      filter: Application.get_env(:aprsme, :aprs_is_default_filter, "r/33/-96/100"),
+      filter: resolve_default_filter(),
       packet_stats: default_packet_stats(),
       stored_packet_count: stored_packet_count,
       oldest_packet_timestamp: oldest_packet_timestamp
@@ -236,6 +237,20 @@ defmodule Aprsme.Is do
 
   defp to_server_string(server) when is_list(server), do: List.to_string(server)
   defp to_server_string(server) when is_binary(server), do: server
+
+  # The config always defines `aprs_is_default_filter` (nil when APRS_FILTER
+  # is unset), which defeats the get_env/3 default, so a stored nil or blank
+  # value must fall back to the documented regional filter explicitly.
+  @spec resolve_default_filter() :: String.t()
+  defp resolve_default_filter do
+    case Application.get_env(:aprsme, :aprs_is_default_filter, @default_filter) do
+      filter when is_binary(filter) ->
+        if String.trim(filter) == "", do: @default_filter, else: filter
+
+      _ ->
+        @default_filter
+    end
+  end
 
   @spec send_login_string(:ssl.sslsocket(), String.t(), String.t(), String.t()) ::
           :ok | {:error, any()}

@@ -1631,6 +1631,71 @@ defmodule Aprsme.IsTest do
     end
   end
 
+  describe "login filter fallback" do
+    # The config always stores `aprs_is_default_filter` (nil when APRS_FILTER
+    # is unset), which defeats the get_env/3 default, so the connect path
+    # resolves the filter explicitly and the status payload reports it.
+    test "login frame carries the documented default filter when APRS_FILTER is unset" do
+      {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+      {:ok, port} = :inet.port(listen)
+
+      test_pid = self()
+
+      spawn_link(fn ->
+        case :gen_tcp.accept(listen, 5_000) do
+          {:ok, srv} ->
+            case :gen_tcp.recv(srv, 0, 5_000) do
+              {:ok, line} -> send(test_pid, {:login_line, line})
+              _ -> :ok
+            end
+
+            _ = :gen_tcp.close(srv)
+
+          _ ->
+            :ok
+        end
+      end)
+
+      keys = [
+        :env,
+        :disable_aprs_connection,
+        :aprs_is_server,
+        :aprs_is_port,
+        :aprs_is_default_filter,
+        :aprs_is_login_id,
+        :aprs_is_password
+      ]
+
+      originals = Map.new(keys, &{&1, Application.get_env(:aprsme, &1)})
+
+      on_exit(fn ->
+        Enum.each(originals, fn {key, value} -> Application.put_env(:aprsme, key, value) end)
+        _ = :gen_tcp.close(listen)
+      end)
+
+      Application.put_env(:aprsme, :env, :dev)
+      Application.put_env(:aprsme, :disable_aprs_connection, false)
+      Application.put_env(:aprsme, :aprs_is_server, "127.0.0.1")
+      Application.put_env(:aprsme, :aprs_is_port, port)
+      Application.put_env(:aprsme, :aprs_is_default_filter, nil)
+      Application.put_env(:aprsme, :aprs_is_login_id, "TEST")
+      Application.put_env(:aprsme, :aprs_is_password, "-1")
+
+      capture_log(fn ->
+        {:ok, pid} = Aprsme.Is.start_link([])
+        Process.unlink(pid)
+
+        assert_receive {:login_line, line}, 5_000
+        assert line =~ "user TEST pass -1"
+        assert line =~ "filter r/33/-96/100"
+
+        assert Aprsme.Is.get_status().filter == "r/33/-96/100"
+
+        GenServer.stop(pid)
+      end)
+    end
+  end
+
   describe "connection event recording" do
     # Simulates a drop and a reconnect end to end: handle_info runs in the test
     # process, so the ConnectionEvents.insert lands inside the sandbox.
