@@ -4,7 +4,6 @@ defmodule AprsmeWeb.ApiDocsLive do
   """
   use AprsmeWeb, :live_view
 
-  alias Aprsme.Packet
   alias AprsmeWeb.Plugs.RateLimiter
 
   require Logger
@@ -102,72 +101,27 @@ defmodule AprsmeWeb.ApiDocsLive do
   end
 
   defp make_http_request(callsign) do
-    alias AprsmeWeb.TimeHelpers
+    alias AprsmeWeb.Api.V1.CallsignJSON
 
-    # Same rule as the controller: whatever the app treats as a valid station.
-    if Aprsme.Callsign.valid?(callsign) do
-      # Get packet data (same logic as controller)
-      thirty_days_ago = TimeHelpers.days_ago(30)
-
-      opts = %{
-        callsign: callsign,
-        start_time: thirty_days_ago,
-        limit: 1
-      }
-
-      case packets_module().get_recent_packets(opts) do
-        [] ->
-          response = %{
-            "data" => nil,
-            "message" => "No packets found for callsign #{callsign}"
+    # The panel claims to call the API, so it runs the same lookup the
+    # controller runs (no 30-day window, and object/item names resolve)
+    # and renders it through the same JSON view.
+    body =
+      if Aprsme.Callsign.valid?(callsign) do
+        case packets_module().get_latest_packet_for_callsign(callsign) do
+          nil -> CallsignJSON.render("not_found.json", %{callsign: callsign})
+          packet -> CallsignJSON.render("show.json", %{packet: packet})
+        end
+      else
+        %{
+          "error" => %{
+            "message" => "Invalid callsign format",
+            "code" => "generic_error"
           }
-
-          {:ok, Jason.encode!(response, pretty: true)}
-
-        [packet | _] ->
-          # Format packet data using the same logic as CallsignJSON
-          packet_data = %{
-            "id" => packet.id,
-            "callsign" => format_callsign(packet.base_callsign, packet.ssid),
-            "base_callsign" => packet.base_callsign,
-            "ssid" => packet.ssid,
-            "sender" => packet.sender,
-            "destination" => packet.destination,
-            "path" => packet.path,
-            "data_type" => packet.data_type,
-            "information_field" => Packet.information_field(packet),
-            "raw_packet" => sanitize_raw_packet(packet.raw_packet),
-            "received_at" => packet.received_at,
-            # Retained for API compatibility after the region column was dropped.
-            "region" => nil,
-            "position" => format_position(packet),
-            "symbol" => format_symbol(packet),
-            "comment" => packet.comment,
-            "timestamp" => packet.timestamp,
-            "aprs_messaging" => packet.aprs_messaging,
-            "weather" => format_weather(packet),
-            "equipment" => format_equipment(packet),
-            "message" => format_message(packet),
-            "has_position" => packet.has_position,
-            # Retained for API compatibility after the timestamp columns were dropped.
-            "inserted_at" => packet.received_at,
-            # Retained for API compatibility after the timestamp columns were dropped.
-            "updated_at" => packet.received_at
-          }
-
-          response = %{"data" => packet_data}
-          {:ok, Jason.encode!(response, pretty: true)}
-      end
-    else
-      response = %{
-        "error" => %{
-          "message" => "Invalid callsign format",
-          "code" => "generic_error"
         }
-      }
+      end
 
-      {:ok, Jason.encode!(response, pretty: true)}
-    end
+    {:ok, Jason.encode!(body, pretty: true)}
   rescue
     error ->
       # The inspect text of a Postgrex/Ecto exception carries the SQL
@@ -183,96 +137,6 @@ defmodule AprsmeWeb.ApiDocsLive do
   defp packets_module do
     Application.get_env(:aprsme, :packets_module, Aprsme.Packets)
   end
-
-  defp format_callsign(base_callsign, nil), do: base_callsign
-  defp format_callsign(base_callsign, "0"), do: base_callsign
-  defp format_callsign(base_callsign, ssid), do: "#{base_callsign}-#{ssid}"
-
-  defp format_position(%{has_position: false}), do: nil
-  defp format_position(%{lat: nil, lon: nil}), do: nil
-
-  defp format_position(packet) do
-    base =
-      %{
-        "latitude" => to_float(packet.lat),
-        "longitude" => to_float(packet.lon)
-      }
-      |> maybe_add("course", packet.course)
-      |> maybe_add("speed", packet.speed)
-      |> maybe_add("altitude", packet.altitude)
-
-    if map_size(base) == 2, do: base, else: base
-  end
-
-  defp format_symbol(%{symbol_code: nil, symbol_table_id: nil}), do: nil
-
-  defp format_symbol(packet) do
-    %{
-      "code" => packet.symbol_code,
-      "table_id" => packet.symbol_table_id
-    }
-  end
-
-  defp format_weather(packet) do
-    weather =
-      %{}
-      |> maybe_add("temperature", packet.temperature)
-      |> maybe_add("humidity", packet.humidity)
-      |> maybe_add("wind_speed", packet.wind_speed)
-      |> maybe_add("wind_direction", packet.wind_direction)
-      |> maybe_add("wind_gust", packet.wind_gust)
-      |> maybe_add("pressure", packet.pressure)
-      |> maybe_add("rain_1h", packet.rain_1h)
-      |> maybe_add("rain_24h", packet.rain_24h)
-      |> maybe_add("rain_since_midnight", packet.rain_since_midnight)
-
-    if map_size(weather) == 0, do: nil, else: weather
-  end
-
-  defp format_equipment(packet) do
-    device =
-      case packet.device_identifier do
-        nil -> nil
-        "" -> nil
-        identifier -> Aprsme.DeviceCache.lookup_device(identifier)
-      end
-
-    equipment =
-      %{}
-      |> maybe_add("device_identifier", packet.device_identifier)
-      |> maybe_add("device_model", device && device.model)
-      |> maybe_add("device_vendor", device && device.vendor)
-      |> maybe_add("device_contact", device && device.contact)
-      |> maybe_add("device_class", device && device.class)
-
-    if map_size(equipment) == 0, do: nil, else: equipment
-  end
-
-  defp format_message(%{addressee: nil, message_text: nil, message_number: nil}), do: nil
-
-  defp format_message(packet) do
-    message =
-      %{}
-      |> maybe_add("addressee", packet.addressee)
-      |> maybe_add("text", packet.message_text)
-      |> maybe_add("number", packet.message_number)
-
-    if map_size(message) == 0, do: nil, else: message
-  end
-
-  defp maybe_add(map, _key, nil), do: map
-  defp maybe_add(map, _key, ""), do: map
-  defp maybe_add(map, key, value), do: Map.put(map, key, value)
-
-  defp to_float(%Decimal{} = decimal), do: Decimal.to_float(decimal)
-  defp to_float(value) when is_number(value), do: value
-  defp to_float(_), do: nil
-
-  defp sanitize_raw_packet(raw_packet) when is_binary(raw_packet) do
-    Aprsme.EncodingUtils.sanitize_string(raw_packet)
-  end
-
-  defp sanitize_raw_packet(raw_packet), do: raw_packet
 
   defp highlight_json(text) do
     Regex.replace(

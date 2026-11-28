@@ -35,6 +35,7 @@ ExUnit.start(
 defmodule Aprsme.PacketsMockBehaviour do
   @moduledoc false
   @callback get_historical_packet_count(map()) :: non_neg_integer()
+  @callback get_latest_packet_for_callsign(String.t()) :: struct() | nil
   @callback get_recent_packets(map()) :: list()
   @callback get_nearby_stations(float(), float(), String.t() | nil, map()) :: list()
   @callback get_weather_packets(String.t(), DateTime.t(), DateTime.t(), map()) :: list()

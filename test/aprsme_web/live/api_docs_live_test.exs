@@ -311,11 +311,47 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       refute Enum.any?(messages, &match?({:call_api, _}, &1))
     end
 
+    test "the tester returns the same body as the endpoint for an old packet and an object name",
+         %{conn: conn} do
+      # 45 days old: outside the 30-day window the panel used to apply but
+      # inside the endpoint's unbounded lookup.
+      _old_packet =
+        packet_fixture(%{
+          sender: "OLDSIG-1",
+          received_at: DateTime.shift(DateTime.utc_now(), day: -45)
+        })
+
+      _object_packet =
+        packet_fixture(%{
+          sender: "W1XYZ-2",
+          object_name: "EOC",
+          is_object: true
+        })
+
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      delegate_packets_mock(lv)
+
+      for callsign <- ["OLDSIG-1", "EOC"] do
+        lv |> element("#test-api-form") |> render_change(%{"callsign" => callsign})
+
+        lv
+        |> form("form[phx-submit=\"test_api\"]", %{"callsign" => callsign})
+        |> render_submit()
+
+        render(lv)
+
+        panel = :sys.get_state(lv.pid).socket.assigns.api_result
+        endpoint_body = conn |> get("/api/v1/callsign/#{callsign}") |> json_response(200)
+
+        assert Jason.decode!(panel) == endpoint_body
+      end
+    end
+
     test "a raised lookup logs the detail and shows a generic message", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
       Mox.allow(Aprsme.PacketsMock, self(), lv.pid)
 
-      Mox.expect(Aprsme.PacketsMock, :get_recent_packets, fn _opts ->
+      Mox.expect(Aprsme.PacketsMock, :get_latest_packet_for_callsign, fn _callsign ->
         raise %Ecto.QueryError{message: "kaboom SELECT secret_table"}
       end)
 
@@ -345,7 +381,12 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
   # still exercise the database, and let the LiveView process share this
   # test's allowances.
   defp delegate_packets_mock(lv) do
-    Mox.stub(Aprsme.PacketsMock, :get_recent_packets, &Aprsme.Packets.get_recent_packets/1)
+    Mox.stub(
+      Aprsme.PacketsMock,
+      :get_latest_packet_for_callsign,
+      &Aprsme.Packets.get_latest_packet_for_callsign/1
+    )
+
     Mox.allow(Aprsme.PacketsMock, self(), lv.pid)
   end
 end
