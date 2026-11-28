@@ -231,7 +231,9 @@ iterates over `payload.packets` and applies the same rendering logic.
 
 ### Unsubscribing
 
-Stop receiving packets.
+Stop receiving packets. Releases whichever subscription is active: a bounds
+subscription from `subscribe_bounds`, or a callsign subscription from
+`subscribe_callsign` (equivalent to `unsubscribe_callsign`).
 
 **Event:** `unsubscribe`
 

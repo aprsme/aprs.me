@@ -370,6 +370,29 @@ defmodule AprsmeWeb.MobileChannelTest do
       ref = push(socket, "unsubscribe", %{})
       assert_reply ref, :ok, %{message: "Not subscribed"}
     end
+
+    test "releases a callsign subscription and stops its deliveries", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
+      assert_reply ref, :ok, _
+
+      # Drain the history batch for the packet seeded in setup so it cannot be
+      # mistaken for the delivery asserted absent below.
+      assert_receive %Message{event: "packets"}
+
+      ref = push(socket, "unsubscribe", %{})
+      assert_reply ref, :ok, %{message: "Unsubscribed from callsign updates"}
+
+      packet = %{
+        sender: "W5ISP-9",
+        lat: Decimal.new("33.1"),
+        lon: Decimal.new("-96.1"),
+        received_at: DateTime.truncate(DateTime.utc_now(), :second)
+      }
+
+      send(socket.channel_pid, {:spatial_packet, packet})
+
+      refute_packet_pushed(socket, "W5ISP-9")
+    end
   end
 
   describe "search_callsign" do
@@ -943,7 +966,17 @@ defmodule AprsmeWeb.MobileChannelTest do
       refute_received %Message{event: "packet"}
 
       # The catch-all must be inert, not merely quiet: a real packet arriving
-      # afterwards is still built and pushed.
+      # on an active subscription afterwards is still built and pushed.
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
       send(
         socket.channel_pid,
         {:spatial_packet,
@@ -959,6 +992,16 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
 
     test "spatial_packet without tracked callsign pushes packet to client", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => 33.2,
+          "south" => 33.0,
+          "east" => -96.0,
+          "west" => -96.2
+        })
+
+      assert_reply ref, :ok, _
+
       packet = %{
         id: "pg-1",
         sender: "PGTEST-1",

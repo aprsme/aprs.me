@@ -154,18 +154,26 @@ defmodule AprsmeWeb.MobileChannel do
   def handle_in("unsubscribe", _payload, socket) do
     # The budget is charged only when there is something to release: an idle
     # client retrying unsubscribe must not burn the shared per-source
-    # allowance it needs for the real one later.
-    if socket.assigns[:subscribed] && socket.assigns[:bounds] do
-      with :ok <- check_rate_limit(socket, "unsubscribe", @unsubscribe_limit) do
-        client_id = socket.assigns.client_id
-        socket = release_bounds_subscription(socket)
+    # allowance it needs for the real one later. A callsign subscription
+    # counts as something to release: it is the only stream a callsign
+    # client holds, so "Not subscribed" must never be the reply while
+    # packets still flow.
+    cond do
+      socket.assigns[:subscribed] && socket.assigns[:bounds] ->
+        with :ok <- check_rate_limit(socket, "unsubscribe", @unsubscribe_limit) do
+          client_id = socket.assigns.client_id
+          socket = release_bounds_subscription(socket)
 
-        Logger.info("Mobile client #{client_id} unsubscribed from packet stream")
+          Logger.info("Mobile client #{client_id} unsubscribed from packet stream")
 
-        {:reply, {:ok, %{message: "Unsubscribed from packet stream"}}, socket}
-      end
-    else
-      {:reply, {:ok, %{message: "Not subscribed"}}, socket}
+          {:reply, {:ok, %{message: "Unsubscribed from packet stream"}}, socket}
+        end
+
+      socket.assigns[:tracked_callsign] ->
+        release_callsign_stream(socket, "unsubscribe")
+
+      true ->
+        {:reply, {:ok, %{message: "Not subscribed"}}, socket}
     end
   end
 
@@ -228,18 +236,7 @@ defmodule AprsmeWeb.MobileChannel do
   def handle_in("unsubscribe_callsign", _payload, socket) do
     # Same charge-only-on-release rule as unsubscribe above.
     if socket.assigns[:tracked_callsign] do
-      with :ok <- check_rate_limit(socket, "unsubscribe_callsign", @unsubscribe_limit) do
-        callsign = socket.assigns.tracked_callsign
-
-        socket =
-          socket
-          |> remove_callsign_subscription()
-          |> assign(:tracked_callsign, nil)
-
-        Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from callsign: #{callsign}")
-
-        {:reply, {:ok, %{message: "Unsubscribed from callsign updates"}}, socket}
-      end
+      release_callsign_stream(socket, "unsubscribe_callsign")
     else
       {:reply, {:ok, %{message: "Not tracking any callsign"}}, socket}
     end
@@ -277,7 +274,10 @@ defmodule AprsmeWeb.MobileChannel do
 
   @impl true
   def handle_info({:spatial_packet, packet}, socket) do
-    if should_queue_packet?(socket, packet) do
+    # A broadcast already in flight can land after the registration it
+    # targeted was released; without the subscription gate an unsubscribed
+    # socket would still push it.
+    if subscribed?(socket) and should_queue_packet?(socket, packet) do
       packet_data = build_mobile_packet(packet)
       push(socket, "packet", packet_data)
     end
@@ -343,6 +343,18 @@ defmodule AprsmeWeb.MobileChannel do
     socket
     |> remove_callsign_subscription()
     |> assign(:tracked_callsign, nil)
+  end
+
+  defp release_callsign_stream(socket, event) do
+    with :ok <- check_rate_limit(socket, event, @unsubscribe_limit) do
+      callsign = socket.assigns.tracked_callsign
+
+      socket = release_callsign_subscription(socket)
+
+      Logger.info("Mobile client #{socket.assigns[:client_id]} unsubscribed from callsign: #{callsign}")
+
+      {:reply, {:ok, %{message: "Unsubscribed from callsign updates"}}, socket}
+    end
   end
 
   defp subscribe_to_bounds(socket, bounds, payload) do
@@ -795,5 +807,9 @@ defmodule AprsmeWeb.MobileChannel do
 
   defp callsign_subscription_active?(socket) do
     Map.get(socket.assigns, :callsign_subscription_active, false)
+  end
+
+  defp subscribed?(socket) do
+    Map.get(socket.assigns, :subscribed, false) or callsign_subscription_active?(socket)
   end
 end
