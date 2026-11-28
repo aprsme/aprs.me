@@ -133,6 +133,64 @@ defmodule Aprsme.PartitionManagerTest do
 
       refute partition_exists?(name)
     end
+
+    test "aborts the drop on lock_timeout instead of waiting out the statement timeout" do
+      name = create_partition!(Date.add(Date.utc_today(), -40))
+      assert partition_exists?(name)
+
+      # A dedicated session holds the same advisory lock drop_partition/1
+      # takes, so the drop blocks on it. The SET LOCAL lock_timeout aborts the
+      # wait in ~2s rather than letting it run to the 30s statement timeout.
+      {:ok, holder} =
+        Postgrex.start_link(Keyword.take(Repo.config(), [:username, :password, :hostname, :database]))
+
+      lock_key = :erlang.phash2("drop:#{name}")
+      Postgrex.query!(holder, "SELECT pg_advisory_lock($1)", [lock_key])
+
+      {elapsed_us, error} =
+        :timer.tc(fn ->
+          ExUnit.CaptureLog.with_log(fn ->
+            assert_raise Postgrex.Error, fn -> PartitionManager.drop_partition(name) end
+          end)
+        end)
+
+      {error, _log} = error
+      assert error.postgres.code == :lock_not_available
+
+      # Bounded by the 2s lock_timeout, nowhere near the 30s statement timeout.
+      assert elapsed_us < 4_000_000
+
+      # The drop was aborted; the partition survives for the next tick to retry.
+      assert partition_exists?(name)
+
+      Postgrex.query!(holder, "SELECT pg_advisory_unlock($1)", [lock_key])
+      PartitionManager.drop_partition(name)
+      refute partition_exists?(name)
+    end
+  end
+
+  describe "when one expired partition's drop hits lock_timeout" do
+    test "the other expired partitions are still dropped and no error is logged" do
+      locked = create_partition!(Date.add(Date.utc_today(), -40))
+      other = create_partition!(Date.add(Date.utc_today(), -41))
+
+      {:ok, holder} =
+        Postgrex.start_link(Keyword.take(Repo.config(), [:username, :password, :hostname, :database]))
+
+      lock_key = :erlang.phash2("drop:#{locked}")
+      Postgrex.query!(holder, "SELECT pg_advisory_lock($1)", [lock_key])
+
+      log = ExUnit.CaptureLog.capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      Postgrex.query!(holder, "SELECT pg_advisory_unlock($1)", [lock_key])
+      GenServer.stop(holder)
+
+      assert log =~ "could not acquire a lock on packets"
+      refute log =~ "Partition drop failed"
+      refute log =~ "[error]"
+      assert partition_exists?(locked)
+      refute partition_exists?(other)
+    end
   end
 
   describe "invalid packet_retention_days" do

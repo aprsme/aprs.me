@@ -14,6 +14,11 @@ defmodule Aprsme.PartitionManager do
   require Logger
 
   @check_interval to_timeout(hour: 1)
+  # Partition DDL takes an ACCESS EXCLUSIVE lock on the parent `packets`
+  # table, and every insert and SELECT queues behind a waiting DDL
+  # statement. A short lock_timeout bounds that stall; on timeout the DDL
+  # aborts and the next hourly tick retries.
+  @ddl_lock_timeout_ms 2_000
   @future_days 2
 
   def start_link(opts \\ []) do
@@ -58,10 +63,30 @@ defmodule Aprsme.PartitionManager do
     {:ok, Enum.reverse(created)}
   end
 
-  defp create_partition_safely(%Date{} = date) do
+  # Creates the partition for `date` if it is missing. Returns :ok, or :error
+  # when the creation failed (already logged). Public only so tests can drive
+  # a single date's creation path; production calls go through
+  # ensure_partitions_exist/0.
+  @doc false
+  @spec create_partition_safely(Date.t()) :: :ok | :error
+  def create_partition_safely(%Date{} = date) do
     _ = create_partition_with_lock(date)
     :ok
   rescue
+    error in Postgrex.Error ->
+      if error.postgres.code == :lock_not_available do
+        # Expected under load: a long read holds ACCESS SHARE on packets.
+        # The DDL aborted so queued inserts and reads could proceed.
+        Logger.warning(
+          "Partition DDL could not acquire a lock on packets within #{@ddl_lock_timeout_ms}ms " <>
+            "for #{partition_name(date)}; retrying on the next tick"
+        )
+      else
+        Logger.error("Failed to create partition #{partition_name(date)}: #{inspect(error)}")
+      end
+
+      :error
+
     error ->
       Logger.error("Failed to create partition #{partition_name(date)}: #{inspect(error)}")
       :error
@@ -73,6 +98,7 @@ defmodule Aprsme.PartitionManager do
 
     _ =
       Repo.transaction(fn ->
+        _ = Repo.query!("SET LOCAL lock_timeout = '#{@ddl_lock_timeout_ms}'")
         _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
 
         if !partition_exists?(name) do
@@ -101,12 +127,23 @@ defmodule Aprsme.PartitionManager do
             false
         end
       end)
-      |> Enum.map(fn name ->
-        _ = drop_partition(name)
-        name
-      end)
+      |> Enum.flat_map(&drop_expired_partition/1)
 
     {:ok, dropped}
+  end
+
+  # A lock timeout is expected under load and retry_with_backoff/2 has already
+  # logged it as a warning, so skip this partition until the next tick instead
+  # of letting guarded/2 report it as an error and abandon the remaining drops.
+  defp drop_expired_partition(name) do
+    [drop_partition(name)]
+  rescue
+    error in Postgrex.Error ->
+      if match?(%{postgres: %{code: :lock_not_available}}, error) do
+        []
+      else
+        reraise error, __STACKTRACE__
+      end
   end
 
   # Lists all existing partition table names for the packets table.
@@ -257,6 +294,7 @@ defmodule Aprsme.PartitionManager do
   end
 
   defp drop_partition_locked(name, quoted_name, lock_key) do
+    _ = Repo.query!("SET LOCAL lock_timeout = '#{@ddl_lock_timeout_ms}'")
     _ = Repo.query!("SELECT pg_advisory_xact_lock($1)", [lock_key])
 
     # Another node may have dropped it while we waited for the lock. The steps
@@ -407,17 +445,27 @@ defmodule Aprsme.PartitionManager do
     fun.()
   rescue
     e in Postgrex.Error ->
-      if e.postgres.code == :deadlock_detected and attempt < @max_retries do
-        backoff = round(@retry_base_ms * :math.pow(2, attempt - 1))
+      cond do
+        e.postgres.code == :deadlock_detected and attempt < @max_retries ->
+          backoff = round(@retry_base_ms * :math.pow(2, attempt - 1))
 
-        Logger.warning(
-          "Deadlock detected in drop_partition, retrying in #{backoff}ms (attempt #{attempt}/#{@max_retries})"
-        )
+          Logger.warning(
+            "Deadlock detected in drop_partition, retrying in #{backoff}ms (attempt #{attempt}/#{@max_retries})"
+          )
 
-        Process.sleep(backoff)
-        retry_with_backoff(fun, attempt + 1)
-      else
-        reraise e, __STACKTRACE__
+          Process.sleep(backoff)
+          retry_with_backoff(fun, attempt + 1)
+
+        e.postgres.code == :lock_not_available ->
+          Logger.warning(
+            "Partition DDL could not acquire a lock on packets within #{@ddl_lock_timeout_ms}ms; " <>
+              "aborted so queued inserts and reads can proceed, retrying on the next tick"
+          )
+
+          reraise e, __STACKTRACE__
+
+        true ->
+          reraise e, __STACKTRACE__
       end
 
     e in DBConnection.ConnectionError ->
