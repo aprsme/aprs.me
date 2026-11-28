@@ -384,9 +384,11 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
       assert historical["temp_unit"] == "°C"
       assert historical["wind_unit"] == "km/h"
       assert historical["rain_1h_unit"] == "mm"
-      assert_in_delta historical["temperature"], 22.2, 0.1
-      assert_in_delta historical["wind_speed"], 16.1, 0.1
-      assert_in_delta historical["rain_1h"], 12.7, 0.1
+      # Map popups round metric values: 1 decimal for temperature and rain,
+      # whole km/h for wind.
+      assert historical["temperature"] == 22.2
+      assert historical["wind_speed"] == 16
+      assert historical["rain_1h"] == 12.7
 
       # The most-recent marker's rendered popup matches the same locale.
       assert current["popup"] =~ "°C"
@@ -432,6 +434,41 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
 
       assert current["popup"] =~ "°F"
       refute current["popup"] =~ "°C"
+    end
+  end
+
+  describe "metric weather popup" do
+    test "rounds converted temperature, wind speed and rain" do
+      packet = %{
+        id: Ecto.UUID.generate(),
+        sender: "WX-1",
+        base_callsign: "WX",
+        ssid: "1",
+        object_name: nil,
+        item_name: nil,
+        is_object: false,
+        is_item: false,
+        lat: 33.169333,
+        lon: -96.492167,
+        data_type: "weather",
+        received_at: DateTime.utc_now(),
+        symbol_table_id: "/",
+        symbol_code: "_",
+        has_position: true,
+        path: "WIDE1-1",
+        temperature: 71.0,
+        wind_speed: 12,
+        rain_1h: 0.07
+      }
+
+      popup = DataBuilder.build_packet_data(packet, true, "de")["popup"]
+
+      assert popup =~ "21.7"
+      refute popup =~ "21.666666666666668"
+      assert popup =~ "19 km/h"
+      refute popup =~ "19.31208"
+      assert popup =~ "1.8 mm"
+      refute popup =~ "1.778"
     end
   end
 end

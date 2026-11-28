@@ -584,15 +584,34 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   @typep unit_result :: {number() | String.t(), String.t()}
 
   @spec convert_temperature(any(), String.t()) :: unit_result()
-  defp convert_temperature(value, locale),
-    do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_temperature/2, "°F")
+  defp convert_temperature(value, locale) do
+    value
+    |> convert_unit(locale, &AprsmeWeb.WeatherUnits.format_temperature/2, "°F")
+    |> round_metric("°C", 1)
+  end
 
   @spec convert_wind_speed(any(), String.t()) :: unit_result()
-  defp convert_wind_speed(value, locale),
-    do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_wind_speed/2, "mph")
+  defp convert_wind_speed(value, locale) do
+    value
+    |> convert_unit(locale, &AprsmeWeb.WeatherUnits.format_wind_speed/2, "mph")
+    |> round_metric("km/h", 0)
+  end
 
   @spec convert_rain(any(), String.t()) :: unit_result()
-  defp convert_rain(value, locale), do: convert_unit(value, locale, &AprsmeWeb.WeatherUnits.format_rain/2, "in")
+  defp convert_rain(value, locale) do
+    value
+    |> convert_unit(locale, &AprsmeWeb.WeatherUnits.format_rain/2, "in")
+    |> round_metric("mm", 1)
+  end
+
+  # Metric conversions leave a float tail (71 °F -> 21.666666666666668 °C).
+  # The popup rounds them for display: 1 decimal for temperature and rain,
+  # whole km/h for wind. Imperial values pass through untouched, and the
+  # shared WeatherUnits formatter stays unrounded so the weather detail page
+  # can apply its own precision.
+  defp round_metric({value, unit}, unit, 0) when is_number(value), do: {round(value), unit}
+  defp round_metric({value, unit}, unit, decimals) when is_float(value), do: {Float.round(value, decimals), unit}
+  defp round_metric(result, _metric_unit, _decimals), do: result
 
   @spec convert_unit(any(), String.t(), unit_formatter(), String.t()) :: unit_result()
   defp convert_unit("N/A", _locale, _formatter, default_unit), do: {"N/A", default_unit}
