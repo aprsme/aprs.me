@@ -72,6 +72,19 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
       assert result.data.information_field == "!3000.00N/09500.00W>test"
     end
 
+    test "keeps Mic-E data bytes in raw_packet" do
+      raw = "MICE-1>APRS:`abc" <> <<0x1C, 0x7F>> <> "def"
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{raw_packet: raw})})
+
+      assert result.data.raw_packet == raw
+    end
+
+    test "strips NUL from raw_packet" do
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{raw_packet: "A>B:x" <> <<0>>})})
+
+      assert result.data.raw_packet == "A>B:x"
+    end
+
     test "returns nil information_field when raw_packet is nil" do
       result = CallsignJSON.render("show.json", %{packet: base_packet(%{raw_packet: nil})})
 

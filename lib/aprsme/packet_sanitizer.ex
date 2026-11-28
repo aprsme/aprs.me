@@ -38,6 +38,34 @@ defmodule Aprsme.PacketSanitizer do
   }
 
   @doc """
+  Sanitizes a raw APRS frame for storage or output without losing data bytes.
+
+  Mic-E encodes speed and course as value+28, so bytes 0x1C-0x1F and 0x7F are
+  legal data that look like control characters to the generic sanitizer. The
+  wire value must round-trip through a reparse, so every byte PostgreSQL text
+  and JSON can hold is kept: only NUL is removed. Bytes that do not form valid
+  UTF-8 are converted one by one as latin1 codepoints, which keeps C0 controls
+  intact, and the result is truncated on a UTF-8 boundary.
+
+  ## Examples
+
+      iex> Aprsme.PacketSanitizer.sanitize_raw_packet("A>B:`x" <> <<0x1C, 0x7F, 0x00>>)
+      "A>B:`x" <> <<0x1C, 0x7F>>
+
+      iex> Aprsme.PacketSanitizer.sanitize_raw_packet(<<0xFF, 0x1C>>)
+      "\u00FF" <> <<0x1C>>
+  """
+  @spec sanitize_raw_packet(binary() | nil | any()) :: binary() | nil | any()
+  def sanitize_raw_packet(value) when is_binary(value) do
+    value
+    |> strip_null_bytes()
+    |> keep_valid_utf8()
+    |> truncate_string(Map.fetch!(@max_lengths, :raw_packet))
+  end
+
+  def sanitize_raw_packet(value), do: value
+
+  @doc """
   Sanitizes packet data by truncating strings AND encoding-sanitizing them
   in a single pass. Intended for the hot path after `data_extended` is
   deleted (no recursive map walking needed).
@@ -49,6 +77,10 @@ defmodule Aprsme.PacketSanitizer do
 
   defp sanitize_field_with_encoding(:data, value) when is_map(value) do
     sanitize_data_map_with_encoding(value)
+  end
+
+  defp sanitize_field_with_encoding(:raw_packet, value) when is_binary(value) do
+    sanitize_raw_packet(value)
   end
 
   defp sanitize_field_with_encoding(key, value) when is_binary(value) do
@@ -91,6 +123,16 @@ defmodule Aprsme.PacketSanitizer do
   defp strip_null_bytes(string) when is_binary(string) do
     String.replace(string, <<0x00>>, "")
   end
+
+  # Keeps valid UTF-8 sequences as they are and reinterprets each stray byte
+  # as a latin1 codepoint, so no byte (control or otherwise) is dropped.
+  defp keep_valid_utf8(string) do
+    if String.valid?(string), do: string, else: string |> latin1_fallback([]) |> IO.iodata_to_binary()
+  end
+
+  defp latin1_fallback(<<>>, acc), do: Enum.reverse(acc)
+  defp latin1_fallback(<<cp::utf8, rest::binary>>, acc), do: latin1_fallback(rest, [<<cp::utf8>> | acc])
+  defp latin1_fallback(<<byte, rest::binary>>, acc), do: latin1_fallback(rest, [<<byte::utf8>> | acc])
 
   defp truncate_string(string, max_length) when byte_size(string) <= max_length do
     string

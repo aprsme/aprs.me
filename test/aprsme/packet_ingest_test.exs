@@ -55,6 +55,24 @@ defmodule Aprsme.PacketIngestTest do
       assert insert_attrs.object_name == "MYOBJECT"
     end
 
+    test "keeps Mic-E data bytes in raw_packet" do
+      # Mic-E packs speed and course into bytes 0x1C-0x1F and 0x7F; the wire
+      # value must survive sanitizing so a reparse decodes the same values.
+      raw = "MICE-1>APRS:`abc" <> <<0x1C, 0x7F>> <> "def"
+
+      packet = %{
+        sender: "MICE-1",
+        data_type: "mic_e",
+        lat: 35.0,
+        lon: -75.0,
+        raw_packet: raw
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.raw_packet == raw
+      assert bcast.payload[:raw_packet] == raw
+    end
+
     test "stores a no-fix beacon as no position" do
       packet = %{
         sender: "N0CALL",
