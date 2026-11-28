@@ -703,7 +703,11 @@ defmodule Aprsme.Is do
   # Counters only move when packets arrive, so a stalled feed would keep showing
   # its last busy second. Settle the rate against the clock at read time.
   defp current_packet_stats(stats) do
-    %{stats | packets_per_second: PacketStats.per_second(stats, System.system_time(:second))}
+    now = System.system_time(:second)
+
+    stats
+    |> Map.put(:packets_per_second, PacketStats.per_second(stats, now))
+    |> Map.put(:packets_per_minute, PacketStats.per_minute(stats, now))
   end
 
   @spec default_packet_stats() :: PacketStats.t()

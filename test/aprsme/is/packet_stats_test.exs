@@ -48,4 +48,41 @@ defmodule Aprsme.Is.PacketStatsTest do
       assert PacketStats.record(s, @t + 5, 0) == s
     end
   end
+
+  describe "per_minute/2" do
+    test "a low rate feed reports its real rate, not a quiet second zero" do
+      # 20 packets in one second: per_second reads 0 a few seconds later,
+      # but the per-minute figure covers the whole trailing window.
+      s = PacketStats.record(stats(), @t, 20)
+
+      assert PacketStats.per_second(s, @t + 3) == 0
+      assert PacketStats.per_minute(s, @t + 3) == 20
+    end
+
+    test "a quiet second does not zero the figure" do
+      s =
+        stats()
+        |> PacketStats.record(@t, 5)
+        |> PacketStats.record(@t + 20, 7)
+
+      assert PacketStats.per_minute(s, @t + 30) == 12
+    end
+
+    test "counts older than the window drop out" do
+      s =
+        stats()
+        |> PacketStats.record(@t, 5)
+        |> PacketStats.record(@t + 59, 7)
+
+      # Second @t+59 is inside the window at @t+59, @t falls out at @t+60.
+      assert PacketStats.per_minute(s, @t + 59) == 12
+      assert PacketStats.per_minute(s, @t + 60) == 7
+    end
+
+    test "a quiet feed reaches zero a minute after its last packet" do
+      s = PacketStats.record(stats(), @t, 9)
+      assert PacketStats.per_minute(s, @t + 59) == 9
+      assert PacketStats.per_minute(s, @t + 60) == 0
+    end
+  end
 end

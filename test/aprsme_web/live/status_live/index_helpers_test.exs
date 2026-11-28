@@ -42,7 +42,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
       uptime_seconds: 60,
       login_id: "N0CALL",
       filter: "r/33/-96/100",
-      packet_stats: %{total_packets: 987, packets_per_second: 0, last_packet_at: nil},
+      packet_stats: %{total_packets: 987, packets_per_second: 0, packets_per_minute: 0, last_packet_at: nil},
       stored_packet_count: 987,
       oldest_packet_timestamp: nil
     }
@@ -51,7 +51,9 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
   defp last_packet_html(conn, shift) do
     at = DateTime.shift(DateTime.utc_now(), shift)
 
-    render_status(conn, packet_stats: %{total_packets: 987, packets_per_second: 0, last_packet_at: at})
+    render_status(conn,
+      packet_stats: %{total_packets: 987, packets_per_second: 0, packets_per_minute: 0, last_packet_at: at}
+    )
   end
 
   describe "uptime formatting" do
@@ -81,7 +83,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     test "groups thousands with commas", %{conn: conn} do
       html =
         render_status(conn,
-          packet_stats: %{total_packets: 9_876_543, packets_per_second: 0, last_packet_at: nil},
+          packet_stats: %{total_packets: 9_876_543, packets_per_second: 0, packets_per_minute: 0, last_packet_at: nil},
           stored_packet_count: 1_000
         )
 

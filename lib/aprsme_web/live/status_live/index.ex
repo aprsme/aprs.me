@@ -63,6 +63,7 @@ defmodule AprsmeWeb.StatusLive.Index do
                  data_rate: 0,
                  packet_stats: %{
                    packets_per_second: 0,
+                   packets_per_minute: 0,
                    last_packet_at: nil
                  },
                  stored_packet_count: 0,
@@ -233,7 +234,7 @@ defmodule AprsmeWeb.StatusLive.Index do
                       {gettext("Packets/Min:")}
                     </span>
                     <span class="text-sm font-mono text-gray-900 dark:text-white">
-                      {@aprs_status.packet_stats.packets_per_second * 60}
+                      {Map.get(@aprs_status.packet_stats, :packets_per_minute, 0)}
                     </span>
                   </div>
 
@@ -434,6 +435,7 @@ defmodule AprsmeWeb.StatusLive.Index do
       packet_stats: %{
         total_packets: 0,
         packets_per_second: 0,
+        packets_per_minute: 0,
         last_packet_at: nil
       },
       stored_packet_count: 0,

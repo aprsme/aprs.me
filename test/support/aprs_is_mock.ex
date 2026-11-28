@@ -24,6 +24,7 @@ defmodule AprsIsMock do
         total_packets: 0,
         last_packet_at: nil,
         packets_per_second: 0,
+        packets_per_minute: 0,
         last_second_count: 0,
         last_second_timestamp: System.system_time(:second)
       },
@@ -55,6 +56,7 @@ defmodule AprsIsMock do
             total_packets: 0,
             last_packet_at: nil,
             packets_per_second: 0,
+            packets_per_minute: 0,
             last_second_count: 0,
             last_second_timestamp: System.system_time(:second)
           },
@@ -79,6 +81,7 @@ defmodule AprsIsMock do
                 total_packets: 0,
                 last_packet_at: nil,
                 packets_per_second: 0,
+                packets_per_minute: 0,
                 last_second_count: 0,
                 last_second_timestamp: System.system_time(:second)
               },

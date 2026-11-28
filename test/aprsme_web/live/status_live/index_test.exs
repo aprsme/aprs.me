@@ -32,7 +32,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 1000,
         login_id: "N0CALL",
         filter: "r/33/-96/100",
-        packet_stats: %{total_packets: 10, last_packet_at: DateTime.utc_now(), packets_per_second: 1},
+        packet_stats: %{
+          total_packets: 10,
+          last_packet_at: DateTime.utc_now(),
+          packets_per_second: 1,
+          packets_per_minute: 0
+        },
         stored_packet_count: 50,
         oldest_packet_timestamp: DateTime.shift(DateTime.utc_now(), hour: -1)
       }
@@ -43,6 +48,36 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       # Uptime 1000s < 3600 → score 3. 50 stored packets.
       assert html =~ "System Status"
       assert html =~ "Connected"
+
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
+    end
+
+    test "renders a status map from an older node that lacks packets_per_minute", %{conn: conn} do
+      _ =
+        case :ets.info(:query_cache) do
+          :undefined -> :ets.new(:query_cache, [:named_table, :public, :set])
+          _ -> :ok
+        end
+
+      # During a rolling deploy the new pod can render the old leader's status map,
+      # which predates the packets_per_minute field.
+      status = %{
+        connected: true,
+        server: "test.aprs.test",
+        port: 14_580,
+        connected_at: DateTime.shift(DateTime.utc_now(), second: -100),
+        uptime_seconds: 100,
+        login_id: "N0CALL",
+        filter: "r/33/-96/100",
+        packet_stats: %{total_packets: 10, packets_per_second: 3, last_packet_at: nil},
+        stored_packet_count: 5,
+        oldest_packet_timestamp: nil
+      }
+
+      Aprsme.Cache.put(:query_cache, "aprs_status", status)
+
+      {:ok, _lv, html} = live(conn, ~p"/status", on_error: :warn)
+      assert html =~ "Packets/Min:"
 
       Aprsme.Cache.put(:query_cache, "aprs_status", nil)
     end
@@ -63,7 +98,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 10_000,
         login_id: "N0CALL",
         filter: "r/0/0/100",
-        packet_stats: %{total_packets: 1, last_packet_at: nil, packets_per_second: 0},
+        packet_stats: %{total_packets: 1, last_packet_at: nil, packets_per_second: 0, packets_per_minute: 0},
         stored_packet_count: 0,
         oldest_packet_timestamp: nil
       }
@@ -95,7 +130,8 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         packet_stats: %{
           total_packets: 1234,
           last_packet_at: DateTime.shift(DateTime.utc_now(), second: -30),
-          packets_per_second: 5
+          packets_per_second: 5,
+          packets_per_minute: 0
         },
         stored_packet_count: 5000,
         oldest_packet_timestamp: DateTime.shift(DateTime.utc_now(), day: -1)
@@ -127,7 +163,7 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 60,
         login_id: "TEST-ID",
         filter: "r/0/0/100",
-        packet_stats: %{total_packets: 0, packets_per_second: 0, last_packet_at: nil},
+        packet_stats: %{total_packets: 0, packets_per_second: 0, packets_per_minute: 0, last_packet_at: nil},
         stored_packet_count: 0,
         oldest_packet_timestamp: nil
       }
@@ -153,7 +189,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 100_000,
         login_id: "TEST-ID",
         filter: "r/0/0/100",
-        packet_stats: %{total_packets: 5, packets_per_second: 1, last_packet_at: DateTime.utc_now()},
+        packet_stats: %{
+          total_packets: 5,
+          packets_per_second: 1,
+          packets_per_minute: 0,
+          last_packet_at: DateTime.utc_now()
+        },
         stored_packet_count: 123,
         oldest_packet_timestamp: DateTime.utc_now()
       }
@@ -188,7 +229,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 60,
         login_id: "N0CALL",
         filter: "r/33/-96/100",
-        packet_stats: %{total_packets: 10, packets_per_second: 1, last_packet_at: DateTime.utc_now()},
+        packet_stats: %{
+          total_packets: 10,
+          packets_per_second: 1,
+          packets_per_minute: 0,
+          last_packet_at: DateTime.utc_now()
+        },
         stored_packet_count: 100,
         oldest_packet_timestamp: DateTime.utc_now(),
         cluster_info: %{
@@ -231,7 +277,12 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
         uptime_seconds: 100,
         login_id: "N0CALL",
         filter: "r/33/-96/100",
-        packet_stats: %{total_packets: 1, packets_per_second: 0, last_packet_at: DateTime.utc_now()},
+        packet_stats: %{
+          total_packets: 1,
+          packets_per_second: 0,
+          packets_per_minute: 0,
+          last_packet_at: DateTime.utc_now()
+        },
         stored_packet_count: 0,
         oldest_packet_timestamp: nil
       }
