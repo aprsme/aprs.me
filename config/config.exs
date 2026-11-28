@@ -99,7 +99,8 @@ config :aprsme,
 config :error_tracker,
   repo: Aprsme.Repo,
   otp_app: :aprsme,
-  enabled: true
+  enabled: true,
+  filter: AprsmeWeb.ErrorTrackerFilter
 
 # Configure esbuild (the version is required)
 config :esbuild,

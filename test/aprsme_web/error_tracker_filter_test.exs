@@ -1,0 +1,104 @@
+defmodule AprsmeWeb.ErrorTrackerFilterTest do
+  use ExUnit.Case, async: true
+
+  alias AprsmeWeb.ErrorTrackerFilter
+
+  describe "sanitize/1" do
+    test "redacts sensitive keys in request params" do
+      context = %{
+        "request" => %{
+          "params" => %{
+            "user" => %{"email" => "a@b.c", "password" => "secret", "password_confirmation" => "secret"}
+          }
+        }
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+      user = sanitized["request"]["params"]["user"]
+      assert user["email"] == "a@b.c"
+      assert user["password"] == "[FILTERED]"
+      assert user["password_confirmation"] == "[FILTERED]"
+    end
+
+    test "redacts sensitive keys in LiveView event params" do
+      context = %{
+        live_view: %{
+          event_params: %{
+            "form" => %{"current_password" => "old", "password" => "new", "token" => "abc"}
+          }
+        }
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+      params = sanitized.live_view.event_params
+      assert params["form"]["current_password"] == "[FILTERED]"
+      assert params["form"]["password"] == "[FILTERED]"
+      assert params["form"]["token"] == "[FILTERED]"
+    end
+
+    test "redacts at any depth including lists" do
+      context = %{a: [%{b: [%{"token" => "x"}]}]}
+
+      assert %{a: [%{b: [%{"token" => "[FILTERED]"}]}]} = ErrorTrackerFilter.sanitize(context)
+    end
+
+    test "leaves non-sensitive values and non-map contexts alone" do
+      assert ErrorTrackerFilter.sanitize(%{"path" => "/login", "method" => "POST"}) ==
+               %{"path" => "/login", "method" => "POST"}
+
+      assert ErrorTrackerFilter.sanitize("not a map") == "not a map"
+    end
+
+    test "redacts the wider credential key set" do
+      context = %{
+        "live_view.event_params" => %{
+          "_csrf_token" => "csrf",
+          "passcode" => "passcode",
+          "api_key" => "api-key",
+          "auth_token" => "auth-token",
+          "session_token" => "session-token",
+          "secret" => "secret"
+        }
+      }
+
+      params = ErrorTrackerFilter.sanitize(context)["live_view.event_params"]
+
+      for key <- ~w(_csrf_token passcode api_key auth_token session_token secret) do
+        assert params[key] == "[FILTERED]"
+      end
+    end
+
+    test "scrubs credential tokens carried in request and LiveView URLs" do
+      context = %{
+        "request.path" => "/users/reset_password/raw-reset-token",
+        "live_view.uri" => "https://aprs.me/users/reset_password/raw-reset-token?foo=bar#baz",
+        "other" => "/users/reset_password"
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+
+      assert sanitized["request.path"] == "/users/reset_password/[FILTERED]"
+      assert sanitized["live_view.uri"] == "https://aprs.me/users/reset_password/[FILTERED]?foo=bar#baz"
+      assert sanitized["other"] == "/users/reset_password"
+    end
+
+    test "scrubs confirmation tokens carried in URLs" do
+      context = %{
+        "request.path" => "/users/confirm/raw-confirm-token",
+        "live_view.uri" => "https://aprs.me/users/settings/confirm_email/raw-email-token"
+      }
+
+      sanitized = ErrorTrackerFilter.sanitize(context)
+
+      assert sanitized["request.path"] == "/users/confirm/[FILTERED]"
+      assert sanitized["live_view.uri"] == "https://aprs.me/users/settings/confirm_email/[FILTERED]"
+    end
+
+    test "leaves structs in context untouched instead of raising" do
+      uri = URI.parse("https://aprs.me/users/reset_password/raw-token")
+      context = %{"request.params" => %{"upload" => uri}}
+
+      assert ErrorTrackerFilter.sanitize(context) == context
+    end
+  end
+end

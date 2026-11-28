@@ -5,6 +5,9 @@ defmodule Aprsme.LogSanitizer do
 
   @sensitive_fields [
     :password,
+    :current_password,
+    :password_confirmation,
+    :_csrf_token,
     :passcode,
     :auth_token,
     :api_key,
@@ -27,6 +30,11 @@ defmodule Aprsme.LogSanitizer do
     ~r/secret[=:]\s*\S+/i,
     ~r/authorization[=:]\s*\S+/i
   ]
+
+  @doc """
+  Sensitive field names redacted by log and error-context sanitizers.
+  """
+  def sensitive_fields, do: @sensitive_fields
 
   # Redact sensitive fields in a map by key.
   defp sanitize_map(data) when is_map(data) do

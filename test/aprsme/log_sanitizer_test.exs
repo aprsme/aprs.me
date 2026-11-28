@@ -29,6 +29,9 @@ defmodule Aprsme.LogSanitizerTest do
     test "redacts every sensitive field when all present" do
       fields = [
         :password,
+        :current_password,
+        :password_confirmation,
+        :_csrf_token,
         :passcode,
         :auth_token,
         :api_key,
@@ -202,6 +205,9 @@ defmodule Aprsme.LogSanitizerTest do
     property "any value stored under a sensitive atom key is replaced" do
       sensitive_fields = [
         :password,
+        :current_password,
+        :password_confirmation,
+        :_csrf_token,
         :passcode,
         :auth_token,
         :api_key,
