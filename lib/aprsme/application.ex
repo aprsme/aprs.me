@@ -50,7 +50,6 @@ defmodule Aprsme.Application do
           AprsmeWeb.Endpoint,
           # Start cleanup scheduler for periodic packet cleanup
           Aprsme.CleanupScheduler,
-          Aprsme.PostgresNotifier,
           # Start the packet processing pipeline
           Aprsme.PacketPipelineSupervisor
         ]

@@ -26,14 +26,29 @@ defmodule Aprsme.Packets do
   @spec store_bad_packet(map() | String.t(), any()) ::
           {:ok, struct()} | {:error, Ecto.Changeset.t()}
   def store_bad_packet(packet_data, error) do
-    %BadPacket{}
-    |> BadPacket.changeset(%{
-      raw_packet: raw_packet_string(packet_data),
-      error_message: extract_error_message(error),
-      error_type: extract_error_type(error),
-      attempted_at: DateTime.utc_now()
-    })
-    |> Repo.insert()
+    result =
+      %BadPacket{}
+      |> BadPacket.changeset(%{
+        raw_packet: raw_packet_string(packet_data),
+        error_message: extract_error_message(error),
+        error_type: extract_error_type(error),
+        attempted_at: DateTime.utc_now()
+      })
+      |> Repo.insert()
+
+    # The Bad Packets page refreshes off this broadcast. It used to arrive via
+    # a LISTEN/NOTIFY trigger, but the app connects through PgBouncer in
+    # transaction pooling mode, where the LISTEN dies with the transaction.
+    with {:ok, _bad_packet} <- result do
+      _ =
+        Phoenix.PubSub.broadcast(
+          Aprsme.PubSub,
+          "postgres:aprsme_events",
+          {:postgres_notify, "bad_packet"}
+        )
+    end
+
+    result
   end
 
   # Parse failures from the APRS-IS feed would otherwise start one unbounded

@@ -72,6 +72,15 @@ defmodule Aprsme.PacketsTest do
       assert bad_packet.error_type == "RuntimeError"
       assert bad_packet.error_message == "Something went wrong"
     end
+
+    test "broadcasts on postgres:aprsme_events after a successful insert" do
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, "postgres:aprsme_events")
+
+      assert {:ok, _bad_packet} =
+               Packets.store_bad_packet("INVALID>PACKET", %{message: "Parse error", type: "ParseError"})
+
+      assert_receive {:postgres_notify, "bad_packet"}, 1_000
+    end
   end
 
   describe "get_recent_packets/1" do

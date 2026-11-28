@@ -1,6 +1,7 @@
 defmodule AprsmeWeb.BadPacketsLiveTest do
   use AprsmeWeb.ConnCase, async: true
 
+  import AprsmeWeb.TestHelpers, only: [wait_until: 2]
   import Phoenix.LiveViewTest
 
   alias Aprsme.BadPacket
@@ -53,20 +54,18 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
       assert html =~ "text-green-600"
     end
 
-    test "updates in real-time when new bad packet is created", %{conn: conn} do
+    test "updates in real-time when a bad packet is stored", %{conn: conn} do
       {:ok, index_live, _html} = live(conn, ~p"/badpackets", on_error: :warn)
 
-      bad_packet =
-        Repo.insert!(%BadPacket{
-          raw_packet: "KD9PDP>APRS:New invalid packet",
-          error_message: "New parse error",
-          error_type: "validation_error",
-          attempted_at: DateTime.utc_now()
+      {:ok, bad_packet} =
+        Aprsme.Packets.store_bad_packet("KD9PDP>APRS:New invalid packet", %{
+          message: "New parse error",
+          type: "ValidationError"
         })
 
-      # The LiveView listens to postgres notifications, so we need to trigger a refresh
-      # by sending the :do_refresh message directly
-      send(index_live.pid, :do_refresh)
+      # store_bad_packet/2 broadcasts on postgres:aprsme_events; the page
+      # coalesces the notification into one refresh after ~2s.
+      wait_until(fn -> render(index_live) =~ bad_packet.error_message end, 5_000)
 
       html = render(index_live)
       assert html =~ bad_packet.error_message
