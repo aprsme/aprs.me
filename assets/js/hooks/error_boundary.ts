@@ -65,6 +65,13 @@ function handleUnhandledRejection(
   event: PromiseRejectionEvent,
 ) {
   const error = event.reason as ErrorLike | undefined;
+  // A rejected LiveView push is a connectivity hiccup, not a component crash:
+  // its stack walks through the bundle's push callsite and would trip the
+  // stack-match check below.
+  if (error && typeof error.message === "string" && /unable to push/i.test(error.message)) {
+    event.preventDefault();
+    return;
+  }
   if (isErrorInComponent.call(this, error, event)) {
     handleError.call(this, error);
     event.preventDefault();

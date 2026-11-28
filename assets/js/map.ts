@@ -477,17 +477,13 @@ let MapAPRSMap = {
           typeof self.pushEvent === "function" &&
           !self.isDestroyed
         ) {
-          try {
-            self.pushEvent.call(self, "marker_hover_start", {
-              id: "trail_hover",
-              callsign: "",
-              path: path,
-              lat: lat,
-              lng: lng,
-            });
-          } catch (error) {
-            console.warn("Failed to send trail hover event:", error);
-          }
+          safePushEvent(self.pushEvent.bind(self), "marker_hover_start", {
+            id: "trail_hover",
+            callsign: "",
+            path: path,
+            lat: lat,
+            lng: lng,
+          });
         }
       },
       // onTrailHoverEnd: clear RF path lines
@@ -497,13 +493,9 @@ let MapAPRSMap = {
           typeof self.pushEvent === "function" &&
           !self.isDestroyed
         ) {
-          try {
-            self.pushEvent.call(self, "marker_hover_end", {
-              id: "trail_hover",
-            });
-          } catch (error) {
-            console.warn("Failed to send trail hover end event:", error);
-          }
+          safePushEvent(self.pushEvent.bind(self), "marker_hover_end", {
+            id: "trail_hover",
+          });
         }
       },
     );
@@ -531,11 +523,7 @@ let MapAPRSMap = {
         typeof self.pushEvent === "function" &&
         !self.isDestroyed
       ) {
-        try {
-          self.pushEvent("map_ready", {});
-        } catch (e) {
-          console.debug("Failed to push map_ready event:", e);
-        }
+        safePushEvent(self.pushEvent.bind(self), "map_ready", {});
         if (self.map) {
           saveMapState(self.map, self.pushEvent.bind(self));
         }
@@ -1115,7 +1103,7 @@ let MapAPRSMap = {
               return;
             }
             const { latitude, longitude } = position.coords;
-            self.pushEvent("set_location", { lat: latitude, lng: longitude });
+            safePushEvent(self.pushEvent.bind(self), "set_location", { lat: latitude, lng: longitude });
           },
           (error) => {
             if (
@@ -1126,7 +1114,7 @@ let MapAPRSMap = {
               return;
             }
             console.warn("Geolocation error:", error.message);
-            self.pushEvent("geolocation_error", { error: error.message });
+            safePushEvent(self.pushEvent.bind(self), "geolocation_error", { error: error.message });
           },
         );
       } else {
@@ -1138,7 +1126,7 @@ let MapAPRSMap = {
           return;
         }
         console.warn("Geolocation not available");
-        self.pushEvent("geolocation_error", {
+        safePushEvent(self.pushEvent.bind(self), "geolocation_error", {
           error: "Geolocation not supported",
         });
       }
@@ -2016,11 +2004,7 @@ let MapAPRSMap = {
         self.pushEvent &&
         typeof self.pushEvent === "function"
       ) {
-        try {
-          self.pushEvent("popup_closed", {});
-        } catch (e) {
-          console.debug("Unable to send popup_closed event:", e);
-        }
+        safePushEvent(self.pushEvent.bind(self), "popup_closed", {});
       }
     });
 
@@ -2082,19 +2066,13 @@ let MapAPRSMap = {
             typeof self.pushEvent === "function" &&
             !self.isDestroyed
           ) {
-            try {
-              hoverActive = true;
-              self.pushEvent.call(self, "marker_hover_start", {
-                id: data.id,
-                callsign: data.callsign,
-                path: data.path,
-                lat: lat,
-                lng: lng,
-              });
-            } catch (error) {
-              hoverActive = false;
-              console.warn("Failed to send marker_hover_start event:", error);
-            }
+            hoverActive = safePushEvent(self.pushEvent.bind(self), "marker_hover_start", {
+              id: data.id,
+              callsign: data.callsign,
+              path: data.path,
+              lat: lat,
+              lng: lng,
+            });
           } else {
             console.warn("LiveView not connected, cannot send hover event");
           }
@@ -2114,13 +2092,9 @@ let MapAPRSMap = {
           typeof self.pushEvent === "function" &&
           !self.isDestroyed
         ) {
-          try {
-            self.pushEvent.call(self, "marker_hover_end", {
-              id: data.id,
-            });
-          } catch (error) {
-            console.warn("Failed to send marker_hover_end event:", error);
-          }
+          safePushEvent(self.pushEvent.bind(self), "marker_hover_end", {
+            id: data.id,
+          });
         }
       });
     }

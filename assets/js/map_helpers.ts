@@ -144,9 +144,24 @@ export function safePushEvent<T extends BaseEventPayload = BaseEventPayload>(pus
   if (!pushEvent || typeof pushEvent !== 'function') {
     return false;
   }
-  
+
+  // A push while the socket is down is rejected asynchronously by LiveView;
+  // skip it up front and, as a fallback, swallow the rejection so it never
+  // reaches the error boundary as an unhandledrejection.
+  const liveSocket = getLiveSocket();
+  if (
+    liveSocket &&
+    typeof liveSocket.isConnected === "function" &&
+    !liveSocket.isConnected()
+  ) {
+    return false;
+  }
+
   try {
-    pushEvent(event, payload);
+    const result = pushEvent(event, payload) as unknown;
+    if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+      (result as PromiseLike<unknown>).then(undefined, () => {});
+    }
     return true;
   } catch (e) {
     return false;
