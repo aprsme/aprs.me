@@ -679,12 +679,14 @@ defmodule Aprsme.Is do
   # asynchronous work is spawned. Under a flood, admit/1 sheds: the drop is
   # counted and neither a task nor a database insert happens.
   defp handle_malformed(message, error) do
+    :telemetry.execute([:aprsme, :is, :parse_error], %{count: 1}, %{})
+
     _ =
       case safe_admit_bad_packet(message) do
         :ok ->
-          Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
-            Aprsme.Packets.store_bad_packet(message, error)
-          end)
+          message
+          |> store_bad_packet_task(error)
+          |> count_pool_drop()
 
         :shed ->
           :ok
@@ -692,6 +694,22 @@ defmodule Aprsme.Is do
 
     :ok
   end
+
+  defp store_bad_packet_task(message, error) do
+    Aprsme.BroadcastTaskSupervisor.async_execute(fn ->
+      Aprsme.Packets.store_bad_packet(message, error)
+    end)
+  end
+
+  # A full task pool sheds the storage task entirely, and a refused start_child
+  # (supervisor restarting, :noproc) loses it the same way: without a counter
+  # either drop is invisible next to admitted-then-shed packets. A task that
+  # starts and later crashes is not a pool drop and stays out of this counter.
+  defp count_pool_drop(:dropped), do: emit_pool_drop()
+  defp count_pool_drop({:error, _reason}), do: emit_pool_drop()
+  defp count_pool_drop(_result), do: :ok
+
+  defp emit_pool_drop, do: :telemetry.execute([:aprsme, :is, :task_pool_drop], %{count: 1}, %{})
 
   # The bad-packet rate limiter keeps its ETS table in a separate process. While
   # that process restarts the table is gone and admission raises ArgumentError;

@@ -137,6 +137,37 @@ defmodule Aprsme.IsTest do
       assert message =~ "packet_too_large"
     end
 
+    test "emits a parse_error event for every malformed line" do
+      attach_is_events()
+
+      capture_log(fn ->
+        feed("unparseable line for parse_error counter #{System.unique_integer([:positive])}")
+        wait_for_broadcast_tasks()
+      end)
+
+      assert_received {:is_event, [:aprsme, :is, :parse_error], %{count: 1}}
+      refute_received {:is_event, [:aprsme, :is, :task_pool_drop], _}
+    end
+
+    test "emits a task_pool_drop event when the task pool sheds the bad packet" do
+      attach_is_events()
+      in_flight = :persistent_term.get({Aprsme.BroadcastTaskSupervisor, :in_flight})
+      pool_size = :persistent_term.get({Aprsme.BroadcastTaskSupervisor, :pool_size})
+      previous = :atomics.get(in_flight, 1)
+      :atomics.put(in_flight, 1, pool_size)
+
+      try do
+        capture_log(fn ->
+          feed("unparseable line for pool drop counter #{System.unique_integer([:positive])}")
+        end)
+      after
+        :atomics.put(in_flight, 1, previous)
+      end
+
+      assert_received {:is_event, [:aprsme, :is, :parse_error], %{count: 1}}
+      assert_received {:is_event, [:aprsme, :is, :task_pool_drop], %{count: 1}}
+    end
+
     test "handles minimal valid APRS packet with empty body" do
       # "X>Y:" is a minimal valid APRS packet (sender X, destination Y, empty body).
       # Aprs.parse/1 returns {:ok, ...} for this input, so no PARSE ERROR is emitted.
@@ -1456,6 +1487,22 @@ defmodule Aprsme.IsTest do
       refute valid_log =~ "PARSE ERROR"
       assert Repo.aggregate(Aprsme.BadPacket, :count) == 3
     end
+  end
+
+  defp attach_is_events do
+    handler = "is-test-#{System.unique_integer([:positive])}"
+    test_pid = self()
+
+    :ok =
+      :telemetry.attach_many(
+        handler,
+        [[:aprsme, :is, :parse_error], [:aprsme, :is, :task_pool_drop]],
+        fn event, measurements, _meta, _config -> send(test_pid, {:is_event, event, measurements}) end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+    handler
   end
 
   defp wait_for_broadcast_tasks do

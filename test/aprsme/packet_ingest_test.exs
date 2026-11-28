@@ -33,6 +33,13 @@ defmodule Aprsme.PacketIngestTest do
       assert PacketIngest.classify([%{}]) == {[], 1}
     end
 
+    test "counts a packet whose prepare raises as invalid" do
+      # derive_packet_id/1 only matches a binary raw_packet, so the rescue in
+      # prepare/1 fires for an otherwise valid sender; the rescued nil must
+      # still land in invalid_count rather than being silently rejected.
+      assert PacketIngest.classify([%{sender: "W5ISP-1", raw_packet: 123}]) == {[], 1}
+    end
+
     test "derives object_name and is_object for object packets" do
       packet = %{
         sender: "OBJ-1",

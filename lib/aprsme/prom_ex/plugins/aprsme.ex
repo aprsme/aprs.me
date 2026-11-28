@@ -28,7 +28,8 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
       payload_metrics(),
       repo_pool_metrics(),
       postgres_metrics(),
-      api_metrics()
+      api_metrics(),
+      aprs_is_metrics()
     ]
   end
 
@@ -319,6 +320,26 @@ defmodule Aprsme.PromEx.Plugins.Aprsme do
           measurement: :count,
           description: "Total API and WebSocket requests",
           tags: [:event]
+        )
+      ]
+    )
+  end
+
+  defp aprs_is_metrics do
+    Event.build(
+      :aprsme_is_event_metrics,
+      [
+        counter(
+          [:aprsme, :is, :parse_error, :total],
+          event_name: [:aprsme, :is, :parse_error],
+          measurement: :count,
+          description: "APRS-IS lines that failed parsing (counted before bad-packet admission)"
+        ),
+        counter(
+          [:aprsme, :is, :task_pool_drop, :total],
+          event_name: [:aprsme, :is, :task_pool_drop],
+          measurement: :count,
+          description: "Bad-packet storage tasks dropped because the broadcast task pool was full or refused the task"
         )
       ]
     )

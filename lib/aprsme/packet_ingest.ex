@@ -102,11 +102,9 @@ defmodule Aprsme.PacketIngest do
   @spec classify(list(map())) :: {list(row()), non_neg_integer()}
   def classify(packets) do
     # Use Stream for memory-efficient packet preparation.
-    # prepare/1 returns {insert_attrs, broadcast_info} or nil
-    packet_stream =
-      packets
-      |> Stream.map(&prepare/1)
-      |> Stream.reject(&is_nil/1)
+    # prepare/1 returns {insert_attrs, broadcast_info} or nil; nil flows into
+    # classify_packet so prepare failures are counted, not silently dropped.
+    packet_stream = Stream.map(packets, &prepare/1)
 
     {rows_rev, invalid_count, _seen} = Enum.reduce(packet_stream, {[], 0, MapSet.new()}, &classify_packet/2)
 
@@ -499,6 +497,8 @@ defmodule Aprsme.PacketIngest do
   # classify_packet/2 folds one prepared packet into the accumulator:
   # {rows_rev, invalid_count, seen_keys}. Rows accumulate reversed so the final
   # Enum.reverse/1 yields arrival order.
+  defp classify_packet(nil, {rows, invalid, seen}), do: {rows, invalid + 1, seen}
+
   defp classify_packet({insert_attrs, bcast}, {rows, invalid, seen}) do
     if valid_packet?(insert_attrs) do
       collect_row(packet_key(insert_attrs), insert_attrs, bcast, {rows, invalid, seen})
