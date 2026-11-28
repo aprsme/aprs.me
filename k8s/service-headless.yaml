@@ -5,11 +5,16 @@ metadata:
   namespace: aprs
 spec:
   clusterIP: None
-  # Keep terminating pods in the DNS answer until their containers actually
-  # stop. Without this a pod drops out of DNS the moment it goes Terminating,
-  # libcluster on the surviving pod severs the node link, the old pod's
-  # :global leader registration vanishes, and the new pod elects itself while
-  # the old pod still holds its APRS-IS session through the preStop drain.
+  # List pods regardless of readiness, for two reasons:
+  # - Starting pods: libcluster needs peer addresses to form distribution
+  #   during startup, and LeaderElection counts this answer (against POD_IP)
+  #   to fence against a second APRS-IS session. Ready-only answers would hide
+  #   a starting pod from its own lookup and from its peers.
+  # - Terminating pods: without this a pod drops out of DNS the moment it goes
+  #   Terminating, libcluster on the surviving pod severs the node link, the
+  #   old pod's :global leader registration vanishes, and the new pod elects
+  #   itself while the old pod still holds its APRS-IS session through the
+  #   preStop drain.
   publishNotReadyAddresses: true
   selector:
     app: aprs

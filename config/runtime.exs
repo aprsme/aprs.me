@@ -302,6 +302,11 @@ if config_env() == :prod do
 
   # Configure libcluster topology based on environment
   if cluster_enabled do
+    # Same record the libcluster topology polls: LeaderElection reads it to
+    # count peer pods before electing solo, so a dist partition does not
+    # produce two APRS-IS sessions.
+    config :aprsme, :cluster_dns_service, "aprs-headless.aprs.svc.cluster.local"
+
     # Use DNS strategy with headless service for node discovery
     config :libcluster,
       topologies: [
@@ -315,8 +320,8 @@ if config_env() == :prod do
         ]
       ]
   else
-    # Keep existing Dokku configuration for non-Kubernetes deployments
     config :libcluster,
+      # Keep existing Dokku configuration for non-Kubernetes deployments
       topologies: [
         dokku: [
           strategy: Cluster.Strategy.Gossip,

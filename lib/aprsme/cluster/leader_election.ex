@@ -12,6 +12,13 @@ defmodule Aprsme.Cluster.LeaderElection do
   # Maximum time to wait for cluster formation before proceeding with election (30 seconds)
   @default_max_cluster_wait 30_000
   @default_cluster_check_interval 2_000
+  # While the headless DNS answer lists peers this node never formed
+  # distribution with, election is deferred: electing anyway would open a
+  # second APRS-IS session the server bounces against the real leader's. The
+  # budget is finite so a pod stuck in DNS (crashed but not yet deleted) can
+  # only starve the feed, not hold it forever.
+  @default_degraded_retry_interval 15_000
+  @default_max_election_deferrals 6
 
   defp check_interval, do: Application.get_env(:aprsme, :election_check_interval_ms, @default_check_interval)
   defp max_cluster_wait, do: Application.get_env(:aprsme, :election_max_cluster_wait_ms, @default_max_cluster_wait)
@@ -19,14 +26,22 @@ defmodule Aprsme.Cluster.LeaderElection do
   defp cluster_check_interval,
     do: Application.get_env(:aprsme, :election_cluster_check_interval_ms, @default_cluster_check_interval)
 
+  defp degraded_retry_interval,
+    do: Application.get_env(:aprsme, :election_degraded_retry_interval_ms, @default_degraded_retry_interval)
+
+  defp max_election_deferrals,
+    do: Application.get_env(:aprsme, :election_max_deferrals, @default_max_election_deferrals)
+
   defstruct is_leader: false,
             cluster_enabled: false,
-            election_forced: false
+            election_forced: false,
+            election_deferrals: 0
 
   @type t :: %__MODULE__{
           is_leader: boolean(),
           cluster_enabled: boolean(),
-          election_forced: boolean()
+          election_forced: boolean(),
+          election_deferrals: non_neg_integer()
         }
 
   def start_link(opts) do
@@ -97,16 +112,26 @@ defmodule Aprsme.Cluster.LeaderElection do
     else
       connected_nodes = Node.list()
 
-      if connected_nodes == [] do
-        Logger.debug("Cluster not yet formed - waiting...")
-        # Check again in 2 seconds
-        Process.send_after(self(), :check_cluster_and_elect, 2_000)
-        {:noreply, state}
-      else
-        Logger.info("Cluster formed with #{length(connected_nodes)} other nodes: #{inspect(connected_nodes)}")
-        Logger.info("Proceeding with leader election")
-        schedule_election_attempt()
-        {:noreply, %{state | election_forced: true}}
+      cond do
+        connected_nodes != [] ->
+          Logger.info("Cluster formed with #{length(connected_nodes)} other nodes: #{inspect(connected_nodes)}")
+          Logger.info("Proceeding with leader election")
+          schedule_election_attempt()
+          {:noreply, %{state | election_forced: true}}
+
+        pending_peer_count() == 0 ->
+          # The headless DNS answer lists only this pod, so no peer exists to
+          # form distribution with. Elect now instead of riding out the full
+          # formation wait: every idle second is unrecoverable APRS-IS feed.
+          Logger.info("Headless DNS lists no peer pods - electing single-node leader")
+          schedule_election_attempt()
+          {:noreply, %{state | election_forced: true}}
+
+        true ->
+          Logger.debug("Cluster not yet formed - waiting...")
+          # Check again in 2 seconds
+          Process.send_after(self(), :check_cluster_and_elect, 2_000)
+          {:noreply, state}
       end
     end
   end
@@ -116,20 +141,45 @@ defmodule Aprsme.Cluster.LeaderElection do
     # Only force election if we haven't already started one
     if not state.election_forced and not state.is_leader do
       connected_nodes = Node.list()
+      pending_peers = pending_peer_count()
 
-      if connected_nodes == [] do
-        Logger.warning(
-          "Cluster formation timeout reached after #{max_cluster_wait()}ms with no connected nodes. " <>
-            "Proceeding with leader election in single-node mode to ensure APRS-IS connection."
-        )
-      else
-        Logger.info(
-          "Forcing leader election after #{max_cluster_wait()}ms wait with #{length(connected_nodes)} connected nodes"
-        )
+      cond do
+        connected_nodes != [] ->
+          Logger.info(
+            "Forcing leader election after #{max_cluster_wait()}ms wait with #{length(connected_nodes)} connected nodes"
+          )
+
+          schedule_election_attempt()
+          {:noreply, %{state | election_forced: true}}
+
+        pending_peers == 0 ->
+          Logger.warning(
+            "Cluster formation timeout reached after #{max_cluster_wait()}ms with no connected nodes. " <>
+              "Proceeding with leader election in single-node mode to ensure APRS-IS connection."
+          )
+
+          schedule_election_attempt()
+          {:noreply, %{state | election_forced: true}}
+
+        state.election_deferrals < max_election_deferrals() ->
+          Logger.warning(
+            "Cluster formation timeout reached but #{deferral_reason(pending_peers)}. Deferring election " <>
+              "#{state.election_deferrals + 1}/#{max_election_deferrals()} rather than open a " <>
+              "second APRS-IS session."
+          )
+
+          Process.send_after(self(), :force_election_timeout, degraded_retry_interval())
+          {:noreply, %{state | election_deferrals: state.election_deferrals + 1}}
+
+        true ->
+          Logger.warning(
+            "Election deferral budget exhausted with #{pending_peers} unreachable peer(s) still in DNS. " <>
+              "Electing anyway to restore the APRS-IS feed."
+          )
+
+          schedule_election_attempt()
+          {:noreply, %{state | election_forced: true}}
       end
-
-      schedule_election_attempt()
-      {:noreply, %{state | election_forced: true}}
     else
       {:noreply, state}
     end
@@ -163,7 +213,8 @@ defmodule Aprsme.Cluster.LeaderElection do
     # cluster-formation wait is still pending (election_forced stays false
     # until :check_cluster_and_elect or :force_election_timeout fires).
     _ =
-      if not state.is_leader and (state.election_forced or not state.cluster_enabled) do
+      if not state.is_leader and (state.election_forced or not state.cluster_enabled) and
+           not fenced_by_unreachable_peer?(state) do
         schedule_election_attempt()
       end
 
@@ -363,6 +414,69 @@ defmodule Aprsme.Cluster.LeaderElection do
     Logger.info("Cleaning up stale leader registration for #{reason}")
     :global.unregister_name(@election_key)
   end
+
+  defp deferral_reason(:unknown),
+    do: "the headless DNS lookup failed, so peers may exist that this node never formed distribution with"
+
+  defp deferral_reason(count),
+    do: "headless DNS still lists #{count} peer pod(s) this node never formed distribution with"
+
+  # How many peer pods should be forming distribution with this node, judged
+  # by the headless service DNS answer rather than Node.list(): the service
+  # sets publishNotReadyAddresses, so the record lists every pod's address
+  # (Ready or not), and any answer other than this pod means a peer exists
+  # that this node simply cannot reach: a partition to fence against, not an
+  # empty cluster. `:unknown` means the lookup itself failed, which the
+  # callers treat as "cannot confirm we are alone" and defer as well.
+  # :cluster_peer_count_override is a test seam: when set it replaces the
+  # lookup entirely.
+  defp pending_peer_count do
+    case Application.get_env(:aprsme, :cluster_peer_count_override) do
+      nil -> resolve_headless_peers()
+      count when is_integer(count) and count >= 0 -> count
+      _ -> 0
+    end
+  end
+
+  defp resolve_headless_peers do
+    case Application.get_env(:aprsme, :cluster_dns_service) do
+      nil ->
+        0
+
+      service ->
+        case :inet_res.getbyname(String.to_charlist(service), :a, 2_000) do
+          {:ok, {:hostent, _, _, _, _, addrs}} -> count_peers(addrs, System.get_env("POD_IP"))
+          {:error, _reason} -> :unknown
+        end
+    end
+  rescue
+    _ -> :unknown
+  end
+
+  @doc false
+  # Counts the headless DNS answers that are not this pod, by comparing
+  # against POD_IP rather than assuming this pod is in the answer. Without
+  # POD_IP, or when this pod is missing from the answer (the record has not
+  # caught up yet), the answer cannot prove this node is alone: `:unknown`.
+  @spec count_peers([:inet.ip_address()], String.t() | nil) :: non_neg_integer() | :unknown
+  def count_peers(_addrs, nil), do: :unknown
+
+  def count_peers(addrs, own_ip) do
+    peers = Enum.reject(addrs, &(to_string(:inet.ntoa(&1)) == own_ip))
+
+    if length(peers) == length(addrs), do: :unknown, else: length(peers)
+  end
+
+  # A non-leader re-attempting election after boot (the leader vanished from
+  # its :global view) must not register while DNS still lists a peer it has
+  # no distribution with: that peer may be the leader holding the APRS-IS
+  # session across a partition. Once the peer pod is gone from DNS, or dist
+  # re-forms, the re-attempt goes ahead.
+  defp fenced_by_unreachable_peer?(%{cluster_enabled: true}) do
+    Node.list() == [] and pending_peer_count() != 0
+  end
+
+  defp fenced_by_unreachable_peer?(_state), do: false
 
   defp get_cluster_wide_status do
     all_nodes = [node() | Node.list()]

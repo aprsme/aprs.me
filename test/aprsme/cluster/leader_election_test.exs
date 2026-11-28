@@ -384,7 +384,12 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
                LeaderElection.handle_info(:check_cluster_and_elect, state)
     end
 
-    test "reschedules itself when cluster has no peers yet" do
+    test "reschedules itself while peer pods exist but dist has not formed" do
+      # One unreachable peer in the headless DNS answer: the node must keep
+      # waiting for distribution rather than elect solo.
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+
       state = %LeaderElection{
         cluster_enabled: true,
         election_forced: false
@@ -395,6 +400,37 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
 
       # Still not forced — we're still waiting.
       refute new_state.election_forced
+    end
+
+    test "elects immediately when headless DNS lists no peer pods" do
+      # No override and no :cluster_dns_service in test: the node can confirm
+      # it is alone, so it must not idle out the formation wait.
+      state = %LeaderElection{
+        cluster_enabled: true,
+        election_forced: false
+      }
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:check_cluster_and_elect, state)
+
+      assert new_state.election_forced
+    end
+  end
+
+  describe "count_peers/2" do
+    test "counts answers other than this pod" do
+      assert LeaderElection.count_peers([{10, 0, 0, 1}, {10, 0, 0, 2}], "10.0.0.1") == 1
+      assert LeaderElection.count_peers([{10, 0, 0, 1}], "10.0.0.1") == 0
+    end
+
+    test "is unknown when this pod is missing from the answer" do
+      # A Ready peer alone in the record must not read as "no peers".
+      assert LeaderElection.count_peers([{10, 0, 0, 2}], "10.0.0.1") == :unknown
+      assert LeaderElection.count_peers([], "10.0.0.1") == :unknown
+    end
+
+    test "is unknown without POD_IP" do
+      assert LeaderElection.count_peers([{10, 0, 0, 1}], nil) == :unknown
     end
   end
 
@@ -426,6 +462,43 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
         cluster_enabled: true,
         election_forced: false,
         is_leader: false
+      }
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:force_election_timeout, state)
+
+      assert new_state.election_forced
+    end
+
+    test "defers election while unreachable peers remain in DNS" do
+      # The node is alone in dist but headless DNS still lists a peer pod:
+      # electing now would open a second APRS-IS session.
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+
+      state = %LeaderElection{
+        cluster_enabled: true,
+        election_forced: false,
+        is_leader: false,
+        election_deferrals: 0
+      }
+
+      assert {:noreply, new_state} =
+               LeaderElection.handle_info(:force_election_timeout, state)
+
+      refute new_state.election_forced
+      assert new_state.election_deferrals == 1
+    end
+
+    test "elects anyway once the deferral budget is exhausted" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+
+      state = %LeaderElection{
+        cluster_enabled: true,
+        election_forced: false,
+        is_leader: false,
+        election_deferrals: 6
       }
 
       assert {:noreply, new_state} =
@@ -595,6 +668,27 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       :global.unregister_name(@election_key)
     end
 
+    test "non-leader defers re-election while DNS lists an unreachable peer" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+      :global.unregister_name(@election_key)
+
+      state = %LeaderElection{is_leader: false, cluster_enabled: true, election_forced: true}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:check_leadership, state)
+      refute_receive :attempt_election, 100
+    end
+
+    test "non-leader re-attempts election once DNS lists no peer" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, 0)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+
+      state = %LeaderElection{is_leader: false, cluster_enabled: true, election_forced: true}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:check_leadership, state)
+      assert_receive :attempt_election
+    end
+
     test "leader whose registration was lost steps down" do
       :global.unregister_name(@election_key)
 
@@ -642,6 +736,10 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
     end
 
     test "reschedules itself when no nodes are connected (cluster not formed)" do
+      # Keep a pending peer in DNS so the node waits instead of electing solo.
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+      on_exit(fn -> Application.delete_env(:aprsme, :cluster_peer_count_override) end)
+
       state = %LeaderElection{election_forced: false}
 
       # Node.list() returns [] in single-node test mode → reschedules in 2s.
