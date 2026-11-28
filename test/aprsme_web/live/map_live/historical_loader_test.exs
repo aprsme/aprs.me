@@ -340,6 +340,30 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       %{assigns: assigns} = result
       assert assigns.historical_cursor == %{received_at: received_at, id: packet.id}
     end
+
+    test "batch 2 pages past batch 1 instead of re-reading the same rows" do
+      # Regression test for the stuck-cursor bug: when the cursor never
+      # advanced, every batch re-queried page one and a viewport showed only
+      # the newest batch worth of packets.
+      # Zoom 4 uses 50-packet batches, so 60 rows spill into a second batch.
+      for i <- 1..60 do
+        seed_packet(%{
+          sender: "CUR#{i}",
+          received_at: DateTime.utc_now() |> DateTime.shift(second: -i) |> DateTime.truncate(:second)
+        })
+      end
+
+      socket = load_socket(%{map_zoom: 4, total_batches: 5})
+
+      batch0 = HistoricalLoader.load_historical_batch(socket, 0, nil)
+      batch1 = HistoricalLoader.load_historical_batch(batch0, 1, nil)
+
+      # Low zoom stores rows in historical_packets keyed by packet id, so a
+      # growing key set proves batch 2 paged forward instead of re-reading
+      # page one.
+      assert map_size(batch0.assigns.historical_packets) == 50
+      assert map_size(batch1.assigns.historical_packets) == 60
+    end
   end
 
   describe "loading with invalid-coord packets filters them out" do
