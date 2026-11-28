@@ -19,6 +19,7 @@ mix test test/path/to/file_test.exs:42     # single test by line
 mix test.watch               # rerun on file change
 mix test.cover               # coverage (87% threshold enforced)
 mix precommit                # format --check-formatted + credo --strict + deps.audit + test (mirrors CI)
+# CI additionally runs: compile --warnings-as-errors, test.cover (87% threshold), hex.audit, and a dialyzer job
 mix format                   # required after any Elixir change (Styler plugin, 120-char lines)
 mix credo --strict
 mix dialyzer

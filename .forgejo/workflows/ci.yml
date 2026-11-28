@@ -185,11 +185,19 @@ jobs:
       - name: Run Credo
         run: mix credo --strict
 
-      - name: Run tests
-        run: mix test
+      # The test.cover alias sets MIX_TEST_COVERAGE, which narrows max_cases
+      # and the DB pool so coverage stays under the file descriptor limit.
+      - name: Run tests (coverage threshold)
+        run: mix test.cover
 
+      # Two feeds: hex.audit reports retired packages and Hex advisories from
+      # the hex.pm registry; deps.audit (mix_audit) checks the community
+      # advisory database. Neither covers the other.
       - name: Run Hex Audit
         run: mix hex.audit
+
+      - name: Run Advisory Audit
+        run: mix deps.audit
 
   dialyzer:
     name: Dialyzer
