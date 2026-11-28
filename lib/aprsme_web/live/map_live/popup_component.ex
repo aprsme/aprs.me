@@ -32,7 +32,9 @@ defmodule AprsmeWeb.MapLive.PopupComponent do
       <% end %>
       <%= if @timestamp_dt do %>
         <div class="aprs-timestamp">
-          <div>{time_ago_in_words(@timestamp_dt)}</div>
+          <div class="aprs-time-ago" data-timestamp-ms={DateTime.to_unix(@timestamp_dt, :millisecond)}>
+            {time_ago_in_words(@timestamp_dt)}
+          </div>
           <div class="text-slate-400">
             {Calendar.strftime(@timestamp_dt, "%Y-%m-%d %H:%M:%S UTC")}
           </div>

@@ -597,6 +597,21 @@ let MapAPRSMap = {
     self.map!.on("moveend", moveEndHandler);
     self.mapEventHandlers!.set("moveend", moveEndHandler);
 
+    // Popups render "time ago" text at push time; recompute it against the
+    // packet timestamp when the popup actually opens. timeAgo is English-only,
+    // so on other locales keep the server's translated text instead.
+    const popupOpenHandler = (e: LeafletPopupEvent) => {
+      const lang = (document.documentElement.lang || "en").toLowerCase();
+      if (lang !== "en" && !lang.startsWith("en-")) return;
+      const el = e.popup.getElement()?.querySelector<HTMLElement>(".aprs-time-ago");
+      const timestampMs = el?.dataset.timestampMs;
+      if (el && timestampMs) {
+        el.textContent = timeAgo(Number(timestampMs));
+      }
+    };
+    self.map!.on("popupopen", popupOpenHandler);
+    self.mapEventHandlers!.set("popupopen", popupOpenHandler);
+
     // Handle zoom changes with optimization for large zoom differences.
     // Runs synchronously: Leaflet fires `moveend` immediately after `zoomend`,
     // and both handlers used to share `boundsTimer`, so the move handler
@@ -2328,12 +2343,20 @@ let MapAPRSMap = {
     const self = this as unknown as LiveViewHookContext;
     if (!data.id) return;
 
-    const existingMarker = self.markers!.get(data.id);
+    // The server mints a fresh id for every live payload, so an update for a
+    // station that did not move carries an id no marker has. Resolve it to the
+    // station's current marker instead of adding a duplicate, which would
+    // demote the real marker and close its open popup.
+    const markerId = self.markers!.has(data.id)
+      ? data.id
+      : (self.findCurrentMarkerId(data.callsign_group || data.callsign) ?? data.id);
+
+    const existingMarker = self.markers!.get(markerId);
     if (existingMarker) {
       // Keep markerStates in sync with every mutation below — addMarker diffs
       // incoming data against this entry, so a stale entry makes the next
       // addMarker destroy and recreate a marker that is already correct.
-      const existingState = self.markerStates!.get(data.id);
+      const existingState = self.markerStates!.get(markerId);
 
       // Update position if provided
       if (data.lat != null && data.lng != null) {
@@ -2871,6 +2894,23 @@ let MapAPRSMap = {
     }
   },
 
+  // Id of the marker currently shown as the station icon for a callsign
+  // group, or undefined when the group has none.
+  findCurrentMarkerId(callsignGroup: string | undefined): string | undefined {
+    const self = this as unknown as LiveViewHookContext;
+    if (!callsignGroup) return undefined;
+
+    const ids = self.callsignIndex?.get(callsignGroup);
+    if (!ids) return undefined;
+
+    for (const id of ids) {
+      if (self.markerStates?.get(String(id))?.is_most_recent_for_callsign && self.markers?.has(String(id))) {
+        return String(id);
+      }
+    }
+    return undefined;
+  },
+
   removeMarkerByIdOrCallsign(idOrCallsign: string) {
     const self = this as unknown as LiveViewHookContext;
     const key = String(idOrCallsign);
@@ -3197,7 +3237,7 @@ function buildTimestampHtml(timestamp: MarkerData["timestamp"]): string {
 
   const utcTimestamp = date.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
   return `<div class="aprs-timestamp">
-      <div>${escapeHtml(timeAgo(timestampMs))}</div>
+      <div class="aprs-time-ago" data-timestamp-ms="${timestampMs}">${escapeHtml(timeAgo(timestampMs))}</div>
       <div class="text-slate-400">${escapeHtml(utcTimestamp)}</div>
     </div>`;
 }

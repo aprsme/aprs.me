@@ -840,4 +840,97 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
 
     is_binary(packet_id_value) && String.ends_with?(packet_id_value, packet_id)
   end
+
+  defp packets_for_batch(socket, batch_offset) do
+    push_events = get_in(socket.private, [:live_temp, :push_events]) || []
+
+    Enum.find_value(push_events, [], fn
+      ["add_historical_packets_batch", %{batch: ^batch_offset, packets: packets}] -> packets
+      _ -> nil
+    end)
+  end
+
+  defp current_marker?(packet, callsign) do
+    packet["callsign_group"] == callsign && packet["is_most_recent_for_callsign"] == true
+  end
+
+  describe "multi-batch current marker claiming" do
+    test "a callsign marked current in an earlier batch is history-only in later batches" do
+      now = DateTime.utc_now()
+
+      # Zoom 9 loads 100 rows per batch; 105 MULTI-1 packets forces a second
+      # batch holding only older rows for the same sender. The five oldest rows
+      # sit about 1 km away so they survive the 10 m history filter.
+      for i <- 0..104 do
+        lat = if i >= 100, do: Decimal.add(@packet_coords.lat, Decimal.new("0.01")), else: @packet_coords.lat
+
+        PacketsFixtures.packet_fixture(%{
+          sender: "MULTI-1",
+          lat: lat,
+          lon: @packet_coords.lon,
+          received_at: DateTime.shift(now, second: -60 - i)
+        })
+      end
+
+      # OTHER-1 is older than every MULTI-1 row, so it first appears in batch 2
+      # and should still get its own current marker there.
+      for i <- 0..2 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "OTHER-1",
+          lat: @packet_coords.lat,
+          lon: @packet_coords.lon,
+          received_at: DateTime.shift(now, second: -600 - i)
+        })
+      end
+
+      socket =
+        build_socket(%{
+          map_bounds: @map_bounds,
+          map_zoom: 9,
+          total_batches: 4,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      socket = HistoricalLoader.load_historical_batch(socket, 0, 1)
+
+      batch0 = packets_for_batch(socket, 0)
+      assert Enum.any?(batch0, &current_marker?(&1, "MULTI-1"))
+
+      socket = HistoricalLoader.load_historical_batch(socket, 1, 1)
+
+      batch1 = packets_for_batch(socket, 1)
+      assert Enum.any?(batch1, &(&1["callsign_group"] == "MULTI-1"))
+      refute Enum.any?(batch1, &current_marker?(&1, "MULTI-1"))
+      assert Enum.any?(batch1, &current_marker?(&1, "OTHER-1"))
+    end
+
+    test "a stationary claimed callsign adds no history dots in later batches" do
+      now = DateTime.utc_now()
+
+      for i <- 0..104 do
+        PacketsFixtures.packet_fixture(%{
+          sender: "STILL-1",
+          lat: @packet_coords.lat,
+          lon: @packet_coords.lon,
+          received_at: DateTime.shift(now, second: -60 - i)
+        })
+      end
+
+      socket =
+        build_socket(%{
+          map_bounds: @map_bounds,
+          map_zoom: 9,
+          total_batches: 4,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      socket = HistoricalLoader.load_historical_batch(socket, 0, 1)
+      assert Enum.any?(packets_for_batch(socket, 0), &current_marker?(&1, "STILL-1"))
+
+      socket = HistoricalLoader.load_historical_batch(socket, 1, 1)
+      refute Enum.any?(packets_for_batch(socket, 1), &(&1["callsign_group"] == "STILL-1"))
+    end
+  end
 end

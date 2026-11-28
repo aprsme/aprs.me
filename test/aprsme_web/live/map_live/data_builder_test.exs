@@ -437,6 +437,61 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
     end
   end
 
+  describe "build_packet_data_list/3 with claimed groups" do
+    setup do
+      now = DateTime.utc_now()
+
+      base = %{
+        sender: "K5GVL-10",
+        base_callsign: "K5GVL",
+        ssid: "10",
+        symbol_table_id: "/",
+        symbol_code: "-",
+        comment: "Test",
+        path: "WIDE1-1"
+      }
+
+      packet = fn lat, minutes_ago ->
+        Map.merge(base, %{
+          id: Ecto.UUID.generate(),
+          lat: lat,
+          lon: -96.5,
+          received_at: DateTime.shift(now, minute: -minutes_ago)
+        })
+      end
+
+      %{packet: packet}
+    end
+
+    test "an unclaimed group returns its current position as newly claimed", %{packet: packet} do
+      {list, newly_current} = DataBuilder.build_packet_data_list([packet.(33.1, 1)], %{}, "en")
+
+      assert [%{"is_most_recent_for_callsign" => true}] = list
+      assert newly_current == %{"K5GVL-10" => {33.1, -96.5}}
+    end
+
+    test "a claimed group drops history within 10 m of the claimed marker", %{packet: packet} do
+      # Two rows at the claimed marker's position and one about 110 m away.
+      packets = [packet.(33.1, 10), packet.(33.1, 11), packet.(33.101, 12)]
+
+      {list, newly_current} =
+        DataBuilder.build_packet_data_list(packets, %{"K5GVL-10" => {33.1, -96.5}}, "en")
+
+      assert newly_current == %{}
+      assert [dot] = list
+      assert dot["historical"] == true
+      assert dot["is_most_recent_for_callsign"] == false
+      assert_in_delta dot["lat"], 33.101, 0.000001
+    end
+
+    test "a stationary claimed group emits no history dots", %{packet: packet} do
+      packets = [packet.(33.1, 10), packet.(33.1, 11)]
+
+      assert {[], %{}} =
+               DataBuilder.build_packet_data_list(packets, %{"K5GVL-10" => {33.1, -96.5}}, "en")
+    end
+  end
+
   describe "metric weather popup" do
     test "rounds converted temperature, wind speed and rain" do
       packet = %{

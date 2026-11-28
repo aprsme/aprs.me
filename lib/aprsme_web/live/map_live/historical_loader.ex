@@ -209,8 +209,11 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
       historical_packets = query_historical_packets(query_params, batch_offset)
 
       if Enum.any?(historical_packets) do
+        # Callsign groups already given a current marker by a newer batch.
+        claimed_current = claimed_current_callsigns(socket, batch_offset)
+
         # Process this batch and send to frontend
-        packet_data_list =
+        {packet_data_list, newly_current} =
           try do
             # Filter out packets with invalid coordinates before processing
             valid_packets = Enum.filter(historical_packets, &packet_has_valid_coordinates?/1)
@@ -221,12 +224,21 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
               )
             end
 
-            DataBuilder.build_packet_data_list(valid_packets, Map.get(socket.assigns, :locale, "en"))
+            DataBuilder.build_packet_data_list(
+              valid_packets,
+              claimed_current,
+              Map.get(socket.assigns, :locale, "en")
+            )
           rescue
             e ->
               Logger.error("Error building packet data list: #{inspect(e)}")
-              []
+              {[], %{}}
           end
+
+        # A station's icon stays on its newest packet across every batch of
+        # this load: a later batch only emits history for claimed groups.
+        socket =
+          assign(socket, :historical_current_callsigns, Map.merge(claimed_current, newly_current))
 
         # If tracking a callsign and this is the first batch, also load RF path stations
         socket = maybe_load_rf_path_stations(socket, batch_offset, historical_packets)
@@ -254,6 +266,15 @@ defmodule AprsmeWeb.MapLive.HistoricalLoader do
         |> update_loading_status(true)
       end
     end
+  end
+
+  # Callsign groups already given a current marker by a newer batch of this
+  # load, mapped to that marker's position. Batch offset 0 is a fresh load,
+  # so the map starts empty.
+  defp claimed_current_callsigns(_socket, 0), do: %{}
+
+  defp claimed_current_callsigns(socket, _batch_offset) do
+    Map.get(socket.assigns, :historical_current_callsigns, %{})
   end
 
   # Extract the next keyset cursor from the last packet in the list.

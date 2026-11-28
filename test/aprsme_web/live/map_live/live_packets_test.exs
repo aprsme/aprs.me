@@ -357,4 +357,42 @@ defmodule AprsmeWeb.MapLive.LivePacketsTest do
       assert expired == ["OLD-1"]
     end
   end
+
+  describe "unmoved station popup refresh" do
+    test "an unmoved packet pushes update_marker with the new popup, once per minute" do
+      socket = build_socket()
+      {socket, _markers, _removals} = marker_result(build_packet(), socket)
+
+      second = build_packet(%{id: "test-packet-2", comment: "temp 72"})
+      {socket, markers, _removals} = LivePackets.reduce_packets([second], socket)
+
+      # No new marker goes into the batch, but the client gets an update event.
+      refute Enum.any?(markers)
+
+      events = get_in(socket.private, [:live_temp, :push_events]) || []
+
+      assert Enum.any?(events, fn
+               ["update_marker", data] -> is_binary(data["popup"]) and data["popup"] =~ "temp 72"
+               _ -> false
+             end)
+
+      # The payload id is freshly minted, so the client resolves the station's
+      # existing marker through its callsign group instead.
+      assert Enum.any?(events, fn
+               ["update_marker", data] -> is_binary(data["callsign_group"]) and data["callsign_group"] != ""
+               _ -> false
+             end)
+
+      # A third unmoved packet inside the throttle window pushes nothing.
+      third = build_packet(%{id: "test-packet-3", comment: "temp 73"})
+      {socket, _markers, _removals} = LivePackets.reduce_packets([third], socket)
+
+      events = get_in(socket.private, [:live_temp, :push_events]) || []
+
+      refute Enum.any?(events, fn
+               ["update_marker", data] -> is_binary(data["popup"]) and data["popup"] =~ "temp 73"
+               _ -> false
+             end)
+    end
+  end
 end

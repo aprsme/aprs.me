@@ -141,6 +141,24 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
   """
   @spec build_packet_data_list(list(), String.t()) :: list()
   def build_packet_data_list(historical_packets, locale \\ "en") do
+    historical_packets
+    |> build_packet_data_list(%{}, locale)
+    |> elem(0)
+  end
+
+  @doc """
+  Builds the marker data for one batch. `already_current` maps each callsign
+  group whose current marker a previous (newer) batch already emitted to that
+  marker's `{lat, lon}`; those groups come back entirely as history so a later
+  batch cannot demote the true newest position to a trail dot, and history
+  within 10 m of the claimed marker is dropped as it is for unclaimed groups.
+  Returns `{list, newly_current}`, where `newly_current` maps the groups this
+  batch gave a current marker to its position, so the caller can accumulate
+  claimed groups across batches.
+  """
+  @spec build_packet_data_list(list(), %{optional(String.t()) => {number() | nil, number() | nil}}, String.t()) ::
+          {list(), %{optional(String.t()) => {number() | nil, number() | nil}}}
+  def build_packet_data_list(historical_packets, already_current, locale) do
     # Group by display name so objects/items are grouped by their name, not sender
     grouped_packets =
       Enum.group_by(historical_packets, fn packet ->
@@ -153,37 +171,59 @@ defmodule AprsmeWeb.MapLive.DataBuilder do
     # For each callsign group, find the most recent packet and mark it appropriately.
     # Output is grouped by callsign with chronological (oldest first) order within
     # each group, so the JS can iterate directly for trail drawing without re-sorting.
-    grouped_packets
-    |> Enum.flat_map(fn {callsign, packets} ->
-      case packets do
-        [] ->
-          []
+    {group_lists, newly_current} =
+      Enum.map_reduce(grouped_packets, %{}, fn
+        {_callsign, []}, acc ->
+          {[], acc}
 
-        packets_list ->
-          # Find the best packet to display as "current" - prioritize position over weather
-          selected_packet = select_best_packet_for_display(packets_list)
-          historical = Enum.reject(packets_list, &(get_packet_id(&1) == get_packet_id(selected_packet)))
-
-          # Always include the selected packet
+        {callsign, packets_list}, acc ->
           has_weather = MapSet.member?(weather_callsigns, String.upcase(callsign))
-          most_recent_data = build_minimal_packet_data(selected_packet, true, has_weather, locale)
 
-          # Get coordinates of selected packet for distance filtering
-          {most_recent_lat, most_recent_lon, _} = get_coordinates(selected_packet)
+          case Map.fetch(already_current, callsign) do
+            {:ok, {current_lat, current_lon}} ->
+              {build_claimed_group_data(packets_list, current_lat, current_lon, has_weather, locale), acc}
 
-          # Filter historical packets that are too close to most recent position
-          filtered_historical =
-            filter_historical_by_distance(historical, most_recent_lat, most_recent_lon)
+            :error ->
+              {data, position} = build_unclaimed_group_data(packets_list, has_weather, locale)
+              {data, Map.put(acc, callsign, position)}
+          end
+      end)
 
-          # Build data for remaining historical packets
-          historical_data = build_historical_packet_data(filtered_historical, has_weather, locale)
+    list = group_lists |> List.flatten() |> Enum.filter(& &1)
 
-          # Sort chronologically (oldest first) within the group for proper trail drawing
-          group_packets = Enum.filter([most_recent_data | historical_data], & &1)
-          Enum.sort_by(group_packets, & &1["timestamp"])
-      end
-    end)
-    |> Enum.filter(& &1)
+    {list, newly_current}
+  end
+
+  # A newer batch already placed this group's current marker; every row here
+  # is history, minus rows sitting within 10 m of that marker.
+  defp build_claimed_group_data(packets_list, current_lat, current_lon, has_weather, locale) do
+    packets_list
+    |> filter_historical_by_distance(current_lat, current_lon)
+    |> build_historical_packet_data(has_weather, locale)
+    |> Enum.sort_by(& &1["timestamp"])
+  end
+
+  defp build_unclaimed_group_data(packets_list, has_weather, locale) do
+    # Find the best packet to display as "current" - prioritize position over weather
+    selected_packet = select_best_packet_for_display(packets_list)
+    historical = Enum.reject(packets_list, &(get_packet_id(&1) == get_packet_id(selected_packet)))
+
+    # Always include the selected packet
+    most_recent_data = build_minimal_packet_data(selected_packet, true, has_weather, locale)
+
+    # Get coordinates of selected packet for distance filtering
+    {most_recent_lat, most_recent_lon, _} = get_coordinates(selected_packet)
+
+    # Filter historical packets that are too close to most recent position
+    filtered_historical =
+      filter_historical_by_distance(historical, most_recent_lat, most_recent_lon)
+
+    # Build data for remaining historical packets
+    historical_data = build_historical_packet_data(filtered_historical, has_weather, locale)
+
+    # Sort chronologically (oldest first) within the group for proper trail drawing
+    group_packets = Enum.filter([most_recent_data | historical_data], & &1)
+    {Enum.sort_by(group_packets, & &1["timestamp"]), {most_recent_lat, most_recent_lon}}
   end
 
   @spec build_simple_popup(map(), boolean(), String.t()) :: String.t()

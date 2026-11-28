@@ -27,6 +27,7 @@ defmodule AprsmeWeb.MapLive.LivePackets do
   alias Phoenix.LiveView.Socket
 
   @max_visible_packets 1000
+  @popup_refresh_interval_seconds 60
 
   @doc """
   Route one live packet: through the batcher when it is running, else through
@@ -184,14 +185,53 @@ defmodule AprsmeWeb.MapLive.LivePackets do
       {socket, marker_data} = prepare_packet_state(packet, socket)
       {socket, marker_data, nil}
     else
-      new_visible_packets = Map.put(socket.assigns.visible_packets, callsign_key, packet)
-      {assign(socket, :visible_packets, new_visible_packets), nil, nil}
+      {maybe_refresh_popup(socket, packet, callsign_key), nil, nil}
     end
   end
 
   defp dispatch_visibility(_, _packet, _lat, _lon, _callsign_key, socket) do
     {socket, nil, nil}
   end
+
+  # The station did not move, so its marker stays put, but its telemetry may
+  # have changed. Push an update_marker event so the popup reflects the newest
+  # packet, throttled to once per station per minute.
+  defp maybe_refresh_popup(socket, packet, callsign_key) do
+    if popup_refresh_due?(socket, callsign_key) do
+      {socket, marker_data} = prepare_packet_state(packet, socket)
+      socket = record_popup_refresh(socket, callsign_key)
+
+      case marker_data do
+        nil -> socket
+        _ -> LiveView.push_event(socket, "update_marker", Map.delete(marker_data, "convert_from"))
+      end
+    else
+      assign(socket, :visible_packets, Map.put(socket.assigns.visible_packets, callsign_key, packet))
+    end
+  end
+
+  defp popup_refresh_due?(socket, callsign_key) do
+    case get_in(socket.assigns, [:popup_refresh_times, callsign_key]) do
+      nil -> true
+      last -> System.monotonic_time(:second) - last >= @popup_refresh_interval_seconds
+    end
+  end
+
+  defp record_popup_refresh(socket, callsign_key) do
+    times =
+      socket.assigns
+      |> Map.get(:popup_refresh_times, %{})
+      |> Map.put(callsign_key, System.monotonic_time(:second))
+      |> prune_refresh_times(Map.keys(socket.assigns.visible_packets))
+
+    assign(socket, :popup_refresh_times, times)
+  end
+
+  defp prune_refresh_times(times, visible_keys) when map_size(times) > @max_visible_packets do
+    Map.take(times, visible_keys)
+  end
+
+  defp prune_refresh_times(times, _visible_keys), do: times
 
   # A station's marker is moved only if we can compare the two coordinates AND
   # the delta exceeds the 20-meter significance threshold. Any missing/invalid

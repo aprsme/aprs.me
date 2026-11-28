@@ -39,6 +39,7 @@ export interface LiveViewHookContext {
   trailLayer?: FeatureGroup;
   omsRemoveMarker(marker: Marker): void;
   removeMarkerByIdOrCallsign(idOrCallsign: string): void;
+  findCurrentMarkerId(callsignGroup: string | undefined): string | undefined;
   trailLine?: Polyline; // Polyline for callsign trail display at low zoom
   markerClusterGroup?: MarkerClusterGroup;
   cleanupTimeouts?: ReturnType<typeof setTimeout>[];
