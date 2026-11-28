@@ -322,7 +322,8 @@ The live stream delivers the same packet types as the history: position beacons,
 ```json
 {
   "callsign": "W5ISP-9",
-  "hours_back": 24
+  "hours_back": 24,
+  "limit": 2000
 }
 ```
 
@@ -332,6 +333,7 @@ The live stream delivers the same packet types as the history: position beacons,
 |-------|------|----------|---------|-------------|
 | `callsign` | string | Yes | - | Callsign to track (supports * wildcard) |
 | `hours_back` | integer | No | 24 | Hours of historical data to load (max: 168) |
+| `limit` | integer | No | 1000 | Maximum historical packets to load (max: 5000) |
 
 **Response:**
 ```json
@@ -348,6 +350,23 @@ The live stream delivers the same packet types as the history: position beacons,
   "ref": "6"
 }
 ```
+
+**History meta event:** before the replayed `packets` batches the server
+pushes a `callsign_history` event describing the replay:
+
+```json
+{
+  "callsign": "W5ISP-9",
+  "hours_back": 24,
+  "count": 1000,
+  "truncated": true
+}
+```
+
+`truncated` is true when the replay returned a full page, meaning the
+window likely held more rows than `limit` and the earliest history was
+dropped. Raise `limit` (up to 5000) or narrow `hours_back` to get the
+full window.
 
 **Note:** A socket holds one subscription at a time. Subscribing to a
 callsign releases any geographic viewport (you will receive matching packets

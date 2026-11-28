@@ -223,7 +223,11 @@ defmodule AprsmeWeb.MobileChannel do
           # Max 1 week
           hours_back = min(hours_back, 168)
 
-          subscribe_then_load_history(socket, callsign, hours_back)
+          limit = payload |> Map.get("limit", 1000) |> ensure_integer(1000)
+          # Same historical cap subscribe_bounds documents.
+          limit = limit |> max(1) |> min(5000)
+
+          subscribe_then_load_history(socket, callsign, hours_back, limit)
 
         {:error, reason} ->
           emit_payload_rejected("subscribe_callsign_#{reason}", %{length: byte_size(callsign)})
@@ -398,10 +402,10 @@ defmodule AprsmeWeb.MobileChannel do
   # history nor delivered live. Packets that arrive while the history loads
   # queue in this process and go out after it; a packet can appear in both,
   # which clients drop by id.
-  defp subscribe_then_load_history(socket, callsign, hours_back) do
+  defp subscribe_then_load_history(socket, callsign, hours_back, limit) do
     case track_callsign(socket, callsign) do
       {:reply, {:ok, _} = reply, socket} ->
-        {:reply, reply, load_callsign_history(socket, callsign, hours_back)}
+        {:reply, reply, load_callsign_history(socket, callsign, hours_back, limit)}
 
       failure ->
         failure
@@ -685,10 +689,10 @@ defmodule AprsmeWeb.MobileChannel do
   defp subscribe_callsign_error_message(:invalid_prefix),
     do: "Callsign must be a callsign prefix (letters, digits and '-')"
 
-  defp load_callsign_history(socket, callsign, hours_back) do
+  defp load_callsign_history(socket, callsign, hours_back, limit) do
     packets =
       try do
-        Packets.get_callsign_history(callsign, hours_back, 1000)
+        Packets.get_callsign_history(callsign, hours_back, limit)
       rescue
         error ->
           Logger.error("Error loading callsign history: #{inspect(error)}")
@@ -696,6 +700,17 @@ defmodule AprsmeWeb.MobileChannel do
       end
 
     Logger.info("Loaded #{length(packets)} historical packets for callsign #{callsign}")
+
+    # The replay is newest-first capped at `limit` rows, so a full page means
+    # the window likely held more and the earliest history was dropped. The
+    # meta event lets the client mark the track as truncated instead of
+    # silently plotting a partial window.
+    push(socket, "callsign_history", %{
+      callsign: callsign,
+      hours_back: hours_back,
+      count: length(packets),
+      truncated: length(packets) >= limit
+    })
 
     # Send batched "packets" events — see push_packets_batch/2.
     push_packets_batch(socket, packets)

@@ -615,6 +615,44 @@ defmodule AprsmeWeb.MobileChannelTest do
       ref = push(socket, "unsubscribe_callsign", %{})
       assert_reply ref, :ok, %{message: "Not tracking any callsign"}
     end
+
+    test "history replay is capped and reports truncation via callsign_history", %{socket: socket} do
+      # 1200 rows for one sender inside the 24h window, well over the
+      # default 1000-row replay cap.
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      rows =
+        for i <- 1..1200 do
+          %{
+            id: Ecto.UUID.generate(),
+            sender: "LOTS-9",
+            received_at: DateTime.shift(now, second: -i)
+          }
+        end
+
+      Repo.insert_all(Packet, rows)
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "LOTS-9"})
+      assert_reply ref, :ok, _
+
+      assert_receive %Message{
+        event: "callsign_history",
+        payload: %{callsign: "LOTS-9", count: 1000, truncated: true}
+      }
+
+      assert collect_packets_count() == 1000
+
+      # A client asking for a larger page gets the full window.
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "LOTS-9", "limit" => 1500})
+      assert_reply ref, :ok, _
+
+      assert_receive %Message{
+        event: "callsign_history",
+        payload: %{callsign: "LOTS-9", count: 1200, truncated: false}
+      }
+
+      assert collect_packets_count() == 1200
+    end
   end
 
   describe "unsubscribe_callsign" do
@@ -1410,6 +1448,17 @@ defmodule AprsmeWeb.MobileChannelTest do
   defp assert_packet_pushed(callsign) do
     assert_receive %Message{event: "packet", payload: %{callsign: ^callsign} = payload}
     payload
+  end
+
+  # Sums the `count` field across all pending "packets" batch events in the
+  # mailbox. History replays arrive before anything else can push, so the
+  # mailbox holds exactly the replay once it is drained.
+  defp collect_packets_count(acc \\ 0) do
+    receive do
+      %Message{event: "packets", payload: %{count: n}} -> collect_packets_count(acc + n)
+    after
+      0 -> acc
+    end
   end
 
   # :sys.get_state/1 is a call, so it queues behind the {:spatial_packet, _}
