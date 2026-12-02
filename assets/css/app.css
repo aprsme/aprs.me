@@ -96,14 +96,6 @@
     line-height: 30px;
 }
 
-/* Cluster animations */
-.leaflet-cluster-anim .leaflet-marker-icon,
-.leaflet-cluster-anim .leaflet-marker-shadow {
-    transition:
-        transform 0.3s ease-out,
-        opacity 0.3s ease-out;
-}
-
 /* Hover effect for clusters */
 .marker-cluster:hover {
     transform: scale(1.1);
