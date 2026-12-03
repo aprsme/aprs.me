@@ -1,0 +1,332 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ELIXIR_VERSION: "1.20.5"
+  OTP_VERSION: "29.1.2"
+  CACHE_TOOLCHAIN: elixir1.20.5-otp29.1.2
+  REGISTRY_IMAGE: git.mcintire.me/graham/aprs.me
+
+jobs:
+  quality:
+    name: Build and test
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'closed' ||
+      github.event.pull_request.merged == true
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: aprsme_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MIX_ENV: test
+      PGHOST: localhost
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Cache Hex and Mix home
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            ~/.hex
+            ~/.mix
+          key: hex-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+          restore-keys: |
+            hex-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Set up Elixir and Erlang
+        uses: erlef/setup-beam@v1.24.1
+        with:
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+          version-type: strict
+
+      - name: Cache deps
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: deps
+          key: deps-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+
+      - name: Cache compiled test build
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: _build/test
+          key: build-test-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-${{ github.sha }}
+          restore-keys: |
+            build-test-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-
+            build-test-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Fetch dependencies
+        run: bash .forgejo/scripts/mix-deps-get.sh
+
+      - name: Check formatting
+        run: mix format --check-formatted
+
+      - name: Compile with warnings as errors
+        run: mix compile --warnings-as-errors
+
+      - name: Run Credo
+        run: mix credo --strict
+
+      - name: Run tests with coverage threshold
+        run: mix test.cover
+
+      - name: Run Hex audit
+        run: mix hex.audit
+
+      - name: Run advisory audit
+        run: mix deps.audit
+
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'closed' ||
+      github.event.pull_request.merged == true
+    env:
+      MIX_ENV: dev
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Cache Hex and Mix home
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: |
+            ~/.hex
+            ~/.mix
+          key: hex-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+          restore-keys: |
+            hex-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Set up Elixir and Erlang
+        uses: erlef/setup-beam@v1.24.1
+        with:
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+          version-type: strict
+
+      - name: Cache deps
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: deps
+          key: deps-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}
+
+      - name: Cache compiled dev build and PLT
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: _build/dev
+          key: build-dev-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-${{ github.sha }}
+          restore-keys: |
+            build-dev-${{ env.CACHE_TOOLCHAIN }}-${{ hashFiles('mix.lock') }}-
+            build-dev-${{ env.CACHE_TOOLCHAIN }}-
+
+      - name: Fetch dependencies
+        run: bash .forgejo/scripts/mix-deps-get.sh
+
+      - name: Run Dialyzer
+        run: mix dialyzer
+
+  docker-build:
+    name: Build image and evaluate runtime config
+    runs-on: ubuntu-latest
+    needs: [quality, dialyzer]
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7.0.1
+
+      - name: Resolve tailwind version
+        id: tooling
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh resolve >> "$GITHUB_OUTPUT"
+
+      - name: Cache tailwind binary
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: .build-bin
+          key: tailwind-bin-${{ steps.tooling.outputs.arch }}-${{ steps.tooling.outputs.version }}
+
+      - name: Provision tailwind binary
+        env:
+          TAILWIND_LINUX_X64_SHA256: e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
+          TAILWIND_LINUX_ARM64_SHA256: ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh fetch
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: aprsme:pr
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
+      # eval runs the release's config providers without starting applications,
+      # so malformed or missing prod config fails here without needing Postgres.
+      - name: Evaluate runtime.exs with dummy env
+        run: |
+          docker run --rm \
+            -e RELEASE_COOKIE=ci-dummy-cookie \
+            -e DATABASE_URL=ecto://postgres:postgres@localhost/aprsme_prod \
+            -e SECRET_KEY_BASE=ci-dummy-secret-key-base-not-a-real-secret-do-not-use-in-prod \
+            -e LIVE_VIEW_SIGNING_SALT=ci-dummy-signing-salt \
+            aprsme:pr /app/bin/aprsme eval 'IO.puts("runtime.exs evaluated")'
+
+  # Production moves only after a human merges a pull request into main. Direct
+  # pushes to main may still happen operationally, but they never satisfy this
+  # job's pull_request-closed-and-merged condition.
+  deploy-production:
+    name: Build, push, and deploy production image
+    runs-on: ubuntu-latest
+    needs: [quality, dialyzer]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main'
+    permissions:
+      contents: write
+    environment:
+      name: production
+      url: https://aprs.me
+
+    steps:
+      - name: Checkout the merged commit
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Resolve tailwind version
+        id: tooling
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh resolve >> "$GITHUB_OUTPUT"
+
+      - name: Cache tailwind binary
+        uses: actions/cache@v6.1.0
+        continue-on-error: true
+        with:
+          path: .build-bin
+          key: tailwind-bin-${{ steps.tooling.outputs.arch }}-${{ steps.tooling.outputs.version }}
+
+      - name: Provision tailwind binary
+        env:
+          TAILWIND_LINUX_X64_SHA256: e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc
+          TAILWIND_LINUX_ARM64_SHA256: ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad
+        run: bash .forgejo/scripts/fetch-tailwind-bin.sh fetch
+
+      - name: Generate image tag
+        id: tag
+        run: |
+          timestamp="$(date +%s)"
+          deployed_at="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          short_sha="$(git rev-parse --short=7 HEAD | cut -c1-7)"
+          echo "tag=main-${timestamp}-${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "deployed_at=${deployed_at}" >> "$GITHUB_OUTPUT"
+
+      - name: Check registry credentials
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          if [ -z "${REGISTRY_TOKEN}" ]; then
+            echo "::error::REGISTRY_TOKEN is not configured. Add a Forgejo token with write:package scope as a repository or production environment secret."
+            exit 1
+          fi
+
+      - name: Log in to the Forgejo registry
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: git.mcintire.me
+          username: graham
+          password: ${{ secrets.REGISTRY_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build and push production image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          push: true
+          build-args: |
+            BUILD_TIMESTAMP=${{ steps.tag.outputs.deployed_at }}
+          tags: |
+            ${{ env.REGISTRY_IMAGE }}:${{ steps.tag.outputs.tag }}
+            ${{ env.REGISTRY_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
+
+      # Production is GitOps-managed: committing the pushed tag back to the
+      # manifest is the deployment. ArgoCD reconciles k8s/deployment.yaml and
+      # rolls the pods; no cluster credentials are needed in CI.
+      - name: Write the image tag back to the production manifest
+        env:
+          IMAGE: ${{ env.REGISTRY_IMAGE }}:${{ steps.tag.outputs.tag }}
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth 1 origin main
+          git checkout -B bump-image-tag FETCH_HEAD
+          sed -i \
+            "s|git\.mcintire\.me/graham/aprs\.me:[A-Za-z0-9._-]*|${IMAGE}|g" \
+            k8s/deployment.yaml
+
+          refs="$(grep -oE 'git\.mcintire\.me/graham/aprs\.me:[A-Za-z0-9._-]*' k8s/deployment.yaml | sort -u || true)"
+          if [ "$refs" != "$IMAGE" ]; then
+            echo "::error::k8s/deployment.yaml does not name only ${IMAGE} (found: ${refs:-nothing})"
+            exit 1
+          fi
+
+          git add k8s/deployment.yaml
+          if git diff --cached --quiet; then
+            echo "manifest already at ${IMAGE_TAG}"
+          else
+            git commit -m "chore(deploy): bump image tag to ${IMAGE_TAG}"
+            git push origin HEAD:main || {
+              git pull --rebase origin main
+              git push origin HEAD:main
+            }
+          fi
