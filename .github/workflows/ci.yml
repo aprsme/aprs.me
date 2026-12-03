@@ -1,10 +1,9 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 concurrency:
@@ -24,6 +23,10 @@ jobs:
   quality:
     name: Build and test
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'closed' ||
+      github.event.pull_request.merged == true
     services:
       postgres:
         image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
@@ -105,6 +108,10 @@ jobs:
   dialyzer:
     name: Dialyzer
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'closed' ||
+      github.event.pull_request.merged == true
     env:
       MIX_ENV: dev
 
@@ -157,7 +164,7 @@ jobs:
     name: Build image and evaluate runtime config
     runs-on: ubuntu-latest
     needs: [quality, dialyzer]
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
 
     steps:
       - name: Checkout code
@@ -206,11 +213,18 @@ jobs:
             -e LIVE_VIEW_SIGNING_SALT=ci-dummy-signing-salt \
             aprsme:pr /app/bin/aprsme eval 'IO.puts("runtime.exs evaluated")'
 
+  # Production moves only after a human merges a pull request into main. Direct
+  # pushes to main may still happen operationally, but they never satisfy this
+  # job's pull_request-closed-and-merged condition.
   deploy-production:
     name: Build, push, and deploy production image
     runs-on: ubuntu-latest
     needs: [quality, dialyzer]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == 'main'
     permissions:
       contents: write
     environment:
@@ -218,8 +232,10 @@ jobs:
       url: https://aprs.me
 
     steps:
-      - name: Checkout code
+      - name: Checkout the merged commit
         uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
 
       - name: Resolve tailwind version
         id: tooling

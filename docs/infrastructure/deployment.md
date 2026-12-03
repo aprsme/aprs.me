@@ -6,12 +6,13 @@
 
 Primary production deployment target. Manifests in `k8s/`.
 
-Production deployment is GitOps-driven. On a successful `main` build,
-`.github/workflows/ci.yml` pushes the release image to the Forgejo container
-registry, commits the new image tag back to `k8s/deployment.yaml`, and ArgoCD
-rolls the cluster to that tag. The GitHub repository needs a `REGISTRY_TOKEN`
-Actions secret containing a Forgejo access token with `write:package` scope for
-the `graham` registry namespace. Set it with
+Production deployment is GitOps-driven. After a pull request is merged to
+`main` and its merged commit passes the quality jobs, `.github/workflows/ci.yml`
+pushes the release image to the Forgejo container registry, commits the new
+image tag back to `k8s/deployment.yaml`, and ArgoCD rolls the cluster to that
+tag. Direct pushes to `main` do not deploy. The GitHub repository needs a
+`REGISTRY_TOKEN` Actions secret containing a Forgejo access token with
+`write:package` scope for the `graham` registry namespace. Set it with
 `gh secret set REGISTRY_TOKEN --repo aprsme/aprs.me` (or as a `production`
 environment secret). The workflow's action dependencies are pinned in
 `.github/workflows/actions.lock` and verified by the `actions-lock` workflow.
