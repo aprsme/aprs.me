@@ -198,7 +198,7 @@ jobs:
           push: false
           tags: aprsme:pr
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false
 
@@ -219,6 +219,7 @@ jobs:
   deploy-production:
     name: Build, push, and deploy production image
     runs-on: ubuntu-latest
+    cache-mode: write
     needs: [quality, dialyzer]
     if: >-
       github.event_name == 'pull_request' &&
@@ -293,7 +294,7 @@ jobs:
             ${{ env.REGISTRY_IMAGE }}:${{ steps.tag.outputs.tag }}
             ${{ env.REGISTRY_IMAGE }}:latest
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=max,ignore-error=true
           provenance: false
           sbom: false
 
