@@ -3,6 +3,8 @@ defmodule Aprsme.PartitionManagerTest do
   # :packet_retention_days application env.
   use Aprsme.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.Packet
   alias Aprsme.PartitionManager
 
@@ -133,6 +135,109 @@ defmodule Aprsme.PartitionManagerTest do
 
       assert Aprsme.Packets.get_packets_for_callsign("K5GVL-10", 10) == []
     end
+
+    test "logs the partitions it created, in date order" do
+      today = Date.utc_today()
+      [first, second, third] = for offset <- 0..2, do: name_for(Date.add(today, offset))
+
+      log = capture_log(&manage_partitions!/0)
+
+      assert log =~ "Created 3 partition(s): #{first}, #{second}, #{third}"
+    end
+
+    test "does not log partition creation when every partition already exists" do
+      manage_partitions!()
+
+      log = capture_log(&manage_partitions!/0)
+
+      refute log =~ "partition(s):"
+    end
+
+    test "keeps a partition whose upper bound is past the cutoff with a retention of exactly 1 day" do
+      old = create_partition!(Date.add(Date.utc_today(), -3))
+      recent = create_partition!(Date.add(Date.utc_today(), -1))
+
+      with_retention_days(1, &manage_partitions!/0)
+
+      refute partition_exists?(old)
+      assert partition_exists?(recent)
+    end
+
+    test "logs the dropped partitions" do
+      name = create_partition!(Date.add(Date.utc_today(), -30))
+
+      log = capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      assert log =~ ~r/Dropped \d+ old partition\(s\): .*#{name}/
+    end
+
+    test "does not log a rollup when there is nothing to fold" do
+      manage_partitions!()
+
+      log = capture_log(&manage_partitions!/0)
+
+      refute log =~ "Rolled up"
+    end
+
+    test "logs how many packets it folded into the counter base" do
+      # Sits in packets_default (no partition that far ahead), so retention
+      # leaves it alone and only the insert's +1 delta is folded.
+      insert_packet!("K5GVL-10", DateTime.shift(DateTime.utc_now(), day: 60))
+
+      log = capture_log(&manage_partitions!/0)
+
+      assert log =~ "Rolled up 1 into the packet counter base"
+    end
+
+    test "preserving protected packets logs how many were archived" do
+      old_date = Date.add(Date.utc_today(), -30)
+      name = create_partition!(old_date)
+      received_at = DateTime.new!(old_date, ~T[12:00:00], "Etc/UTC")
+      insert_packet!("W5ISP-7", received_at)
+      insert_packet!("W5ISP-9", received_at)
+
+      log = capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      assert log =~ "Preserved 2 protected packet(s) from #{name}"
+    end
+
+    test "does not log preservation when no packet is protected" do
+      old_date = Date.add(Date.utc_today(), -30)
+      create_partition!(old_date)
+      insert_packet!("K5GVL-10", DateTime.new!(old_date, ~T[12:00:00], "Etc/UTC"))
+
+      log = capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      refute log =~ "Preserved"
+    end
+
+    test "deletes expired rows from the default partition, logs them and adjusts the packet counter" do
+      expired_at = DateTime.shift(DateTime.utc_now(), day: -30)
+      # No partition exists 60 days ahead, so this row sits in packets_default too.
+      recent_at = DateTime.shift(DateTime.utc_now(), day: 60)
+      insert_packet!("EXPIRED-1", expired_at)
+      insert_packet!("EXPIRED-2", expired_at)
+      insert_packet!("RECENT-1", recent_at)
+      assert default_partition_count() == 3
+      count_before = raw_packet_count()
+
+      log = capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      assert log =~ "Deleted 2 expired row(s) from packets_default"
+      assert default_partition_count() == 1
+      assert raw_packet_count() == count_before - 2
+    end
+
+    test "does not log a default partition cleanup when no row has expired" do
+      insert_packet!("RECENT-1", DateTime.shift(DateTime.utc_now(), day: 60))
+      count_before = raw_packet_count()
+
+      log = capture_log(fn -> with_retention_days(7, &manage_partitions!/0) end)
+
+      refute log =~ "expired row(s)"
+      assert default_partition_count() == 1
+      assert raw_packet_count() == count_before
+    end
   end
 
   describe "drop_partition/1" do
@@ -184,6 +289,39 @@ defmodule Aprsme.PartitionManagerTest do
       Postgrex.query!(holder, "SELECT pg_advisory_unlock($1)", [lock_key])
       PartitionManager.drop_partition(name)
       refute partition_exists?(name)
+    end
+
+    test "rejects a name that is not packets_YYYYMMDD before touching the database" do
+      for bad <- ["packets_2026", "packets_20260101x", "xpackets_20260101", "packets_default", "packets"] do
+        assert_raise ArgumentError, ~r/Invalid partition name/, fn -> PartitionManager.drop_partition(bad) end
+      end
+    end
+
+    test "retries a deadlock with doubling backoff and then succeeds" do
+      name = create_partition!(Date.add(Date.utc_today(), -40))
+      install_deadlock_probe!(2)
+
+      log = capture_log(fn -> assert PartitionManager.drop_partition(name) == name end)
+
+      assert log =~ "Deadlock detected in drop_partition, retrying in 100ms (attempt 1/3)"
+      assert log =~ "Deadlock detected in drop_partition, retrying in 200ms (attempt 2/3)"
+      refute partition_exists?(name)
+    end
+
+    test "gives up after three deadlocked attempts and leaves the partition in place" do
+      name = create_partition!(Date.add(Date.utc_today(), -40))
+      install_deadlock_probe!(3)
+
+      log =
+        capture_log(fn ->
+          error = assert_raise Postgrex.Error, fn -> PartitionManager.drop_partition(name) end
+          assert error.postgres.code == :deadlock_detected
+        end)
+
+      assert log =~ "(attempt 1/3)"
+      assert log =~ "(attempt 2/3)"
+      refute log =~ "(attempt 3/3)"
+      assert partition_exists?(name)
     end
   end
 
@@ -239,6 +377,15 @@ defmodule Aprsme.PartitionManagerTest do
       })
 
       :ok
+    end
+
+    test "only the partitions it managed to create are logged" do
+      today = Date.utc_today()
+      [tomorrow, day_after] = for offset <- 1..2, do: name_for(Date.add(today, offset))
+
+      log = capture_log(&manage_partitions!/0)
+
+      assert log =~ "Created 2 partition(s): #{tomorrow}, #{day_after}"
     end
 
     test "later dates are still created" do
@@ -304,6 +451,12 @@ defmodule Aprsme.PartitionManagerTest do
     end
   end
 
+  describe "child_spec/1" do
+    test "describes a worker started through start_link/1" do
+      assert %{id: PartitionManager, start: {PartitionManager, :start_link, [[]]}} = PartitionManager.child_spec([])
+    end
+  end
+
   describe "start_link/1" do
     test "starts the GenServer process with the module name" do
       # If a previous test left one running, just confirm start_link works.
@@ -341,6 +494,61 @@ defmodule Aprsme.PartitionManagerTest do
       Repo.query("SELECT 1 FROM pg_tables WHERE tablename = $1 AND schemaname = 'public'", [name])
 
     num_rows == 1
+  end
+
+  defp insert_packet!(sender, received_at) do
+    received_at = DateTime.truncate(received_at, :second)
+    [base, ssid] = String.split(sender, "-")
+
+    Repo.insert!(%Packet{
+      sender: sender,
+      base_callsign: base,
+      ssid: ssid,
+      data_type: "position",
+      destination: "APRS",
+      received_at: received_at
+    })
+  end
+
+  defp default_partition_count do
+    %{rows: [[count]]} = Repo.query!("SELECT count(*) FROM packets_default")
+    count
+  end
+
+  # Base plus pending deltas, unclamped, so a single run's adjustment is
+  # visible even though manage_partitions/0 folds the deltas into the base.
+  defp raw_packet_count do
+    %{rows: [[count]]} =
+      Repo.query!(
+        "SELECT COALESCE((SELECT count FROM packet_counters WHERE counter_type = 'total_packets'), 0) + " <>
+          "COALESCE((SELECT SUM(delta) FROM packet_counter_deltas), 0)::bigint"
+      )
+
+    count
+  end
+
+  # Makes the first `failures` inserts into packet_counter_deltas raise a
+  # deadlock_detected error, like a lock-order clash with another node would.
+  # Sequences are not rolled back with the savepoint that wraps each attempt,
+  # so the count survives across retries. The DDL is rolled back with the sandbox.
+  defp install_deadlock_probe!(failures) do
+    Repo.query!("CREATE SEQUENCE pm_deadlock_probe_seq")
+
+    Repo.query!("""
+    CREATE FUNCTION pm_deadlock_probe() RETURNS trigger AS $$
+    BEGIN
+      IF nextval('pm_deadlock_probe_seq') <= #{failures} THEN
+        RAISE EXCEPTION 'simulated deadlock' USING ERRCODE = '40P01';
+      END IF;
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql
+    """)
+
+    Repo.query!("""
+    CREATE TRIGGER pm_deadlock_probe BEFORE INSERT ON packet_counter_deltas
+    FOR EACH ROW EXECUTE FUNCTION pm_deadlock_probe()
+    """)
   end
 
   defp manage_partitions! do

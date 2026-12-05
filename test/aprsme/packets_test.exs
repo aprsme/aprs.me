@@ -1463,6 +1463,231 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "get_recent_packets/1 end_time bound" do
+    test "excludes packets received after end_time" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "ENDT-1",
+        received_at: DateTime.shift(now, hour: -3),
+        lat: 39.9,
+        lon: -98.4
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "ENDT-2",
+        received_at: DateTime.shift(now, hour: -1),
+        lat: 39.9,
+        lon: -98.4
+      })
+
+      senders =
+        %{end_time: DateTime.shift(now, hour: -2)}
+        |> Packets.get_recent_packets()
+        |> Enum.map(& &1.sender)
+
+      assert "ENDT-1" in senders
+      refute "ENDT-2" in senders
+    end
+
+    test "includes a packet received exactly at end_time" do
+      at = DateTime.truncate(DateTime.shift(DateTime.utc_now(), hour: -2), :second)
+      PacketsFixtures.packet_fixture(%{sender: "ENDT-3", received_at: at, lat: 39.9, lon: -98.4})
+
+      assert Enum.any?(Packets.get_recent_packets(%{end_time: at}), &(&1.sender == "ENDT-3"))
+    end
+  end
+
+  describe "get_recent_packets/1 bogus position exclusion" do
+    test "only excludes a packet when both latitude and longitude match a default position" do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      for {sender, lat, lon} <- [
+            {"BOGUS-BOTH", 0.0, 0.0},
+            {"BOGUS-LAT", 0.0, 5.0},
+            {"BOGUS-LON", 5.0, 0.0},
+            {"BOGUS-SECOND-LAT", 50.0, 5.0},
+            {"BOGUS-SECOND-LON", 5.0, -3.0}
+          ] do
+        PacketsFixtures.packet_fixture(%{sender: sender, received_at: now, lat: lat, lon: lon})
+      end
+
+      senders = Enum.map(Packets.get_recent_packets(), & &1.sender)
+
+      refute "BOGUS-BOTH" in senders
+
+      assert Enum.sort(Enum.filter(senders, &String.starts_with?(&1, "BOGUS-"))) ==
+               ["BOGUS-LAT", "BOGUS-LON", "BOGUS-SECOND-LAT", "BOGUS-SECOND-LON"]
+    end
+  end
+
+  describe "search_callsigns/2 input guards and prefix length" do
+    test "rejects a non-integer limit instead of clamping it" do
+      assert_raise FunctionClauseError, fn -> Packets.search_callsigns("W5ISP", opaque("10")) end
+    end
+
+    test "accepts a prefix of exactly the minimum length" do
+      PacketsFixtures.packet_fixture(%{sender: "W5-1", base_callsign: "W5", ssid: "1"})
+
+      assert {:ok, [%{callsign: "W5-1"}]} = Packets.search_callsigns("W5", 10)
+    end
+
+    test "rejects a prefix one byte below the minimum length" do
+      assert {:error, :prefix_too_short} = Packets.search_callsigns("W", 10)
+    end
+
+    test "a trailing hyphen before a wildcard stays part of the prefix" do
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP", base_callsign: "W5ISP", ssid: "0"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISP-9", base_callsign: "W5ISP", ssid: "9"})
+      PacketsFixtures.packet_fixture(%{sender: "W5ISPX", base_callsign: "W5ISPX", ssid: "0"})
+
+      assert {:ok, results} = Packets.search_callsigns("W5ISP-*", 50)
+
+      assert Enum.map(results, & &1.callsign) == ["W5ISP-9"]
+    end
+  end
+
+  describe "get_callsign_history/3 input guards and wildcard scope" do
+    test "rejects a non-integer hours_back instead of clamping it" do
+      assert_raise FunctionClauseError, fn -> Packets.get_callsign_history("W5ISP", opaque("24"), 10) end
+    end
+
+    test "a wildcard query is not narrowed to the station and its SSIDs" do
+      PacketsFixtures.packet_fixture(%{sender: "WILD-1", base_callsign: "WILD", ssid: "1"})
+      PacketsFixtures.packet_fixture(%{sender: "WILDX", base_callsign: "WILDX", ssid: "0"})
+
+      senders = Enum.map(Packets.get_callsign_history("WILD*", 24), & &1.sender)
+
+      assert Enum.sort(senders) == ["WILD-1", "WILDX"]
+    end
+  end
+
+  describe "get_packets_for_callsign/2" do
+    setup do
+      now = DateTime.truncate(DateTime.utc_now(), :second)
+
+      for {sender, minutes_ago} <- [{"FAM", 4}, {"FAM-1", 3}, {"FAM-10", 2}, {"FAMILY", 1}] do
+        PacketsFixtures.packet_fixture(%{
+          sender: sender,
+          received_at: DateTime.shift(now, minute: -minutes_ago)
+        })
+      end
+
+      :ok
+    end
+
+    test "a bare callsign matches the station and every SSID but not longer callsigns" do
+      senders = Enum.map(Packets.get_packets_for_callsign("FAM", 50), & &1.sender)
+
+      assert senders == ["FAM-10", "FAM-1", "FAM"]
+    end
+
+    test "a bare callsign is matched case-insensitively with surrounding whitespace ignored" do
+      senders = Enum.map(Packets.get_packets_for_callsign("  fam ", 50), & &1.sender)
+
+      assert senders == ["FAM-10", "FAM-1", "FAM"]
+    end
+
+    test "a callsign with an SSID matches that sender only" do
+      assert Enum.map(Packets.get_packets_for_callsign("FAM-1", 50), & &1.sender) == ["FAM-1"]
+    end
+
+    test "rejects a non-integer limit instead of clamping it" do
+      assert_raise FunctionClauseError, fn -> Packets.get_packets_for_callsign("FAM", opaque("10")) end
+    end
+  end
+
+  describe "upsert_stations/1 input filtering" do
+    test "skips entries without a sender or a DateTime and still stores the valid ones" do
+      received_at = DateTime.truncate(DateTime.utc_now(), :second)
+
+      assert :ok =
+               Packets.upsert_stations([
+                 %{sender: "FILT-NOTIME", base_callsign: "FILT", received_at: nil},
+                 %{base_callsign: "FILT", received_at: received_at},
+                 %{sender: "FILT-OK", base_callsign: "FILT", received_at: received_at}
+               ])
+
+      assert %{rows: [["FILT-OK"]]} = Repo.query!("SELECT sender FROM stations WHERE sender LIKE 'FILT-%'")
+    end
+
+    test "issues no database query when there is nothing to store" do
+      test_pid = self()
+      ref = make_ref()
+      handler_id = {__MODULE__, ref}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:aprsme, :repo, :query],
+          fn event, _measurements, _metadata, _config ->
+            if self() == test_pid, do: send(test_pid, {ref, event})
+          end,
+          nil
+        )
+
+      try do
+        assert :ok = Packets.upsert_stations([])
+        assert :ok = Packets.upsert_stations([%{sender: "NOPE-1", received_at: nil}])
+      after
+        :telemetry.detach(handler_id)
+      end
+
+      refute_received {^ref, [:aprsme, :repo, :query]}
+    end
+  end
+
+  describe "get_other_ssids/1 half-positioned packets" do
+    test "a packet with a latitude but no longitude is not used as the station position" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "HALF-1",
+        received_at: DateTime.shift(now, minute: -30),
+        lat: 41.0,
+        lon: -75.0
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "HALF-1",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: 20.0,
+        lon: nil
+      })
+
+      [result] = Packets.get_other_ssids("HALF")
+
+      assert Decimal.compare(result.packet.lat, Decimal.new("41.0")) == :eq
+      assert Decimal.compare(result.packet.lon, Decimal.new("-75.0")) == :eq
+    end
+
+    test "a packet with a longitude but no latitude is not used as the station position" do
+      now = DateTime.utc_now()
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "HALF-2",
+        received_at: DateTime.shift(now, minute: -30),
+        lat: 41.0,
+        lon: -75.0
+      })
+
+      PacketsFixtures.packet_fixture(%{
+        sender: "HALF-2",
+        received_at: DateTime.shift(now, minute: -5),
+        lat: nil,
+        lon: 20.0
+      })
+
+      [result] = Packets.get_other_ssids("HALF")
+
+      assert Decimal.compare(result.packet.lat, Decimal.new("41.0")) == :eq
+      assert Decimal.compare(result.packet.lon, Decimal.new("-75.0")) == :eq
+    end
+  end
+
+  # Hides a value from the compiler's type checker so a deliberately invalid call still compiles.
+  defp opaque(value), do: List.first([value])
+
   defp restore_env(key, nil), do: Application.delete_env(:aprsme, key)
   defp restore_env(key, value), do: Application.put_env(:aprsme, key, value)
 end
