@@ -4,6 +4,8 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
   import Aprsme.PacketsFixtures
   import Phoenix.LiveViewTest
 
+  alias AprsmeWeb.PacketsLive.CallsignView
+
   describe "mount" do
     test "renders the page for a callsign with no existing packets", %{conn: conn} do
       {:ok, _view, html} = live(conn, "/packets/NOPACKETS", on_error: :warn)
@@ -327,6 +329,66 @@ defmodule AprsmeWeb.PacketsLive.CallsignViewTest do
 
       assert html =~ "NFOXS-R"
       refute html =~ "NFOXS-R-2"
+    end
+  end
+
+  describe "pubsub subscription on the dead render" do
+    test "a full callsign request does not subscribe the request process", %{conn: conn} do
+      conn = get(conn, "/packets/DEADSUB-1")
+      assert html_response(conn, 200) =~ "DEADSUB-1"
+
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:DEADSUB-1", {:postgres_packet, %{sender: "DEADSUB-1"}})
+
+      refute_received {:postgres_packet, _}
+    end
+
+    test "a base callsign request does not subscribe the request process", %{conn: conn} do
+      conn = get(conn, "/packets/DEADSUB")
+      assert html_response(conn, 200) =~ "DEADSUB"
+
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, %{sender: "DEADSUB-2"}})
+
+      refute_received {:postgres_packet, _}
+    end
+  end
+
+  describe "base callsign family matching on payload fields" do
+    test "a payload carrying only a sender is matched by that sender", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/packets/BASEO", on_error: :warn)
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "BASEO-3", data_type: "status", path: "APRS", received_at: DateTime.utc_now()}}
+      )
+
+      send(view.pid, :flush_packets)
+
+      assert render(view) =~ "BASEO-3"
+    end
+  end
+
+  describe "packet_row_id/1" do
+    test "combines the id with the microsecond timestamp of an ISO 8601 string" do
+      packet = %{"id" => "abc", "received_at" => "2026-01-01T00:00:00Z"}
+
+      assert CallsignView.packet_row_id(packet) == "abc-1767225600000000"
+    end
+
+    test "an unparseable timestamp string counts as 0" do
+      packet = %{"id" => "abc", "received_at" => "not a time"}
+
+      assert CallsignView.packet_row_id(packet) == "abc-0"
+    end
+
+    test "a DateTime timestamp keeps microsecond precision" do
+      packet = %{id: "abc", received_at: ~U[2026-01-01 00:00:00.123456Z]}
+
+      assert CallsignView.packet_row_id(packet) == "abc-1767225600123456"
+    end
+
+    test "a missing timestamp counts as 0" do
+      assert CallsignView.packet_row_id(%{"id" => "abc"}) == "abc-0"
     end
   end
 

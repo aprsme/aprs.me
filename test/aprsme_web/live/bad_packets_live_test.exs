@@ -104,6 +104,32 @@ defmodule AprsmeWeb.BadPacketsLiveTest do
     end
   end
 
+  describe "mount" do
+    test "starts with loading false", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+
+      assert :sys.get_state(view.pid).socket.assigns.loading == false
+    end
+
+    test "the connected view subscribes to postgres:aprsme_events", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/badpackets", on_error: :warn)
+      assert refresh_timer(view) == nil
+
+      :ok = Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_events", {:postgres_notify, %{event: "INSERT"}})
+
+      assert is_reference(refresh_timer(view))
+    end
+
+    test "the dead render does not subscribe the request process", %{conn: conn} do
+      conn = get(conn, ~p"/badpackets")
+      assert html_response(conn, 200) =~ "Bad packets"
+
+      :ok = Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_events", {:postgres_notify, %{event: "INSERT"}})
+
+      refute_received {:postgres_notify, _}
+    end
+  end
+
   describe "refresh under a steady stream of notifications" do
     defp refresh_timer(view), do: :sys.get_state(view.pid).socket.assigns.refresh_timer
 

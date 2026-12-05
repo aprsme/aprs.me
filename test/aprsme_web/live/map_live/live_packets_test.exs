@@ -437,4 +437,153 @@ defmodule AprsmeWeb.MapLive.LivePacketsTest do
              end)
     end
   end
+
+  # push_event/3 stores [event, payload] pairs in socket.private.live_temp.
+  defp pushed(socket, event) do
+    (get_in(socket.private, [:live_temp, :push_events]) || [])
+    |> Enum.filter(&match?([^event, _], &1))
+    |> Enum.map(fn [_event, payload] -> payload end)
+  end
+
+  describe "marker data" do
+    test "builds the marker as the most recent position of its callsign" do
+      {_socket, marker_data, _removed} = marker_result(build_packet(), build_socket())
+
+      assert marker_data["is_most_recent_for_callsign"] == true
+    end
+  end
+
+  describe "packets with a single missing coordinate" do
+    test "a packet with a latitude but no longitude leaves an existing marker alone" do
+      existing = build_packet()
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+
+      {new_socket, marker_data, removed} = marker_result(build_packet(%{id: "half-1", lon: nil}), socket)
+
+      assert marker_data == nil
+      assert removed == nil
+      assert new_socket.assigns.visible_packets == %{"K5GVL-10" => existing}
+    end
+
+    test "a packet with a longitude but no latitude leaves an existing marker alone" do
+      existing = build_packet()
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => existing}})
+
+      {new_socket, marker_data, removed} = marker_result(build_packet(%{id: "half-2", lat: nil}), socket)
+
+      assert marker_data == nil
+      assert removed == nil
+      assert new_socket.assigns.visible_packets == %{"K5GVL-10" => existing}
+    end
+  end
+
+  describe "handle_batch/2 last_update_at throttle" do
+    test "stamps again once the interval has fully elapsed" do
+      recorded = System.monotonic_time(:second) - 10
+      socket = build_socket(%{last_update_recorded_at: recorded})
+
+      {:noreply, new_socket} = LivePackets.handle_batch([build_packet()], socket)
+
+      assert %DateTime{} = new_socket.assigns.last_update_at
+      assert new_socket.assigns.last_update_recorded_at > recorded
+    end
+
+    test "does not stamp while the interval is still running" do
+      recorded = System.monotonic_time(:second) - 5
+      socket = build_socket(%{last_update_recorded_at: recorded})
+
+      {:noreply, new_socket} = LivePackets.handle_batch([build_packet()], socket)
+
+      refute Map.has_key?(new_socket.assigns, :last_update_at)
+      assert new_socket.assigns.last_update_recorded_at == recorded
+    end
+
+    test "does not stamp when the last stamp is in the future" do
+      recorded = System.monotonic_time(:second) + 100
+      socket = build_socket(%{last_update_recorded_at: recorded})
+
+      {:noreply, new_socket} = LivePackets.handle_batch([build_packet()], socket)
+
+      refute Map.has_key?(new_socket.assigns, :last_update_at)
+    end
+  end
+
+  describe "popup refresh throttle for an unmoved station" do
+    setup do
+      existing = build_packet()
+      %{existing: existing, repeat: build_packet(%{id: "refresh-2", comment: "fresh popup"})}
+    end
+
+    defp socket_refreshed_ago(existing, seconds) do
+      build_socket(%{
+        visible_packets: %{"K5GVL-10" => existing},
+        popup_refresh_times: %{"K5GVL-10" => System.monotonic_time(:second) - seconds}
+      })
+    end
+
+    test "refreshes once the full interval has elapsed", %{existing: existing, repeat: repeat} do
+      {socket, _markers, _removals} = LivePackets.reduce_packets([repeat], socket_refreshed_ago(existing, 60))
+
+      assert [%{"popup" => popup}] = pushed(socket, "update_marker")
+      assert popup =~ "fresh popup"
+    end
+
+    test "refreshes when the last refresh is long past", %{existing: existing, repeat: repeat} do
+      {socket, _markers, _removals} = LivePackets.reduce_packets([repeat], socket_refreshed_ago(existing, 600))
+
+      assert [%{"popup" => _}] = pushed(socket, "update_marker")
+    end
+
+    test "does not refresh inside the interval and stores the newest packet", %{existing: existing, repeat: repeat} do
+      {socket, _markers, _removals} = LivePackets.reduce_packets([repeat], socket_refreshed_ago(existing, 30))
+
+      assert pushed(socket, "update_marker") == []
+      assert socket.assigns.visible_packets["K5GVL-10"] == repeat
+    end
+  end
+
+  describe "apply_single/2 pushed events" do
+    test "new_packet drops convert_from and carries no openPopup flag when no popup is open" do
+      socket = build_socket(%{visible_packets: %{"K5GVL-10" => build_packet()}})
+
+      new_socket = LivePackets.apply_single(build_packet(%{id: "far-1", lat: 33.15}), socket)
+
+      assert [payload] = pushed(new_socket, "new_packet")
+      assert payload["callsign"] == "K5GVL-10"
+      refute Map.has_key?(payload, "convert_from")
+      refute Map.has_key?(payload, :openPopup)
+    end
+
+    test "new_packet sets openPopup to false when a station popup is open" do
+      socket = build_socket(%{station_popup_open: true})
+
+      new_socket = LivePackets.apply_single(build_packet(), socket)
+
+      assert [payload] = pushed(new_socket, "new_packet")
+      assert payload[:openPopup] == false
+    end
+  end
+
+  describe "handle_batch/2 pushed new_packets event" do
+    defp batch_socket(popup_open?) do
+      build_socket(%{station_popup_open: popup_open?, visible_packets: %{"K5GVL-10" => build_packet()}})
+    end
+
+    test "strips convert_from and leaves openPopup unset when no popup is open" do
+      {:noreply, socket} = LivePackets.handle_batch([build_packet(%{id: "far-2", lat: 33.15})], batch_socket(false))
+
+      assert [%{packets: [marker], convert_to_historical: ["K5GVL-10"]}] = pushed(socket, "new_packets")
+      assert marker["callsign"] == "K5GVL-10"
+      refute Map.has_key?(marker, "convert_from")
+      refute Map.has_key?(marker, :openPopup)
+    end
+
+    test "sets openPopup to false on every marker when a popup is open" do
+      {:noreply, socket} = LivePackets.handle_batch([build_packet(%{id: "far-3", lat: 33.15})], batch_socket(true))
+
+      assert [%{packets: [marker]}] = pushed(socket, "new_packets")
+      assert marker[:openPopup] == false
+      refute Map.has_key?(marker, "convert_from")
+    end
+  end
 end

@@ -68,5 +68,17 @@ defmodule AprsmeWeb.InfoLive.PositionChangeTest do
       new_packet = %{lat: nil, lon: nil}
       assert Show.position_changed_for_test(current_packet, new_packet)
     end
+
+    test "a latitude change of exactly the threshold is not a change" do
+      threshold = Application.fetch_env!(:aprsme, :position_tracking)[:change_threshold]
+
+      refute Show.position_changed_for_test(%{lat: 0.0, lon: 0.0}, %{lat: threshold, lon: 0.0})
+    end
+
+    test "a longitude change of exactly the threshold is not a change" do
+      threshold = Application.fetch_env!(:aprsme, :position_tracking)[:change_threshold]
+
+      refute Show.position_changed_for_test(%{lat: 0.0, lon: 0.0}, %{lat: 0.0, lon: threshold})
+    end
   end
 end

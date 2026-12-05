@@ -162,6 +162,73 @@ defmodule AprsmeWeb.PacketsLive.IndexTest do
     end
   end
 
+  describe "pubsub subscription" do
+    test "the connected view receives packets broadcast on postgres:aprsme_packets", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
+
+      :ok =
+        Phoenix.PubSub.broadcast(
+          Aprsme.PubSub,
+          "postgres:aprsme_packets",
+          {:postgres_packet, %{id: 41, sender: "K5SUB"}}
+        )
+
+      html = flush(view)
+
+      assert html =~ ~s(id="packets-41")
+    end
+
+    test "the dead render does not subscribe the request process", %{conn: conn} do
+      conn = get(conn, ~p"/packets")
+      assert html_response(conn, 200) =~ "Live packets"
+
+      :ok = Phoenix.PubSub.broadcast(Aprsme.PubSub, "postgres:aprsme_packets", {:postgres_packet, %{id: 42}})
+
+      refute_received {:postgres_packet, _}
+    end
+  end
+
+  describe "announced packet count throttle" do
+    defp set_last_announce_at(view, value) do
+      :sys.replace_state(view.pid, fn state -> put_in(state.socket.private[:last_announce_at], value) end)
+    end
+
+    defp announced_count(view), do: :sys.get_state(view.pid).socket.assigns.announced_packet_count
+
+    test "the first flush announces immediately", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
+      assert announced_count(view) == 0
+
+      html = push_packet(view, %{id: 51, sender: "K5ONE"})
+
+      assert announced_count(view) == 1
+      assert html =~ "Showing 1 packet"
+    end
+
+    test "a flush exactly 5 seconds after the last announcement announces again", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
+      push_packet(view, %{id: 52, sender: "K5ONE"})
+      assert announced_count(view) == 1
+
+      set_last_announce_at(view, System.monotonic_time(:second) - 5)
+      push_packet(view, %{id: 53, sender: "K5TWO"})
+
+      assert announced_count(view) == 2
+    end
+
+    test "a flush within 5 seconds of the last announcement keeps the old announced count", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/packets", on_error: :warn)
+      push_packet(view, %{id: 54, sender: "K5ONE"})
+      assert announced_count(view) == 1
+
+      set_last_announce_at(view, System.monotonic_time(:second))
+      push_packet(view, %{id: 55, sender: "K5TWO"})
+
+      assert :sys.get_state(view.pid).socket.assigns.packet_count == 2
+      assert announced_count(view) == 1
+    end
+  end
+
   describe "page rendering" do
     test "renders one page heading, a table caption, and a polite status region", %{conn: conn} do
       {:ok, _view, html} = live(conn, ~p"/packets", on_error: :warn)
