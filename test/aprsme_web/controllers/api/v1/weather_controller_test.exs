@@ -2,6 +2,9 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
+  import Phoenix.Controller, only: [put_format: 2]
+
+  alias AprsmeWeb.Api.V1.WeatherController
 
   describe "GET /api/v1/weather/nearby" do
     setup do
@@ -316,6 +319,55 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
 
       assert %{"error" => %{"message" => message}} = json_response(conn, 400)
       assert message =~ "lat"
+    end
+
+    test "accepts latitude exactly at -90", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "-90", "lon" => "0", "radius" => "10"})
+
+      assert %{"meta" => %{"params" => %{"latitude" => -90.0}}} = json_response(conn, 200)
+    end
+
+    test "accepts longitude exactly at -180", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "0", "lon" => "-180", "radius" => "10"})
+
+      assert %{"meta" => %{"params" => %{"longitude" => -180.0}}} = json_response(conn, 200)
+    end
+
+    test "rejects latitude just below -90", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "-90.1", "lon" => "0", "radius" => "10"})
+
+      assert json_response(conn, 422)["error"]["message"] =~ "latitude"
+    end
+
+    test "rejects longitude just below -180", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "0", "lon" => "-180.1", "radius" => "10"})
+
+      assert json_response(conn, 422)["error"]["message"] =~ "longitude"
+    end
+
+    test "converts numeric (non-string) params to floats", %{conn: conn} do
+      conn =
+        conn
+        |> put_format("json")
+        |> Map.put(:params, %{"lat" => 37, "lon" => -122, "radius" => 10})
+        |> WeatherController.call(:nearby)
+
+      assert %{"meta" => %{"params" => params}} = json_response(conn, 200)
+      assert params["latitude"] === 37.0
+      assert params["longitude"] === -122.0
+      assert params["radius_miles"] === 10.0
+    end
+
+    test "accepts longitude exactly at 180", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "0", "lon" => "180", "radius" => "10"})
+
+      assert %{"meta" => %{"params" => %{"longitude" => 180.0}}} = json_response(conn, 200)
+    end
+
+    test "accepts latitude exactly at 90", %{conn: conn} do
+      conn = get(conn, ~p"/api/v1/weather/nearby", %{"lat" => "90", "lon" => "0", "radius" => "10"})
+
+      assert %{"meta" => %{"params" => %{"latitude" => 90.0}}} = json_response(conn, 200)
     end
   end
 end

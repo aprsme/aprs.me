@@ -209,4 +209,63 @@ defmodule AprsmeWeb.AprsSymbolTest do
                "/aprs-symbols/aprs-symbols-128-0@2x.png"
     end
   end
+
+  describe "render_marker_html/4 markup" do
+    test "non-overlay table renders a single background image" do
+      html = AprsSymbol.render_marker_html("/", "_", "W1AW", 32)
+
+      assert html =~ "background-image: url(/aprs-symbols/aprs-symbols-128-0@2x.png);"
+      refute html =~ "no-repeat, no-repeat"
+    end
+
+    test "nil symbol table with a callsign renders the primary table symbol" do
+      html = AprsSymbol.render_marker_html(nil, ">", "W1AW", 32)
+
+      assert html =~ "background-image: url(/aprs-symbols/aprs-symbols-128-0@2x.png);"
+    end
+
+    test "overlay table renders both background images" do
+      html = AprsSymbol.render_marker_html("D", "&", "W1AW", 32)
+
+      assert html =~ "no-repeat, no-repeat"
+    end
+
+    test "callsign wraps the symbol in a labeled container" do
+      html = AprsSymbol.render_marker_html("/", "_", "W1AW", 32)
+
+      assert html =~ "display: flex; align-items: center;"
+      assert html =~ "z-index: 1000;"
+      assert html =~ ">W1AW</div>"
+    end
+
+    test "no callsign renders only the symbol div" do
+      html = AprsSymbol.render_marker_html("/", "_", nil, 32)
+
+      refute html =~ "z-index: 1000;"
+      refute html =~ "display: flex"
+    end
+
+    test "callsign label is offset by the symbol size plus 4 pixels" do
+      assert AprsSymbol.render_marker_html("/", "_", "W1AW", 32) =~ "left: 36px;"
+      assert AprsSymbol.render_marker_html("/", "_", "W1AW", 16) =~ "left: 20px;"
+    end
+  end
+
+  describe "extract_from_packet/1 data_extended handling" do
+    test "reads symbol fields from data_extended" do
+      packet = %{data_extended: %{symbol_table_id: "\\", symbol_code: "k"}}
+
+      assert AprsSymbol.extract_from_packet(packet) == {"\\", "k"}
+    end
+
+    test "reads symbol fields from string-keyed data_extended" do
+      packet = %{"data_extended" => %{"symbol_code" => "j"}}
+
+      assert AprsSymbol.extract_from_packet(packet) == {"/", "j"}
+    end
+
+    test "nil data_extended falls back to defaults" do
+      assert AprsSymbol.extract_from_packet(%{data_extended: nil}) == {"/", ">"}
+    end
+  end
 end

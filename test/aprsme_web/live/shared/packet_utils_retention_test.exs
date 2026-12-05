@@ -34,6 +34,12 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsRetentionTest do
     assert PacketUtils.parse_trail_duration("12") == 12
   end
 
+  test "options always offer the 1 hour window, even when retention is under a day" do
+    Application.put_env(:aprsme, :packet_retention_days, 0)
+
+    assert PacketUtils.trail_duration_options() == [1]
+  end
+
   test "update_trail_duration stores the clamped value so the select keeps a selection", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/?lat=33&lng=-96&z=10", on_error: :warn)
 

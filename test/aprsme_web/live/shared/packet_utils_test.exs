@@ -295,4 +295,36 @@ defmodule AprsmeWeb.Live.Shared.PacketUtilsTest do
       assert PacketUtils.display_name(packet) == "K5ABC"
     end
   end
+
+  describe "display_sender/1" do
+    test "prefers original_sender over sender" do
+      assert PacketUtils.display_sender(%{original_sender: "K5ABC-9", sender: "146.94-TX"}) == "K5ABC-9"
+    end
+
+    test "falls back to sender when original_sender is absent" do
+      assert PacketUtils.display_sender(%{sender: "K5ABC"}) == "K5ABC"
+    end
+
+    test "reads original_sender from string keys" do
+      assert PacketUtils.display_sender(%{"original_sender" => "W1AW", "sender" => "OBJ"}) == "W1AW"
+    end
+
+    test "returns an empty string when no sender is present" do
+      assert PacketUtils.display_sender(%{}) == ""
+    end
+  end
+
+  describe "object_or_item_name/1" do
+    test "returns the object name" do
+      assert PacketUtils.object_or_item_name(%{object_name: "REP", item_name: "ITEM"}) == "REP"
+    end
+
+    test "falls back to the item name" do
+      assert PacketUtils.object_or_item_name(%{item_name: "ITEM"}) == "ITEM"
+    end
+
+    test "returns nil for an ordinary packet" do
+      assert PacketUtils.object_or_item_name(%{sender: "K5ABC"}) == nil
+    end
+  end
 end

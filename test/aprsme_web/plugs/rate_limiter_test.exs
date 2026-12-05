@@ -132,6 +132,22 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
       opts = RateLimiter.init(limit: 1_000_000, key: :user_agent)
       refute_halted(RateLimiter.call(conn, opts))
     end
+
+    test "buckets each user agent separately and files a missing one under 'unknown'", %{conn: conn} do
+      prefix = "ua_#{unique_key()}"
+      opts = RateLimiter.init(limit: 1, key: :user_agent, prefix: prefix)
+      with_agent = Plug.Conn.put_req_header(conn, "user-agent", "Agent/A")
+      other_agent = Plug.Conn.put_req_header(conn, "user-agent", "Agent/B")
+
+      run_once(with_agent, opts)
+      assert RateLimiter.call(with_agent, opts).halted
+      run_once(other_agent, opts)
+
+      run_once(conn, opts)
+      assert RateLimiter.call(conn, opts).halted
+      assert {:deny, _retry_after} = Aprsme.RateLimiter.hit("#{prefix}:unknown", 60_000, 1)
+      assert {:deny, _retry_after} = Aprsme.RateLimiter.hit("#{prefix}:Agent/A", 60_000, 1)
+    end
   end
 
   describe "call/2 with function key" do
@@ -192,6 +208,69 @@ defmodule AprsmeWeb.Plugs.RateLimiterTest do
       Enum.each(1..3, fn _ -> refute_halted(RateLimiter.call(conn, auth_opts)) end)
       result = RateLimiter.call(conn, auth_opts)
       assert result.halted
+    end
+  end
+
+  describe "extract_socket_ip/1" do
+    defp socket_with(connect_info, assigns \\ %{}) do
+      %Phoenix.LiveView.Socket{
+        private: %{connect_info: connect_info},
+        assigns: Map.merge(%{__changed__: %{}}, assigns)
+      }
+    end
+
+    test "resolves the peer address when there are no forwarded headers" do
+      socket = socket_with(%{peer_data: %{address: {127, 0, 0, 1}}, x_headers: []})
+
+      assert RateLimiter.extract_socket_ip(socket) == "127.0.0.1"
+    end
+
+    test "treats a missing x_headers entry as no forwarded headers" do
+      socket = socket_with(%{peer_data: %{address: {127, 0, 0, 1}}, x_headers: nil})
+
+      assert RateLimiter.extract_socket_ip(socket) == "127.0.0.1"
+    end
+
+    test "uses the forwarded client address when the peer is a trusted proxy" do
+      socket =
+        socket_with(%{
+          peer_data: %{address: {127, 0, 0, 1}},
+          x_headers: [{"x-forwarded-for", "203.0.113.9"}]
+        })
+
+      assert RateLimiter.extract_socket_ip(socket) == "203.0.113.9"
+    end
+
+    test "ignores forwarded headers from an untrusted peer" do
+      socket =
+        socket_with(%{
+          peer_data: %{address: {198, 51, 100, 7}},
+          x_headers: [{"x-forwarded-for", "203.0.113.9"}]
+        })
+
+      assert RateLimiter.extract_socket_ip(socket) == "198.51.100.7"
+    end
+
+    test "buckets an IPv6 peer by its /64" do
+      socket = socket_with(%{peer_data: %{address: {0x2001, 0xDB8, 1, 2, 3, 4, 5, 6}}, x_headers: []})
+
+      assert RateLimiter.extract_socket_ip(socket) == "2001:db8:1:2::"
+    end
+
+    test "falls back to the client_ip assign when there is no peer data" do
+      socket = socket_with(%{peer_data: nil, x_headers: []}, %{client_ip: "10.1.1.1"})
+
+      assert RateLimiter.extract_socket_ip(socket) == "10.1.1.1"
+    end
+
+    test "falls back to the client_ip assign when peer data has no address" do
+      socket = socket_with(%{peer_data: %{address: nil}, x_headers: []}, %{client_ip: "10.1.1.1"})
+
+      assert RateLimiter.extract_socket_ip(socket) == "10.1.1.1"
+    end
+
+    test "returns 'unknown' when nothing identifies the client" do
+      assert RateLimiter.extract_socket_ip(socket_with(%{peer_data: nil, x_headers: []})) == "unknown"
     end
   end
 

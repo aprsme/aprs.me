@@ -209,6 +209,39 @@ defmodule AprsmeWeb.Plugs.RemoteIpTest do
     end
   end
 
+  describe "call/2 logger metadata" do
+    setup do
+      Logger.reset_metadata()
+      :ok
+    end
+
+    test "tags the process with the resolved client address and user agent", %{conn: conn} do
+      conn =
+        conn
+        |> put_req_header("cf-connecting-ip", "203.0.113.50")
+        |> put_req_header("user-agent", "TestAgent/1.0")
+        |> RemoteIp.call(RemoteIp.init([]))
+
+      assert conn.remote_ip == {203, 0, 113, 50}
+      assert Logger.metadata()[:remote_ip] == "203.0.113.50"
+      assert Logger.metadata()[:user_agent] == "TestAgent/1.0"
+    end
+
+    test "uses '-' when the request has no user agent", %{conn: conn} do
+      RemoteIp.call(conn, RemoteIp.init([]))
+
+      assert Logger.metadata()[:user_agent] == "-"
+    end
+
+    test "formats an IPv6 client address", %{conn: conn} do
+      conn
+      |> put_req_header("cf-connecting-ip", "2001:db8::1")
+      |> RemoteIp.call(RemoteIp.init([]))
+
+      assert Logger.metadata()[:remote_ip] == "2001:db8::1"
+    end
+  end
+
   describe "CDN hops" do
     # ingress = 10.0.0.0/8 (ours); CDN = 103.21.244.0/22 (shared with every CDN customer)
     @opts [trusted_proxies: ["10.0.0.0/8"], cdn_proxies: ["103.21.244.0/22"]]

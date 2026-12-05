@@ -188,6 +188,60 @@ defmodule AprsmeWeb.UserAuthTest do
     end
   end
 
+  describe "on_mount :ensure_authenticated redirects" do
+    defp redirect_socket do
+      %LiveView.Socket{endpoint: AprsmeWeb.Endpoint, assigns: %{__changed__: %{}, flash: %{}}}
+    end
+
+    test "sends an anonymous visitor to the login page with an error flash", %{conn: conn} do
+      {:halt, socket} = UserAuth.on_mount(:ensure_authenticated, %{}, get_session(conn), redirect_socket())
+
+      assert socket.redirected == {:redirect, %{to: "/users/log_in", status: 302}}
+      assert socket.assigns.flash == %{"error" => "You must log in to access this page."}
+    end
+
+    test "sends an unconfirmed user to the confirmation page with an error flash", %{conn: conn} do
+      token = Accounts.generate_user_session_token(unconfirmed_user_fixture())
+      session = conn |> put_session(:user_token, token) |> get_session()
+
+      {:halt, socket} = UserAuth.on_mount(:ensure_authenticated, %{}, session, redirect_socket())
+
+      assert socket.redirected == {:redirect, %{to: "/users/confirm", status: 302}}
+      assert socket.assigns.flash == %{"error" => "You must confirm your email before continuing."}
+    end
+  end
+
+  describe "on_mount :ensure_admin" do
+    test "continues for an administrator and assigns the user", %{conn: conn, user: user} do
+      {:ok, admin} = Accounts.set_user_role(user, :admin)
+      token = Accounts.generate_user_session_token(admin)
+      session = conn |> put_session(:user_token, token) |> get_session()
+
+      {:cont, socket} = UserAuth.on_mount(:ensure_admin, %{}, session, redirect_socket())
+
+      assert socket.assigns.current_user.id == admin.id
+      assert socket.redirected == nil
+    end
+
+    test "halts a regular user and redirects home with an error flash", %{conn: conn, user: user} do
+      token = Accounts.generate_user_session_token(user)
+      session = conn |> put_session(:user_token, token) |> get_session()
+
+      {:halt, socket} = UserAuth.on_mount(:ensure_admin, %{}, session, redirect_socket())
+
+      assert socket.assigns.current_user.id == user.id
+      assert socket.redirected == {:redirect, %{to: "/", status: 302}}
+      assert socket.assigns.flash == %{"error" => "Administrator access is required."}
+    end
+
+    test "halts an anonymous visitor and redirects home", %{conn: conn} do
+      {:halt, socket} = UserAuth.on_mount(:ensure_admin, %{}, get_session(conn), redirect_socket())
+
+      assert socket.assigns.current_user == nil
+      assert socket.redirected == {:redirect, %{to: "/", status: 302}}
+    end
+  end
+
   describe "on_mount :redirect_if_user_is_authenticated" do
     test "redirects if there is an authenticated user", %{conn: conn, user: user} do
       user_token = Accounts.generate_user_session_token(user)
