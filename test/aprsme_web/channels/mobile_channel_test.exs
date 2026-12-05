@@ -1,9 +1,13 @@
 defmodule AprsmeWeb.MobileChannelTest do
   use AprsmeWeb.ChannelCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.Packet
   alias Aprsme.PacketIngest
   alias Aprsme.Repo
+  alias Aprsme.SpatialPubSub
+  alias AprsmeWeb.MobileChannel
   alias AprsmeWeb.MobileUserSocket
   alias Phoenix.Socket.Message
 
@@ -121,8 +125,8 @@ defmodule AprsmeWeb.MobileChannelTest do
                user_agent: "unknown"
              }
 
-      assert {:module, _} = Code.ensure_loaded(AprsmeWeb.MobileChannel)
-      assert AprsmeWeb.MobileChannel.__info__(:functions) != []
+      assert {:module, _} = Code.ensure_loaded(MobileChannel)
+      assert MobileChannel.__info__(:functions) != []
     end
   end
 
@@ -409,9 +413,9 @@ defmodule AprsmeWeb.MobileChannelTest do
         received_at: DateTime.truncate(DateTime.utc_now(), :second)
       }
 
-      Aprsme.SpatialPubSub.broadcast_packet(packet)
+      SpatialPubSub.broadcast_packet(packet)
       # Sync the broadcast cast and the channel mailbox before refuting.
-      _ = :sys.get_state(Aprsme.SpatialPubSub)
+      _ = :sys.get_state(SpatialPubSub)
       refute_packet_pushed(socket, "DENIED-1")
     end
   end
@@ -838,8 +842,8 @@ defmodule AprsmeWeb.MobileChannelTest do
       # the history query, not after it.
       # Patterns only attach to loaded modules.
       Code.ensure_loaded!(Aprsme.Packets)
-      Code.ensure_loaded!(Aprsme.SpatialPubSub)
-      :erlang.trace_pattern({Aprsme.SpatialPubSub, :register_unbounded, 1}, true, [:local])
+      Code.ensure_loaded!(SpatialPubSub)
+      :erlang.trace_pattern({SpatialPubSub, :register_unbounded, 1}, true, [:local])
       :erlang.trace_pattern({Aprsme.Packets, :get_callsign_history, 3}, true, [:local])
       :erlang.trace(socket.channel_pid, true, [:call, {:tracer, self()}])
 
@@ -851,7 +855,7 @@ defmodule AprsmeWeb.MobileChannelTest do
       # Messages from one traced process arrive in the order the calls happened.
       order = drain_traced_calls([])
 
-      assert order == [{Aprsme.SpatialPubSub, :register_unbounded}, {Aprsme.Packets, :get_callsign_history}]
+      assert order == [{SpatialPubSub, :register_unbounded}, {Aprsme.Packets, :get_callsign_history}]
     end
 
     test "subscribes with custom hours_back", %{socket: socket} do
@@ -1824,10 +1828,6 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
   end
 
-  # :sys.get_state/1 is a call, so it queues behind the {:spatial_packet, _}
-  # message just sent: once it returns the channel has already decided whether
-  # to push, and refute_received needs no timing window to be meaningful.
-
   describe "object and item packet callsign consistency" do
     setup do
       {:ok, packet} =
@@ -1909,5 +1909,392 @@ defmodule AprsmeWeb.MobileChannelTest do
       })
 
     payload
+  end
+
+  defp channel_assigns(socket), do: :sys.get_state(socket.channel_pid).assigns
+
+  defp with_assigns(socket, extra), do: %{socket | assigns: Map.merge(socket.assigns, Map.new(extra))}
+
+  defp unique_client_id(prefix), do: "#{prefix}_#{System.unique_integer([:positive])}"
+
+  @valid_bounds %{"north" => 33.2, "south" => 33.0, "east" => -96.0, "west" => -96.2}
+
+  describe "search_callsign truncation boundary" do
+    test "a result set that exactly fills the limit is not truncated", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP", "limit" => 2})
+
+      assert_reply ref, :ok, %{count: 2, truncated: false}
+    end
+
+    test "a result set larger than the limit is truncated", %{socket: socket} do
+      ref = push(socket, "search_callsign", %{"query" => "W5ISP", "limit" => 1})
+
+      assert_reply ref, :ok, %{count: 1, truncated: true}
+    end
+  end
+
+  describe "bounds coordinate parsing" do
+    test "numeric strings are trimmed and parsed to floats", %{socket: socket} do
+      ref =
+        push(socket, "subscribe_bounds", %{
+          "north" => "33.2",
+          "south" => " 33.0 ",
+          "east" => "-96.0",
+          "west" => "-96.2"
+        })
+
+      assert_reply ref, :ok, %{bounds: %{north: 33.2, south: 33.0, east: -96.0, west: -96.2}}
+    end
+
+    test "an integer of exactly 1.0e15 is converted and fails the latitude range check", %{socket: socket} do
+      ref = push(socket, "subscribe_bounds", %{@valid_bounds | "north" => 1_000_000_000_000_000})
+
+      assert_reply ref, :error, %{message: "Latitude must be between -90 and 90"}
+    end
+
+    test "an integer just above 1.0e15 is rejected as non-numeric", %{socket: socket} do
+      ref = push(socket, "subscribe_bounds", %{@valid_bounds | "north" => 1_000_000_000_000_001})
+
+      assert_reply ref, :error, %{message: "All bounds must be numeric"}
+    end
+  end
+
+  describe "subscribe_callsign prefix length boundary" do
+    test "a prefix of exactly 2 characters is accepted", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5"})
+
+      assert_reply ref, :ok, %{callsign: "W5"}
+    end
+
+    test "a prefix of 1 character is rejected", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W"})
+
+      assert_reply ref, :error, %{message: "Callsign must start with at least 2 characters"}
+    end
+  end
+
+  describe "registration lifecycle" do
+    test "unsubscribe releases the viewport registration and clears the channel state", %{socket: socket} do
+      ref = push(socket, "subscribe_bounds", @valid_bounds)
+      assert_reply ref, :ok, _
+
+      client_id = channel_assigns(socket).client_id
+      assert SpatialPubSub.registered?(client_id)
+
+      ref = push(socket, "unsubscribe", %{})
+      assert_reply ref, :ok, %{message: "Unsubscribed from packet stream"}
+
+      assigns = channel_assigns(socket)
+      assert assigns.client_id == nil
+      assert assigns.subscribed == false
+      assert assigns.bounds == nil
+      refute SpatialPubSub.registered?(client_id)
+    end
+
+    test "re-subscribing a callsign keeps its existing registration", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
+      assert_reply ref, :ok, _
+      first_id = channel_assigns(socket).callsign_client_id
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "W5ISP-9"})
+      assert_reply ref, :ok, _
+
+      assert channel_assigns(socket).callsign_client_id == first_id
+      assert SpatialPubSub.registered?(first_id)
+    end
+
+    test "a socket with no subscription ignores spatial packets", %{socket: socket} do
+      packet = %{sender: "IDLE-1", lat: 33.0, lon: -96.5, received_at: DateTime.truncate(DateTime.utc_now(), :second)}
+
+      send(socket.channel_pid, {:spatial_packet, packet})
+
+      refute_packet_pushed(socket, "IDLE-1")
+    end
+  end
+
+  # :sys.get_state/1 is a call, so it queues behind the {:spatial_packet, _}
+  # message just sent: once it returns the channel has already decided whether
+  # to push, and refute_received needs no timing window to be meaningful.
+
+  describe "all-packets topic membership while tracking a callsign" do
+    defp broadcast_positionless(sender) do
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: sender, data_type: "status", received_at: DateTime.utc_now()}}
+      )
+    end
+
+    test "tracking twice joins the topic once, so a packet is delivered once", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WXD"})
+      assert_reply ref, :ok, _
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WXD"})
+      assert_reply ref, :ok, _
+      assert channel_assigns(socket).callsign_feed_subscribed == true
+
+      broadcast_positionless("WXD-1")
+      _ = :sys.get_state(socket.channel_pid)
+
+      assert_received %Message{event: "packet", payload: %{callsign: "WXD-1"}}
+      refute_received %Message{event: "packet", payload: %{callsign: "WXD-1"}}
+    end
+
+    test "unsubscribe_callsign leaves the topic and a later subscribe rejoins it", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WXE"})
+      assert_reply ref, :ok, _
+      ref = push(socket, "unsubscribe_callsign", %{})
+      assert_reply ref, :ok, _
+      assert channel_assigns(socket).callsign_feed_subscribed == false
+
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WXE"})
+      assert_reply ref, :ok, _
+
+      broadcast_positionless("WXE-1")
+      assert_packet_pushed("WXE-1")
+    end
+
+    test "a packet with only one coordinate is delivered as positionless", %{socket: socket} do
+      ref = push(socket, "subscribe_callsign", %{"callsign" => "WXF"})
+      assert_reply ref, :ok, _
+      now = DateTime.utc_now()
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WXF-1", lat: 33.0, lon: nil, received_at: now}}
+      )
+
+      Phoenix.PubSub.broadcast(
+        Aprsme.PubSub,
+        "postgres:aprsme_packets",
+        {:postgres_packet, %{sender: "WXF-2", lat: nil, lon: -96.5, received_at: now}}
+      )
+
+      assert_packet_pushed("WXF-1")
+      assert_packet_pushed("WXF-2")
+    end
+  end
+
+  describe "unmatched event telemetry" do
+    test "reports a map payload as type map", %{socket: socket} do
+      test_pid = self()
+      channel_pid = socket.channel_pid
+      handler_id = "mobile-unmatched-#{System.unique_integer([:positive])}"
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:aprsme, :payload, :rejected],
+          fn _event, _measurements, metadata, _config ->
+            if self() == channel_pid, do: send(test_pid, {:rejected, metadata})
+          end,
+          nil
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      ref = push(socket, "no_such_event", %{"a" => 1})
+      assert_reply ref, :error, _
+
+      assert_received {:rejected, %{reason: "unmatched_event", payload_type: "map"}}
+    end
+  end
+
+  # These tests call the channel callbacks directly with the joined socket, so
+  # the SpatialPubSub registrations they create belong to the test process
+  # (cleaned up by SpatialPubSub's monitor on exit) and the restore timers
+  # deliver to the test mailbox instead of the shared SpatialPubSub being killed.
+  describe "SpatialPubSub :DOWN handling" do
+    test "a :DOWN from an unrelated process changes nothing", %{socket: socket} do
+      assert {:noreply, ^socket} = MobileChannel.handle_info({:DOWN, make_ref(), :process, self(), :normal}, socket)
+    end
+
+    test "a :DOWN from the monitored SpatialPubSub clears the pid and arms the first retry", %{socket: socket} do
+      pid = socket.assigns.spatial_pubsub_pid
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, restarted} = MobileChannel.handle_info({:DOWN, make_ref(), :process, pid, :killed}, socket)
+
+          assert restarted.assigns.spatial_pubsub_pid == nil
+          assert restarted.assigns.spatial_restore_attempts == 1
+          assert is_reference(restarted.assigns.spatial_restore_timer)
+        end)
+
+      refute log =~ "retrying"
+      assert_receive :restore_spatial_registration, 1_000
+    end
+  end
+
+  describe "restoring the SpatialPubSub registration" do
+    test "re-monitors SpatialPubSub and resets the attempt counter when nothing is registered", %{socket: socket} do
+      stale =
+        with_assigns(socket, spatial_pubsub_pid: nil, spatial_restore_timer: make_ref(), spatial_restore_attempts: 3)
+
+      assert {:noreply, restored} = MobileChannel.handle_info(:restore_spatial_registration, stale)
+
+      assert restored.assigns.spatial_pubsub_pid == Process.whereis(SpatialPubSub)
+      assert restored.assigns.spatial_restore_timer == nil
+      assert restored.assigns.spatial_restore_attempts == 0
+    end
+
+    test "re-registers an active callsign subscription", %{socket: socket} do
+      client_id = unique_client_id("restore_callsign")
+      refute SpatialPubSub.registered?(client_id)
+
+      tracking =
+        with_assigns(socket,
+          callsign_subscription_active: true,
+          callsign_client_id: client_id,
+          spatial_restore_attempts: 2
+        )
+
+      assert {:noreply, restored} = MobileChannel.handle_info(:restore_spatial_registration, tracking)
+
+      assert SpatialPubSub.registered?(client_id)
+      assert restored.assigns.spatial_restore_attempts == 0
+    end
+
+    test "re-registers a bounds subscription", %{socket: socket} do
+      client_id = unique_client_id("restore_bounds")
+      refute SpatialPubSub.registered?(client_id)
+
+      bounded =
+        with_assigns(socket,
+          subscribed: true,
+          client_id: client_id,
+          bounds: %{north: 33.2, south: 33.0, east: -96.0, west: -96.2},
+          spatial_restore_attempts: 2
+        )
+
+      assert {:noreply, restored} = MobileChannel.handle_info(:restore_spatial_registration, bounded)
+
+      assert SpatialPubSub.registered?(client_id)
+      assert restored.assigns.spatial_restore_attempts == 0
+    end
+
+    test "a refused re-registration with no attempts recorded arms the first retry", %{socket: socket} do
+      refused = refusing_bounds_socket(socket)
+      refute Map.has_key?(refused.assigns, :spatial_restore_attempts)
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, retrying} = MobileChannel.handle_info(:restore_spatial_registration, refused)
+
+          assert retrying.assigns.spatial_restore_attempts == 1
+          assert is_reference(retrying.assigns.spatial_restore_timer)
+        end)
+
+      assert log =~ "failed: :invalid_bounds, retrying"
+      assert_receive :restore_spatial_registration, 1_000
+    end
+
+    test "a refused re-registration counts one more attempt", %{socket: socket} do
+      refused = socket |> refusing_bounds_socket() |> with_assigns(spatial_restore_attempts: 2)
+
+      assert {:noreply, retrying} = MobileChannel.handle_info(:restore_spatial_registration, refused)
+
+      assert retrying.assigns.spatial_restore_attempts == 3
+      assert is_reference(retrying.assigns.spatial_restore_timer)
+      assert_receive :restore_spatial_registration, 1_000
+    end
+
+    test "the last allowed attempt (5 of 6) still arms a retry", %{socket: socket} do
+      refused = socket |> refusing_bounds_socket() |> with_assigns(spatial_restore_attempts: 5)
+
+      assert {:noreply, retrying} = MobileChannel.handle_info(:restore_spatial_registration, refused)
+
+      assert retrying.assigns.spatial_restore_attempts == 6
+      assert is_reference(retrying.assigns.spatial_restore_timer)
+      assert_receive :restore_spatial_registration, 1_000
+    end
+
+    test "after 6 attempts it gives up and names the callsign client in the log", %{socket: socket} do
+      refused =
+        socket
+        |> refusing_bounds_socket()
+        |> with_assigns(spatial_restore_attempts: 6, callsign_client_id: "callsign_client_for_log")
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, gave_up} = MobileChannel.handle_info(:restore_spatial_registration, refused)
+
+          assert gave_up.assigns.spatial_restore_attempts == 6
+          assert gave_up.assigns.spatial_restore_timer == nil
+        end)
+
+      assert log =~ ~s(Giving up re-registering mobile client "callsign_client_for_log")
+      assert log =~ "after 6 attempts"
+    end
+
+    # A bounds subscription whose stored viewport SpatialPubSub rejects, so the
+    # re-register fails the way a transient refusal would.
+    defp refusing_bounds_socket(socket) do
+      with_assigns(socket,
+        subscribed: true,
+        client_id: unique_client_id("refused_bounds"),
+        bounds: %{north: 10.0, south: 20.0, east: 1.0, west: 0.0},
+        spatial_restore_timer: nil
+      )
+    end
+  end
+
+  describe "terminate" do
+    test "releases a bounds registration", %{socket: socket} do
+      assert {:reply, {:ok, _}, subscribed} = MobileChannel.handle_in("subscribe_bounds", @valid_bounds, socket)
+      client_id = subscribed.assigns.client_id
+      assert SpatialPubSub.registered?(client_id)
+
+      assert MobileChannel.terminate(:shutdown, subscribed) == :ok
+
+      refute SpatialPubSub.registered?(client_id)
+    end
+
+    test "releases a callsign registration", %{socket: socket} do
+      assert {:reply, {:ok, _}, tracking} =
+               MobileChannel.handle_in("subscribe_callsign", %{"callsign" => "W5ISP-9"}, socket)
+
+      client_id = tracking.assigns.callsign_client_id
+      assert SpatialPubSub.registered?(client_id)
+
+      assert MobileChannel.terminate(:shutdown, tracking) == :ok
+
+      refute SpatialPubSub.registered?(client_id)
+    end
+
+    test "returns :ok for a socket that never subscribed", %{socket: socket} do
+      assert MobileChannel.terminate(:normal, socket) == :ok
+    end
+  end
+
+  describe "update_bounds against an unbounded registration" do
+    setup %{socket: socket} do
+      client_id = unique_client_id("unbounded_viewport")
+      {:ok, _topic} = SpatialPubSub.register_unbounded(client_id)
+      bounds = %{north: 33.2, south: 33.0, east: -96.0, west: -96.2}
+
+      %{
+        client_id: client_id,
+        bounds: bounds,
+        subscribed: with_assigns(socket, subscribed: true, client_id: client_id, bounds: bounds)
+      }
+    end
+
+    test "unchanged bounds reply success without asking SpatialPubSub", %{subscribed: socket, bounds: bounds} do
+      assert {:reply, {:ok, %{bounds: ^bounds, message: "Bounds updated"}}, ^socket} =
+               MobileChannel.handle_in("update_bounds", @valid_bounds, socket)
+    end
+
+    test "changed bounds report the SpatialPubSub refusal and log it", %{subscribed: socket, client_id: client_id} do
+      payload = %{@valid_bounds | "north" => 33.3}
+
+      log =
+        capture_log(fn ->
+          assert {:reply, {:error, %{message: "Failed to update bounds: unbounded_client"}}, ^socket} =
+                   MobileChannel.handle_in("update_bounds", payload, socket)
+        end)
+
+      assert log =~ "Failed to update viewport for #{client_id}: :unbounded_client"
+    end
   end
 end

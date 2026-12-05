@@ -56,7 +56,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     )
   end
 
-  describe "uptime formatting" do
+  describe "AprsmeWeb.StatusLive.Index uptime formatting" do
     test "renders 'Not connected' for a zero uptime", %{conn: conn} do
       assert render_status(conn, connected: false, uptime_seconds: 0) =~ "Not connected"
     end
@@ -79,7 +79,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     end
   end
 
-  describe "packet-count formatting" do
+  describe "AprsmeWeb.StatusLive.Index packet-count formatting" do
     test "groups thousands with commas", %{conn: conn} do
       html =
         render_status(conn,
@@ -106,7 +106,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     end
   end
 
-  describe "last-packet time formatting" do
+  describe "AprsmeWeb.StatusLive.Index last-packet time formatting" do
     test "renders seconds for a very recent packet", %{conn: conn} do
       assert last_packet_html(conn, second: -10) =~ "seconds ago"
     end
@@ -124,7 +124,7 @@ defmodule AprsmeWeb.StatusLive.IndexHelpersTest do
     end
   end
 
-  describe "connection-health description" do
+  describe "AprsmeWeb.StatusLive.Index connection-health description" do
     test "describes a disconnected feed", %{conn: conn} do
       assert render_status(conn, connected: false, uptime_seconds: 0) =~
                "Disconnected - Connection issues detected"
