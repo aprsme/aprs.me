@@ -59,6 +59,12 @@ defmodule Aprsme.Is.PacketStatsTest do
       assert PacketStats.per_minute(s, @t + 3) == 20
     end
 
+    test "chunks recorded in the same second add up" do
+      s = stats() |> PacketStats.record(@t, 3) |> PacketStats.record(@t, 4)
+
+      assert PacketStats.per_minute(s, @t) == 7
+    end
+
     test "a quiet second does not zero the figure" do
       s =
         stats()

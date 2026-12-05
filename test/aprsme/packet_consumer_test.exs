@@ -106,6 +106,29 @@ defmodule Aprsme.PacketConsumerTest do
     end
   end
 
+  describe "init/1 process setup" do
+    test "traps exits so a supervisor stop runs terminate/2" do
+      assert {:consumer, state, _opts} = PacketConsumer.init(subscribe_to: [])
+
+      assert Process.info(self(), :trap_exit) == {:trap_exit, true}
+      Process.cancel_timer(state.timer)
+    end
+
+    test "subscribes to the producer with the requested max_demand" do
+      assert {:consumer, state, opts} = PacketConsumer.init(max_demand: 100)
+
+      assert opts[:subscribe_to] == [{Aprsme.PacketProducer, max_demand: 100}]
+      Process.cancel_timer(state.timer)
+    end
+
+    test "subscribes to the producer with a max_demand of 250 by default" do
+      assert {:consumer, state, opts} = PacketConsumer.init([])
+
+      assert opts[:subscribe_to] == [{Aprsme.PacketProducer, max_demand: 250}]
+      Process.cancel_timer(state.timer)
+    end
+  end
+
   describe "weather flag on stored packets" do
     # `has_weather` is the only gate on the weather read paths, so a station
     # whose packet carries weather columns has to come back out of the
@@ -1527,6 +1550,24 @@ defmodule Aprsme.PacketConsumerTest do
     test "consumer terminate with an empty batch is a no-op" do
       state = consumer_state(batch_size: 10, batch_timeout: 60_000, max_batch_size: 100)
       assert :ok = PacketConsumer.terminate(:shutdown, state)
+    end
+
+    test "consumer terminate with an empty batch writes nothing and logs no flush" do
+      state = consumer_state(batch_size: 10, batch_timeout: 60_000, max_batch_size: 100)
+
+      log = capture_log(fn -> assert :ok = PacketConsumer.terminate(:shutdown, state) end)
+
+      refute log =~ "Shutdown flush wrote"
+    end
+
+    test "consumer terminate with a pending batch logs how many packets it wrote" do
+      event = parsed_position("DRAINL-1>APRS,TCPIP*:!3240.46N/09657.49W-dl")
+      state = consumer_state(batch_size: 10, batch_timeout: 60_000, max_batch_size: 100)
+      {:hold, buffer} = BatchBuffer.push(state.batch, [event])
+
+      log = capture_log(fn -> assert :ok = PacketConsumer.terminate(:shutdown, %{state | batch: buffer}) end)
+
+      assert log =~ "Shutdown flush wrote 1 packets (0 dropped)"
     end
   end
 
