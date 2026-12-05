@@ -587,4 +587,392 @@ defmodule AprsmeWeb.MapLive.DisplayManagerTest do
       assert [["remove_markers_batch", %{ids: ^ids}]] = push_events
     end
   end
+
+  defp push_events(socket), do: get_in(socket.private, [:live_temp, :push_events]) || []
+
+  # LiveView prepends pushed events, so reverse for chronological order.
+  defp event_names(socket), do: socket |> push_events() |> Enum.map(&hd/1) |> Enum.reverse()
+
+  defp tracked_packet(attrs \\ %{}) do
+    Map.merge(
+      %{
+        id: "1",
+        sender: "W5ISP-9",
+        base_callsign: "W5ISP",
+        ssid: "9",
+        lat: 30.123,
+        lon: -97.456,
+        received_at: ~U[2024-01-01 10:00:00Z]
+      },
+      attrs
+    )
+  end
+
+  defp tracking_socket(socket, zoom, overrides \\ %{}) do
+    update_assigns(
+      socket,
+      Map.merge(
+        %{
+          map_zoom: zoom,
+          tracked_callsign: "W5ISP-9",
+          packet_age_threshold: ~U[2024-01-01 09:00:00Z],
+          visible_packets: %{"W5ISP-9:1" => tracked_packet()},
+          map_bounds: nil
+        },
+        overrides
+      )
+    )
+  end
+
+  describe "apply_zoom_change/3 heat map and marker switch" do
+    test "crossing up into marker zoom shows markers and starts history loading", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: "", map_zoom: 9})
+
+      result = DisplayManager.apply_zoom_change(socket, 8, 9)
+
+      assert event_names(result) == ["show_markers"]
+      assert result.assigns.historical_loading == true
+    end
+
+    test "crossing down into heat map zoom clears markers and shows the heat map", %{socket: socket} do
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "",
+          map_zoom: 8,
+          map_bounds: %{north: 90, south: -90, east: 180, west: -180}
+        })
+
+      result = DisplayManager.apply_zoom_change(socket, 9, 8)
+
+      assert event_names(result) == ["clear_all_markers", "show_heat_map"]
+    end
+
+    test "a zoom change that does not cross the threshold pushes nothing", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: "", map_zoom: 11})
+
+      result = DisplayManager.apply_zoom_change(socket, 10, 11)
+
+      assert push_events(result) == []
+    end
+  end
+
+  describe "apply_zoom_change/3 tracked trail line" do
+    test "entering the 9-10 band from client trails sends the trail line", %{socket: socket} do
+      result = socket |> tracking_socket(10) |> DisplayManager.apply_zoom_change(11, 10)
+
+      assert [["show_trail_line", %{callsign: "W5ISP-9", points: [%{lat: 30.123}]}]] = push_events(result)
+    end
+
+    test "entering the 9-10 band from heat map zoom sends the trail line once", %{socket: socket} do
+      result = socket |> tracking_socket(9) |> DisplayManager.apply_zoom_change(8, 9)
+
+      assert event_names(result) == ["show_markers", "add_markers", "show_trail_line"]
+    end
+
+    test "dropping into heat map zoom sends the trail line once", %{socket: socket} do
+      result = socket |> tracking_socket(8) |> DisplayManager.apply_zoom_change(9, 8)
+
+      assert event_names(result) == ["clear_all_markers", "show_trail_line"]
+    end
+
+    test "leaving the band for client trails clears the trail line", %{socket: socket} do
+      result = socket |> tracking_socket(11) |> DisplayManager.apply_zoom_change(10, 11)
+
+      assert push_events(result) == [["clear_trail_line", %{}]]
+    end
+
+    test "moving inside the band sends nothing", %{socket: socket} do
+      result = socket |> tracking_socket(10) |> DisplayManager.apply_zoom_change(9, 10)
+
+      assert push_events(result) == []
+    end
+
+    test "staying at the heat map cutoff sends nothing", %{socket: socket} do
+      result = socket |> tracking_socket(8) |> DisplayManager.apply_zoom_change(8, 8)
+
+      assert push_events(result) == []
+    end
+
+    test "staying below the heat map cutoff sends nothing", %{socket: socket} do
+      result = socket |> tracking_socket(5) |> DisplayManager.apply_zoom_change(5, 5)
+
+      assert push_events(result) == []
+    end
+
+    test "staying at client trail zoom sends nothing", %{socket: socket} do
+      result = socket |> tracking_socket(12) |> DisplayManager.apply_zoom_change(12, 12)
+
+      assert push_events(result) == []
+    end
+
+    test "moving from heat map zoom to client trail zoom clears the trail line once", %{socket: socket} do
+      result = socket |> tracking_socket(12) |> DisplayManager.apply_zoom_change(8, 12)
+
+      assert event_names(result) == ["show_markers", "add_markers", "clear_trail_line"]
+    end
+
+    test "an untracked view sends no trail line when entering the band", %{socket: socket} do
+      socket = tracking_socket(socket, 10, %{tracked_callsign: ""})
+
+      result = DisplayManager.apply_zoom_change(socket, 11, 10)
+
+      assert push_events(result) == []
+    end
+  end
+
+  describe "track_live_low_zoom/2" do
+    defp live_packet(sender, id) do
+      %{id: id, sender: sender, lat: 30.1, lon: -97.4, received_at: ~U[2024-01-01 10:00:00Z]}
+    end
+
+    test "stores a tracked station's packets and schedules one refresh in the band", %{socket: socket} do
+      socket = tracking_socket(socket, 10, %{visible_packets: %{}})
+      packets = [live_packet("W5ISP-9", "a"), live_packet("N0CALL", "b")]
+
+      result = DisplayManager.track_live_low_zoom(socket, packets)
+
+      assert Map.keys(result.assigns.historical_packets) == ["a"]
+      assert is_integer(Process.read_timer(result.assigns.low_zoom_refresh_timer))
+      Process.cancel_timer(result.assigns.low_zoom_refresh_timer)
+    end
+
+    test "treats a nil tracked callsign as untracked at heat map zoom", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: nil, map_zoom: 8})
+
+      result = DisplayManager.track_live_low_zoom(socket, [live_packet("N0CALL", "a")])
+
+      assert is_integer(Process.read_timer(result.assigns.low_zoom_refresh_timer))
+      Process.cancel_timer(result.assigns.low_zoom_refresh_timer)
+    end
+
+    test "untracked heat map zoom with packets schedules a refresh and stores nothing", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: "", map_zoom: 8})
+
+      result = DisplayManager.track_live_low_zoom(socket, [live_packet("N0CALL", "a")])
+
+      assert result.assigns.historical_packets == %{}
+      assert is_integer(Process.read_timer(result.assigns.low_zoom_refresh_timer))
+      Process.cancel_timer(result.assigns.low_zoom_refresh_timer)
+    end
+
+    test "untracked heat map zoom with no packets schedules nothing", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: "", map_zoom: 8})
+
+      assert DisplayManager.track_live_low_zoom(socket, []) == socket
+    end
+
+    test "untracked band zoom is left alone", %{socket: socket} do
+      socket = update_assigns(socket, %{tracked_callsign: "", map_zoom: 9})
+
+      assert DisplayManager.track_live_low_zoom(socket, [live_packet("N0CALL", "a")]) == socket
+    end
+
+    test "tracked heat map zoom with only other stations' packets is left alone", %{socket: socket} do
+      socket = tracking_socket(socket, 8, %{visible_packets: %{}})
+
+      assert DisplayManager.track_live_low_zoom(socket, [live_packet("N0CALL", "a")]) == socket
+    end
+
+    test "does not schedule a second refresh while one is pending", %{socket: socket} do
+      pending = make_ref()
+      socket = tracking_socket(socket, 10, %{visible_packets: %{}, low_zoom_refresh_timer: pending})
+
+      result = DisplayManager.track_live_low_zoom(socket, [live_packet("W5ISP-9", "a")])
+
+      assert result.assigns.low_zoom_refresh_timer == pending
+      assert Map.keys(result.assigns.historical_packets) == ["a"]
+    end
+
+    test "client trail zoom is left alone", %{socket: socket} do
+      socket = tracking_socket(socket, 11, %{visible_packets: %{}})
+
+      assert DisplayManager.track_live_low_zoom(socket, [live_packet("W5ISP-9", "a")]) == socket
+    end
+  end
+
+  describe "refresh_low_zoom/1" do
+    test "clears the timer and redraws the heat map at heat map zoom", %{socket: socket} do
+      socket =
+        update_assigns(socket, %{
+          tracked_callsign: "",
+          map_zoom: 8,
+          map_bounds: %{north: 90, south: -90, east: 180, west: -180},
+          low_zoom_refresh_timer: make_ref()
+        })
+
+      result = DisplayManager.refresh_low_zoom(socket)
+
+      assert result.assigns.low_zoom_refresh_timer == nil
+      assert event_names(result) == ["show_heat_map"]
+    end
+
+    test "redraws the tracked trail line in the band", %{socket: socket} do
+      result = socket |> tracking_socket(10, %{low_zoom_refresh_timer: make_ref()}) |> DisplayManager.refresh_low_zoom()
+
+      assert result.assigns.low_zoom_refresh_timer == nil
+      assert event_names(result) == ["show_trail_line"]
+    end
+
+    test "does nothing in the band when nothing is tracked", %{socket: socket} do
+      result = socket |> tracking_socket(10, %{tracked_callsign: ""}) |> DisplayManager.refresh_low_zoom()
+
+      assert push_events(result) == []
+    end
+
+    test "does nothing at client trail zoom", %{socket: socket} do
+      result = socket |> tracking_socket(11) |> DisplayManager.refresh_low_zoom()
+
+      assert push_events(result) == []
+    end
+  end
+
+  describe "reload_historical_packets/1" do
+    test "requests a reload once the map is ready", %{socket: socket} do
+      socket = update_assigns(socket, %{map_ready: true})
+
+      assert ^socket = DisplayManager.reload_historical_packets(socket)
+      assert_received :reload_historical_packets
+    end
+
+    test "does nothing before the map is ready", %{socket: socket} do
+      socket = update_assigns(socket, %{map_ready: false})
+
+      assert ^socket = DisplayManager.reload_historical_packets(socket)
+      refute_received :reload_historical_packets
+    end
+  end
+
+  describe "crossing_zoom_threshold?/2" do
+    test "is true when rising from the cutoff zoom" do
+      assert DisplayManager.crossing_zoom_threshold?(8, 9) == true
+    end
+
+    test "is true when falling to the cutoff zoom" do
+      assert DisplayManager.crossing_zoom_threshold?(9, 8) == true
+    end
+
+    test "is true across the whole range" do
+      assert DisplayManager.crossing_zoom_threshold?(1, 20) == true
+      assert DisplayManager.crossing_zoom_threshold?(20, 1) == true
+    end
+
+    test "is false while staying at or below the cutoff" do
+      assert DisplayManager.crossing_zoom_threshold?(8, 8) == false
+      assert DisplayManager.crossing_zoom_threshold?(7, 8) == false
+      assert DisplayManager.crossing_zoom_threshold?(8, 7) == false
+    end
+
+    test "is false while staying above the cutoff" do
+      assert DisplayManager.crossing_zoom_threshold?(9, 9) == false
+      assert DisplayManager.crossing_zoom_threshold?(9, 10) == false
+      assert DisplayManager.crossing_zoom_threshold?(10, 9) == false
+    end
+  end
+
+  describe "entering_marker_zoom?/2" do
+    test "is true only when rising from the cutoff zoom" do
+      assert DisplayManager.entering_marker_zoom?(8, 9) == true
+      assert DisplayManager.entering_marker_zoom?(1, 20) == true
+    end
+
+    test "is false when falling or staying on one side" do
+      assert DisplayManager.entering_marker_zoom?(9, 8) == false
+      assert DisplayManager.entering_marker_zoom?(8, 8) == false
+      assert DisplayManager.entering_marker_zoom?(9, 10) == false
+      assert DisplayManager.entering_marker_zoom?(7, 8) == false
+    end
+  end
+
+  describe "restrict_visible_to_tracked/1" do
+    test "keeps only the tracked station and pushes a removal batch for the rest", %{socket: socket} do
+      mine = tracked_packet()
+      other = tracked_packet(%{id: "2", sender: "N0CALL", base_callsign: "N0CALL", ssid: nil})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9" => mine, "N0CALL" => other}})
+
+      result = DisplayManager.restrict_visible_to_tracked(socket)
+
+      assert result.assigns.visible_packets == %{"W5ISP-9" => mine}
+      assert push_events(result) == [["remove_markers_batch", %{ids: ["N0CALL"]}]]
+    end
+
+    test "is a no-op when the callsign is the empty string", %{socket: socket} do
+      socket = tracking_socket(socket, 10, %{tracked_callsign: ""})
+
+      assert ^socket = DisplayManager.restrict_visible_to_tracked(socket)
+    end
+
+    test "is a no-op when the callsign is nil", %{socket: socket} do
+      socket = tracking_socket(socket, 10, %{tracked_callsign: nil})
+
+      assert ^socket = DisplayManager.restrict_visible_to_tracked(socket)
+    end
+  end
+
+  describe "send_trail_line_for_tracked_callsign/1 edge cases" do
+    test "the fallback marker is flagged as the most recent for its callsign", %{socket: socket} do
+      old = tracked_packet(%{received_at: ~U[2024-01-01 07:00:00Z]})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => old}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert [["add_markers", %{markers: [marker]}]] = Enum.filter(push_events(result), &(hd(&1) == "add_markers"))
+      assert marker["is_most_recent_for_callsign"] == true
+    end
+
+    test "a packet with no sender is never chosen as the fallback marker", %{socket: socket} do
+      senderless = tracked_packet(%{id: "9", received_at: ~U[2024-01-01 07:00:00Z]})
+      senderless = Map.delete(senderless, :sender)
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"x" => senderless}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert push_events(result) == [["clear_trail_line", %{}]]
+    end
+
+    test "a packet with no received_at is outside every trail window", %{socket: socket} do
+      untimed = Map.delete(tracked_packet(), :received_at)
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => untimed}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      refute "show_trail_line" in event_names(result)
+      assert "clear_trail_line" in event_names(result)
+    end
+
+    test "a naive received_at timestamp is accepted", %{socket: socket} do
+      naive = tracked_packet(%{received_at: ~N[2024-01-01 10:00:00]})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => naive}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert [["show_trail_line", %{points: [%{timestamp: "2024-01-01T10:00:00Z"}]}]] = push_events(result)
+    end
+
+    test "a packet flagged without position yields no point even with coordinates", %{socket: socket} do
+      flagged = tracked_packet(%{has_position: false})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => flagged}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert [["show_trail_line", %{points: []}]] = Enum.filter(push_events(result), &(hd(&1) == "show_trail_line"))
+    end
+
+    test "a packet with no latitude yields no point", %{socket: socket} do
+      packet = tracked_packet(%{lat: nil})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => packet}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert [["show_trail_line", %{points: []}]] = Enum.filter(push_events(result), &(hd(&1) == "show_trail_line"))
+    end
+
+    test "a packet with no longitude yields no point", %{socket: socket} do
+      packet = tracked_packet(%{lon: nil})
+      socket = tracking_socket(socket, 10, %{visible_packets: %{"W5ISP-9:1" => packet}})
+
+      result = DisplayManager.send_trail_line_for_tracked_callsign(socket)
+
+      assert [["show_trail_line", %{points: []}]] = Enum.filter(push_events(result), &(hd(&1) == "show_trail_line"))
+    end
+  end
 end
