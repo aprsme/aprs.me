@@ -2,6 +2,7 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
+  import AprsmeWeb.TestHelpers, only: [wait_until: 2]
   import Phoenix.LiveViewTest
 
   alias AprsmeWeb.InfoLive.Show
@@ -14,15 +15,14 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
   # Stations" table (distance + bearing + symbol) and the "Path" list (path links).
 
   defp station(sender, lat, lon, attrs \\ %{}) do
-    attrs
-    |> Map.merge(%{
+    %{
       sender: sender,
       received_at: DateTime.utc_now(),
       lat: Decimal.new(lat),
       lon: Decimal.new(lon),
       has_position: true
-    })
-    |> Map.new()
+    }
+    |> Map.merge(attrs)
     |> packet_fixture()
   end
 
@@ -159,6 +159,257 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
 
       assert html =~ ~s(href="/info/K5DEF")
       refute html =~ ~s(href="/info/WIDE2-2")
+    end
+  end
+
+  defp assigns(lv), do: :sys.get_state(lv.pid).socket.assigns
+
+  defp ago(minutes), do: DateTime.shift(DateTime.utc_now(), minute: -minutes)
+
+  # Settles the :load_aggregations message sent at mount: render/1 is a
+  # GenServer.call, so it queues behind it.
+  defp connected_assigns(conn, callsign) do
+    {:ok, lv, _html} = live(conn, ~p"/info/#{callsign}", on_error: :warn)
+    _ = render(lv)
+    assigns(lv)
+  end
+
+  describe "mount on the dead render" do
+    test "neither subscribes the request process nor schedules aggregations", %{conn: conn} do
+      station("DEADINFO", "33.0", "-96.0")
+
+      conn = get(conn, ~p"/info/DEADINFO")
+      assert html_response(conn, 200) =~ "DEADINFO"
+
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:DEADINFO", {:postgres_packet, %{sender: "DEADINFO"}})
+
+      refute_received {:postgres_packet, _}
+      refute_received :load_aggregations
+    end
+  end
+
+  describe "live updates" do
+    test "a packet broadcast on the callsign topic refreshes the page with the newest packet", %{conn: conn} do
+      station("LIVEINFO", "33.0", "-96.0", %{received_at: ago(2), comment: "first beacon"})
+      {:ok, lv, html} = live(conn, ~p"/info/LIVEINFO", on_error: :warn)
+      assert html =~ "first beacon"
+
+      station("LIVEINFO", "33.0", "-96.0", %{received_at: ago(1), comment: "second beacon"})
+      Phoenix.PubSub.broadcast(Aprsme.PubSub, "packets:LIVEINFO", {:postgres_packet, %{sender: "LIVEINFO"}})
+
+      wait_until(fn -> render(lv) =~ "second beacon" end, 5_000)
+    end
+
+    test "ignores unrelated messages", %{conn: conn} do
+      station("IGNINFO", "33.0", "-96.0")
+      {:ok, lv, _html} = live(conn, ~p"/info/IGNINFO", on_error: :warn)
+
+      send(lv.pid, :unrelated_message)
+      _ = render(lv)
+
+      assert Process.alive?(lv.pid)
+    end
+
+    test "a flush loads the newest packet and enriches it with device info", %{conn: conn} do
+      older = station("FLUSHINFO", "33.0", "-96.0", %{received_at: ago(2)})
+      {:ok, lv, _html} = live(conn, ~p"/info/FLUSHINFO", on_error: :warn)
+      assert assigns(lv).packet.id == older.id
+
+      newer = station("FLUSHINFO", "33.0", "-96.0", %{received_at: ago(1)})
+      send(lv.pid, :flush_packets)
+      _ = render(lv)
+
+      assert assigns(lv).packet.id == newer.id
+      assert Map.has_key?(assigns(lv).packet, :device_model)
+    end
+
+    test "a flush with a moved station recomputes the neighbors", %{conn: conn} do
+      station("MOVINFO", "33.0", "-96.0", %{received_at: ago(2)})
+      station("MOVNEAR1", "33.01", "-96.0")
+      {:ok, lv, _html} = live(conn, ~p"/info/MOVINFO", on_error: :warn)
+      assert Enum.map(assigns(lv).neighbors, & &1.callsign) == ["MOVNEAR1"]
+
+      station("MOVINFO", "34.0", "-96.0", %{received_at: ago(1)})
+      station("MOVNEAR2", "34.01", "-96.0")
+      send(lv.pid, :flush_packets)
+      _ = render(lv)
+
+      assert [%{callsign: "MOVNEAR2"} | _] = assigns(lv).neighbors
+    end
+
+    test "a flush with an unmoved station keeps the neighbors", %{conn: conn} do
+      station("STAYINFO", "33.0", "-96.0", %{received_at: ago(2)})
+      station("STAYNEAR1", "33.01", "-96.0")
+      {:ok, lv, _html} = live(conn, ~p"/info/STAYINFO", on_error: :warn)
+
+      station("STAYINFO", "33.0", "-96.0", %{received_at: ago(1)})
+      station("STAYNEAR2", "33.02", "-96.0")
+      send(lv.pid, :flush_packets)
+      _ = render(lv)
+
+      assert Enum.map(assigns(lv).neighbors, & &1.callsign) == ["STAYNEAR1"]
+    end
+  end
+
+  describe "latest packet position fill" do
+    test "a latest packet without a position takes the station's own newest complete position", %{conn: conn} do
+      station("FILLINFO", "33.0", "-96.0", %{received_at: ago(30)})
+      # Newer but only half a position: neither coordinate pair is usable.
+      packet_fixture(%{
+        sender: "FILLINFO",
+        received_at: ago(20),
+        lat: Decimal.new("35.0"),
+        lon: nil,
+        has_position: false
+      })
+
+      # Another station's newer position must not be borrowed.
+      station("FILLOTHER", "40.0", "-100.0", %{received_at: ago(10)})
+
+      packet_fixture(%{
+        sender: "FILLINFO",
+        received_at: ago(1),
+        lat: nil,
+        lon: nil,
+        has_position: false,
+        data_type: "status",
+        comment: "latest status report"
+      })
+
+      packet = connected_assigns(conn, "FILLINFO").packet
+
+      assert packet.comment == "latest status report"
+      assert_in_delta packet.lat, 33.0, 0.000001
+      assert_in_delta packet.lon, -96.0, 0.000001
+    end
+
+    test "a station that never reported a position stays without one and has no neighbors", %{conn: conn} do
+      # A neighbor near (0, 0), where a missing position would be searched if it were coerced to 0.0.
+      station("ZERONEAR", "0.5", "0.5")
+
+      packet_fixture(%{
+        sender: "NOPOSINFO",
+        received_at: ago(1),
+        lat: nil,
+        lon: nil,
+        has_position: false,
+        data_type: "status"
+      })
+
+      assigns = connected_assigns(conn, "NOPOSINFO")
+
+      assert assigns.packet.lat == nil
+      assert assigns.neighbors == []
+    end
+
+    test "an unknown station has no packet and no neighbors", %{conn: conn} do
+      assigns = connected_assigns(conn, "NOBODYINFO")
+
+      assert assigns.packet == nil
+      assert assigns.neighbors == []
+    end
+  end
+
+  describe "imperial nearby-station distances" do
+    test "an English locale shows feet under a mile and miles from a mile up", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/info/IMPINFO", on_error: :warn)
+
+      station("IMPINFO", "33.0", "-96.0")
+      station("IMPNEAR", "33.005", "-96.0")
+      station("IMPFAR", "33.1", "-96.0")
+      :sys.replace_state(lv.pid, fn state -> put_in(state.socket.assigns[:locale], "en") end)
+
+      send(lv.pid, :flush_packets)
+      _ = render(lv)
+
+      distances = Map.new(assigns(lv).neighbors, &{&1.callsign, &1.distance})
+      assert distances["IMPNEAR"] == "1824.0 ft"
+      assert distances["IMPFAR"] == "6.91 mi"
+    end
+  end
+
+  describe "heard-by aggregations" do
+    defp seed_path(sender, path, lat, lon) do
+      station(sender, lat, lon, %{path: path, received_at: ago(5)})
+    end
+
+    test "a digipeater with a known position is listed with its distance", %{conn: conn} do
+      seed_path("HBSRC1", "HBDIG1*,WIDE2-1", "33.5", "-96.8")
+      seed_path("HBDIG1", "", "33.0", "-96.0")
+
+      assert [row] = connected_assigns(conn, "HBSRC1").heard_by_stations
+
+      assert row.digipeater == "HBDIG1"
+      assert row.packet_count == 1
+      assert is_float(row.longest_distance_km)
+      assert row.longest_distance =~ " km"
+    end
+
+    test "a digipeater without a known position is listed without a distance", %{conn: conn} do
+      seed_path("HBSRC2", "HBDIG2*,WIDE2-1", "33.5", "-96.8")
+
+      assert [row] = connected_assigns(conn, "HBSRC2").heard_by_stations
+
+      assert row.digipeater == "HBDIG2"
+      assert row.packet_count == 1
+      assert row.longest_distance_km == nil
+      assert row.longest_distance == nil
+    end
+
+    test "stations heard by a digipeater with a known position carry a distance", %{conn: conn} do
+      seed_path("HBSRC3", "HBDIG3*,WIDE2-1", "33.5", "-96.8")
+      seed_path("HBDIG3", "", "33.0", "-96.0")
+
+      assert [row] = connected_assigns(conn, "HBDIG3").stations_heard_by
+
+      assert row.station == "HBSRC3"
+      assert row.packet_count == 1
+      assert is_float(row.longest_distance_km)
+      assert row.longest_distance =~ " km"
+    end
+
+    test "stations heard by a digipeater without a known position carry no distance", %{conn: conn} do
+      seed_path("HBSRC4", "HBDIG4*,WIDE2-1", "33.5", "-96.8")
+
+      assert [row] = connected_assigns(conn, "HBDIG4").stations_heard_by
+
+      assert row.station == "HBSRC4"
+      assert row.longest_distance_km == nil
+      assert row.longest_distance == nil
+    end
+  end
+
+  describe "decoded path" do
+    test "decodes each element and joins them with arrows", %{conn: conn} do
+      station("DECINFO", "33.0", "-96.0", %{
+        path: "WIDE1-1, WIDE2-1,WIDE3-1,WIDE4-1,WIDE5-1,TRACE6-1,TRACE7-1,qAR,K5XYZ"
+      })
+
+      {:ok, _lv, html} = live(conn, ~p"/info/DECINFO", on_error: :warn)
+
+      assert html =~
+               "WIDE1-1 (Wide area digipeater, 1 hop) → WIDE2-1 (Wide area digipeater, 2 hops) → " <>
+                 "WIDE3-1 (Wide area digipeater, 3 hops) → WIDE4-1 (Wide area digipeater, 4 hops) → " <>
+                 "WIDE5-1 (Wide area digipeater, 5 hops) → TRACE6-1 (Trace digipeater, 6 hops) → " <>
+                 "TRACE7-1 (Trace digipeater, 7 hops) → qAR (APRS-IS relay) → K5XYZ (Station)"
+    end
+
+    test "a packet with a nil path renders without a decoded path", %{conn: conn} do
+      station("NILPATH", "33.0", "-96.0", %{path: nil})
+
+      {:ok, _lv, html} = live(conn, ~p"/info/NILPATH", on_error: :warn)
+
+      assert html =~ "NILPATH"
+      refute html =~ "Decoded Path"
+    end
+
+    test "a packet with an empty path renders without a decoded path", %{conn: conn} do
+      station("EMPTYPATH", "33.0", "-96.0", %{path: ""})
+
+      {:ok, _lv, html} = live(conn, ~p"/info/EMPTYPATH", on_error: :warn)
+
+      assert html =~ "EMPTYPATH"
+      refute html =~ "Decoded Path"
     end
   end
 

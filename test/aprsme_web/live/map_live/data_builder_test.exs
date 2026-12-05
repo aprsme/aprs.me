@@ -1,6 +1,9 @@
 defmodule AprsmeWeb.MapLive.DataBuilderTest do
   use Aprsme.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
+  alias Aprsme.Packets
   alias AprsmeWeb.MapLive.DataBuilder
 
   describe "display name for APRS objects and items" do
@@ -524,6 +527,293 @@ defmodule AprsmeWeb.MapLive.DataBuilderTest do
       refute popup =~ "19.31208"
       assert popup =~ "1.8 mm"
       refute popup =~ "1.778"
+    end
+  end
+
+  describe "build_packet_data/3 validation" do
+    defp live_packet(attrs) do
+      Map.merge(
+        %{
+          id: "vld-1",
+          sender: "VLD-1",
+          base_callsign: "VLD",
+          ssid: "1",
+          lat: 33.0,
+          lon: -96.0,
+          received_at: DateTime.utc_now(),
+          symbol_table_id: "/",
+          symbol_code: ">"
+        },
+        attrs
+      )
+    end
+
+    test "returns nil when coordinates are valid but the callsign is empty" do
+      packet = live_packet(%{base_callsign: "", ssid: nil, sender: ""})
+
+      assert DataBuilder.build_packet_data(packet, true, "en") == nil
+    end
+
+    test "returns nil when the latitude is out of range even if the longitude is valid" do
+      assert DataBuilder.build_packet_data(live_packet(%{lat: 95.0}), true, "en") == nil
+    end
+
+    test "returns nil when the longitude is out of range even if the latitude is valid" do
+      assert DataBuilder.build_packet_data(live_packet(%{lon: 181.0}), true, "en") == nil
+    end
+
+    test "accepts the boundary latitudes and longitudes" do
+      for {lat, lon} <- [{-90.0, 0.0}, {90.0, 0.0}, {0.0, -180.0}, {0.0, 180.0}] do
+        assert %{"lat" => ^lat, "lng" => ^lon} =
+                 DataBuilder.build_packet_data(live_packet(%{lat: lat, lon: lon}), true, "en")
+      end
+    end
+
+    test "logs invalid coordinates when the callsign is present" do
+      log =
+        capture_log([level: :debug], fn ->
+          assert DataBuilder.build_packet_data(live_packet(%{id: "log-bad-coords", lat: 95.0}), true, "en") == nil
+        end)
+
+      assert log =~ "Invalid coordinates in packet log-bad-coords"
+    end
+
+    test "does not log invalid coordinates when only the callsign is empty" do
+      log =
+        capture_log([level: :debug], fn ->
+          packet = live_packet(%{id: "log-empty-call", base_callsign: "", ssid: nil, sender: ""})
+          assert DataBuilder.build_packet_data(packet, true, "en") == nil
+        end)
+
+      refute log =~ "log-empty-call"
+    end
+  end
+
+  describe "build_packet_data/3 result fields" do
+    test "uses the packet id in the generated live id" do
+      result = DataBuilder.build_packet_data(live_packet(%{id: "abc123"}), true, "en")
+
+      assert result["id"] =~ ~r/^live_abc123_\d+$/
+    end
+
+    test "falls back to the callsign in the generated live id when the packet has no :id" do
+      packet = Map.delete(live_packet(%{sender: "NOID-1", base_callsign: "NOID"}), :id)
+
+      result = DataBuilder.build_packet_data(packet, true, "en")
+
+      assert result["id"] =~ ~r/^live_NOID-1_\d+$/
+    end
+
+    test "converts tuples in data_extended to strings at every nesting level" do
+      packet =
+        live_packet(%{
+          data_extended: %{
+            pair: {1, 2},
+            triple: {1, 2, 3},
+            quad: {1, 2, 3, 4},
+            nested: %{inner: {5, 6}},
+            list: [{7, 8}],
+            plain: "text"
+          }
+        })
+
+      result = DataBuilder.build_packet_data(packet, true, "en")
+
+      assert result["data_extended"] == %{
+               pair: "1, 2",
+               triple: "1, 2, 3",
+               quad: "{1, 2, 3, 4}",
+               nested: %{inner: "5, 6"},
+               list: ["7, 8"],
+               plain: "text"
+             }
+    end
+
+    test "data_extended is an empty map when the packet has none" do
+      result = DataBuilder.build_packet_data(live_packet(%{data_extended: nil}), true, "en")
+
+      assert result["data_extended"] == %{}
+    end
+  end
+
+  describe "weather link on the live popup" do
+    test "is shown when the callsign has a retained weather station row" do
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "WXLIVE-1", received_at: DateTime.utc_now(), lat: 30.0, lon: -90.0, has_weather: true}
+        ])
+
+      packet = live_packet(%{sender: "WXLIVE-1", base_callsign: "WXLIVE"})
+
+      popup = DataBuilder.build_packet_data(packet, true, "en")["popup"]
+
+      assert popup =~ "weather charts"
+    end
+
+    test "is hidden when the callsign has no weather station row" do
+      packet = live_packet(%{sender: "NOWXLIVE-1", base_callsign: "NOWXLIVE"})
+
+      popup = DataBuilder.build_packet_data(packet, true, "en")["popup"]
+
+      refute popup =~ "weather charts"
+    end
+  end
+
+  describe "build_packet_data_list_from_map/3" do
+    test "returns one marker per callsign group" do
+      first = live_packet(%{id: "map-1", sender: "MAPL-1", base_callsign: "MAPL"})
+      second = live_packet(%{id: "map-2", sender: "MAPL-1", base_callsign: "MAPL", lat: 34.0})
+      other = live_packet(%{id: "map-3", sender: "MAPL-2", base_callsign: "MAPL", ssid: "2"})
+
+      result =
+        DataBuilder.build_packet_data_list_from_map(
+          %{"a" => first, "b" => second, "c" => other},
+          true,
+          %{assigns: %{locale: "en"}}
+        )
+
+      assert result |> Enum.map(& &1["callsign_group"]) |> Enum.sort() == ["MAPL-1", "MAPL-2"]
+    end
+  end
+
+  describe "historical marker data" do
+    defp historical_packet(attrs) do
+      Map.merge(
+        %{
+          sender: "HIST-1",
+          base_callsign: "HIST",
+          ssid: "1",
+          lat: 33.0,
+          lon: -96.0,
+          symbol_table_id: "/",
+          symbol_code: ">",
+          path: "WIDE1-1"
+        },
+        attrs
+      )
+    end
+
+    test "the marker timestamp is the received_at time in unix milliseconds" do
+      received_at = ~U[2024-01-02 03:04:05.678Z]
+      packet = historical_packet(%{id: "ts-1", received_at: received_at})
+
+      assert [%{"timestamp" => timestamp}] = DataBuilder.build_packet_data_list([packet], "en")
+
+      assert timestamp == DateTime.to_unix(received_at, :millisecond)
+    end
+
+    test "a group with a weather packet links weather charts from its position markers" do
+      now = DateTime.utc_now()
+
+      current = historical_packet(%{id: "wxm-a", sender: "WXMIX-1", received_at: now, comment: "position now"})
+
+      weather =
+        historical_packet(%{
+          id: "wxm-b",
+          sender: "WXMIX-1",
+          lat: 33.1,
+          received_at: DateTime.shift(now, minute: -10),
+          temperature: 70.0
+        })
+
+      older_position =
+        historical_packet(%{id: "wxm-c", sender: "WXMIX-1", lat: 33.2, received_at: DateTime.shift(now, minute: -20)})
+
+      by_id =
+        [current, weather, older_position]
+        |> DataBuilder.build_packet_data_list("en")
+        |> Map.new(&{&1["id"], &1})
+
+      popup = by_id["current_wxm-a"]["popup"]
+      assert popup =~ "weather charts"
+      assert popup =~ "position now"
+      refute popup =~ "Weather Report"
+
+      assert by_id["hist_wxm-b"]["weather"] == true
+      assert by_id["hist_wxm-b"]["weather_link"] == true
+      assert by_id["hist_wxm-b"]["temperature"] == 70.0
+
+      assert by_id["hist_wxm-c"]["weather"] == false
+      assert by_id["hist_wxm-c"]["weather_link"] == true
+      refute Map.has_key?(by_id["hist_wxm-c"], "temperature")
+    end
+
+    test "a group without weather has no weather link on position markers" do
+      now = DateTime.utc_now()
+      current = historical_packet(%{id: "pos-a", sender: "POSONLY-1", received_at: now})
+
+      older =
+        historical_packet(%{id: "pos-b", sender: "POSONLY-1", lat: 33.2, received_at: DateTime.shift(now, minute: -20)})
+
+      by_id =
+        [current, older]
+        |> DataBuilder.build_packet_data_list("en")
+        |> Map.new(&{&1["id"], &1})
+
+      refute by_id["current_pos-a"]["popup"] =~ "weather charts"
+      assert by_id["hist_pos-b"]["weather_link"] == false
+    end
+  end
+
+  describe "history distance filter against a claimed marker" do
+    # Latitude whose haversine distance from (0.0, 0.0) is exactly 10.0 m.
+    @ten_meters_lat 8.993216059187306e-5
+
+    test "keeps a history row exactly 10 m from the claimed marker" do
+      packet =
+        historical_packet(%{
+          id: "edge-10",
+          sender: "EDGE-1",
+          lat: @ten_meters_lat,
+          lon: 0.0,
+          received_at: DateTime.utc_now()
+        })
+
+      assert {[%{"id" => "hist_edge-10"}], %{}} =
+               DataBuilder.build_packet_data_list([packet], %{"EDGE-1" => {0.0, 0.0}}, "en")
+    end
+
+    test "drops a history row just under 10 m from the claimed marker" do
+      packet =
+        historical_packet(%{id: "edge-9", sender: "EDGE-1", lat: 8.9e-5, lon: 0.0, received_at: DateTime.utc_now()})
+
+      assert {[], %{}} = DataBuilder.build_packet_data_list([packet], %{"EDGE-1" => {0.0, 0.0}}, "en")
+    end
+
+    test "never builds markers for history rows that have no coordinates" do
+      packet =
+        historical_packet(%{
+          id: "nocoord-1",
+          sender: "NOCOORD-1",
+          lat: nil,
+          lon: -96.0,
+          received_at: DateTime.utc_now()
+        })
+
+      log =
+        capture_log([level: :debug], fn ->
+          assert {[], %{}} = DataBuilder.build_packet_data_list([packet], %{"NOCOORD-1" => {33.0, -96.0}}, "en")
+        end)
+
+      refute log =~ "nocoord-1"
+    end
+
+    test "builds history rows when the claimed marker has a latitude but no longitude" do
+      packet =
+        historical_packet(%{
+          id: "halfclaim-1",
+          sender: "HALFCLAIM-1",
+          lat: nil,
+          lon: nil,
+          received_at: DateTime.utc_now()
+        })
+
+      log =
+        capture_log([level: :debug], fn ->
+          assert {[], %{}} = DataBuilder.build_packet_data_list([packet], %{"HALFCLAIM-1" => {33.0, nil}}, "en")
+        end)
+
+      assert log =~ "Invalid coordinates in packet halfclaim-1"
     end
   end
 end
