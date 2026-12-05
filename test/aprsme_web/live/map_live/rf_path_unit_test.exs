@@ -102,5 +102,21 @@ defmodule AprsmeWeb.MapLive.RfPathUnitTest do
       assert "5B4AIE" in result
       refute "DMR" in result
     end
+
+    test "returns the digipeaters then every station after the q construct, in order" do
+      assert RfPath.parse_rf_path("K1ABC-1,qAR,N5ABC-1,W5XYZ-2") == ["K1ABC-1", "N5ABC-1", "W5XYZ-2"]
+    end
+
+    test "returns only the stations after a leading q construct" do
+      assert RfPath.parse_rf_path("qAR,N5ABC-1,W5XYZ-2") == ["N5ABC-1", "W5XYZ-2"]
+    end
+
+    test "treats every element as RF path when there is no q construct" do
+      assert RfPath.parse_rf_path("K1ABC-1*,N5ABC-1") == ["K1ABC-1", "N5ABC-1"]
+    end
+
+    test "drops numbered aliases whose numbered form is not itself listed" do
+      assert RfPath.parse_rf_path("K1ABC-1,TRACE3-3,HOP7-7,WIDE8-1,qAR,N5ABC-1") == ["K1ABC-1", "N5ABC-1"]
+    end
   end
 end

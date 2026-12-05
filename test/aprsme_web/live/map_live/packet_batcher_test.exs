@@ -126,6 +126,103 @@ defmodule AprsmeWeb.MapLive.PacketBatcherTest do
     end
   end
 
+  describe "flush thresholds" do
+    defp empty_state, do: %PacketBatcher{parent_pid: self(), buffer: [], buffer_size: 0, timer_ref: nil}
+
+    defp add(state, packet) do
+      assert {:noreply, new_state} = PacketBatcher.handle_cast({:add_packet, packet}, state)
+      new_state
+    end
+
+    test "the 10th packet flushes the buffer without waiting for the timer" do
+      state = Enum.reduce(1..10, empty_state(), fn i, acc -> add(acc, %{sender: "SIZE-#{i}"}) end)
+
+      assert state.buffer == []
+      assert state.buffer_size == 0
+      assert state.timer_ref == nil
+      assert_received {:packet_batch, packets}
+      assert Enum.map(packets, & &1.sender) == Enum.map(1..10, &"SIZE-#{&1}")
+    end
+
+    test "the 9th packet stays buffered with a timer armed" do
+      state = Enum.reduce(1..9, empty_state(), fn i, acc -> add(acc, %{sender: "SIZE-#{i}"}) end)
+
+      assert state.buffer_size == 9
+      assert is_reference(state.timer_ref)
+      refute_received {:packet_batch, _}
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "an empty buffer sends nothing when its timer fires" do
+      ref = make_ref()
+      state = %{empty_state() | timer_ref: ref}
+
+      assert {:noreply, new_state} = PacketBatcher.handle_info({:timeout, ref, :batch_timeout}, state)
+      assert new_state.buffer_size == 0
+      refute_received {:packet_batch, _}
+    end
+  end
+
+  describe "dedupe rules" do
+    test "a packet with a non-binary sender is buffered even though it has a timestamp" do
+      state = add(empty_state(), %{sender: nil, received_at: ~U[2026-01-01 00:00:00Z]})
+
+      assert state.buffer_size == 1
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "a packet without a timestamp is buffered every time" do
+      state = empty_state() |> add(%{sender: "NOTS-1"}) |> add(%{sender: "NOTS-1"})
+
+      assert state.buffer_size == 2
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "a redelivered packet with the same id and timestamp is rejected" do
+      at = ~U[2026-01-01 00:00:00Z]
+
+      state =
+        empty_state()
+        |> add(%{sender: "ID-1", id: "a", received_at: at})
+        |> add(%{sender: "ID-1", id: "a", received_at: at})
+
+      assert state.buffer_size == 1
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "a different packet id at the same timestamp is accepted" do
+      at = ~U[2026-01-01 00:00:00Z]
+
+      state =
+        empty_state()
+        |> add(%{sender: "ID-2", id: "a", received_at: at})
+        |> add(%{sender: "ID-2", id: "b", received_at: at})
+
+      assert state.buffer_size == 2
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "identical packets without ids at the same timestamp are rejected" do
+      packet = %{sender: "NOID-1", received_at: ~U[2026-01-01 00:00:00Z]}
+      state = empty_state() |> add(packet) |> add(packet)
+
+      assert state.buffer_size == 1
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+
+    test "different packets without ids at the same timestamp are accepted" do
+      at = ~U[2026-01-01 00:00:00Z]
+
+      state =
+        empty_state()
+        |> add(%{sender: "NOID-2", received_at: at, comment: "one"})
+        |> add(%{sender: "NOID-2", received_at: at, comment: "two"})
+
+      assert state.buffer_size == 2
+      _ = Process.cancel_timer(state.timer_ref)
+    end
+  end
+
   describe "crash recovery" do
     test "batcher stops when parent dies" do
       # Start a temporary parent process that traps exits
