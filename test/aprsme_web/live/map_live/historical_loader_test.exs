@@ -1025,4 +1025,331 @@ defmodule AprsmeWeb.MapLive.HistoricalLoaderTest do
       assert pushed_event?(socket, "clear_historical_packets")
     end
   end
+
+  # Inserts a row whose stored lat/lon are out of range while its PostGIS
+  # location sits inside @map_bounds, so the query returns it.
+  defp insert_out_of_range_packet(sender, lat, lon, received_at) do
+    {base, ssid} = Aprsme.Callsign.extract_parts(sender)
+
+    {:ok, packet} =
+      Repo.insert(%Packet{
+        sender: sender,
+        base_callsign: base,
+        ssid: ssid,
+        destination: "APRS",
+        received_at: DateTime.truncate(received_at, :second),
+        lat: Decimal.new(to_string(lat)),
+        lon: Decimal.new(to_string(lon)),
+        location: %Geo.Point{coordinates: {-96.5, 33.5}, srid: 4326},
+        has_position: true,
+        raw_packet: "#{sender}>APRS:=2000.00N/05000.00W>Bad coords",
+        data_type: "position",
+        path: "",
+        symbol_table_id: "/",
+        symbol_code: ">"
+      })
+
+    packet
+  end
+
+  defp insert_out_of_range_packets(count) do
+    now = DateTime.utc_now()
+    for i <- 1..count, do: insert_out_of_range_packet("BAD#{i}", 200, 500, DateTime.shift(now, second: -i))
+  end
+
+  defp pushed_names(socket), do: socket |> pushed_events() |> Enum.map(&hd/1)
+
+  defp stored_senders(socket) do
+    socket.assigns.historical_packets |> Map.values() |> Enum.map(& &1.sender) |> Enum.sort()
+  end
+
+  describe "start_progressive_historical_loading/1 batch counts at zoom boundaries" do
+    for {zoom, batches} <- [{9, 4}, {10, 3}, {11, 3}] do
+      test "zoom #{zoom} plans #{batches} batches" do
+        socket = build_socket(%{map_bounds: @map_bounds, map_zoom: unquote(zoom), loading_generation: 0})
+
+        result = HistoricalLoader.start_progressive_historical_loading(socket)
+
+        assert result.assigns.total_batches == unquote(batches)
+      end
+    end
+  end
+
+  describe "packet budget boundaries" do
+    test "a viewport exactly as large as the whole globe keeps the zoom ceiling" do
+      PacketsFixtures.batch_packet_fixtures(501, %{lat: 33.0, lon: -96.0})
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 90.0, south: -90.0, east: 180.0, west: -180.0},
+          map_zoom: 15,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      assert pushed_batch_size(result) == 500
+    end
+
+    test "an offset that lands exactly on the zoom limit ends loading without a query" do
+      # Zoom 10: limit 1500, batch size 500, so offset 3 is exactly 1500.
+      socket = load_socket(%{map_zoom: 10, total_batches: 7})
+
+      result = HistoricalLoader.load_historical_batch(socket, 3, nil)
+
+      refute result.assigns.historical_loading
+      assert result.assigns.loading_batch == 7
+    end
+
+    test "an under-full batch ends loading even when more batches were planned" do
+      seed_packet(%{sender: "LONE-1"})
+      socket = load_socket(%{map_zoom: 5, total_batches: 5})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      refute result.assigns.historical_loading
+      assert result.assigns.pending_batch_tasks == []
+    end
+
+    test "a zoom 8 batch is stored for the heat map instead of pushed as markers" do
+      seed_packet(%{sender: "EIGHT-1"})
+      socket = load_socket(%{map_zoom: 8, total_batches: 3})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      assert stored_senders(result) == ["EIGHT-1"]
+      refute "add_historical_packets_batch" in pushed_names(result)
+    end
+  end
+
+  describe "first batch of a new load" do
+    test "ignores claims left over from the previous load" do
+      seed_packet(%{sender: "STALE-1"})
+      socket = load_socket(%{map_zoom: 10, historical_current_callsigns: %{"STALE-1" => {33.5, -96.5}}})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      assert Enum.any?(packets_for_batch(result, 0), &current_marker?(&1, "STALE-1"))
+    end
+  end
+
+  describe "tracked callsign queries" do
+    test "load only the tracked station's packets" do
+      seed_packet(%{sender: "TRK-A"})
+      seed_packet(%{sender: "OTHER-B"})
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: "TRK-A"})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert stored_senders(result) == ["TRK-A"]
+    end
+
+    test "untracked queries load every station" do
+      seed_packet(%{sender: "TRK-A"})
+      seed_packet(%{sender: "OTHER-B"})
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: ""})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert stored_senders(result) == ["OTHER-B", "TRK-A"]
+    end
+
+    test "a latest packet older than the history window is added on the first batch" do
+      seed_packet(%{sender: "OLD-1", received_at: DateTime.shift(DateTime.utc_now(), hour: -3)})
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: "OLD-1"})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert stored_senders(result) == ["OLD-1"]
+    end
+
+    test "a killed latest packet is not added" do
+      seed_packet(%{sender: "KILL-1", is_killed: true, received_at: DateTime.shift(DateTime.utc_now(), hour: -3)})
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: "KILL-1"})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert result.assigns.historical_packets == %{}
+    end
+
+    test "a callsign with no packets at all loads nothing and reports no error" do
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: "NOBODY-1", total_batches: 5})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      assert result.assigns.historical_packets == %{}
+      assert result.assigns.loading_batch == 1
+      refute_received {:show_error, _message}
+    end
+
+    test "a latest packet already in the batch is not counted twice" do
+      # Zoom 5 batches hold 75 rows. 74 rows plus a duplicated latest packet
+      # would look like a full batch and keep loading.
+      PacketsFixtures.batch_packet_fixtures(74, %{sender: "DUP-1", lat: 33.5, lon: -96.5})
+      socket = load_socket(%{map_zoom: 5, tracked_callsign: "DUP-1", total_batches: 5})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      refute result.assigns.historical_loading
+      assert result.assigns.pending_batch_tasks == []
+    end
+  end
+
+  describe "batches whose every packet has invalid coordinates" do
+    test "a full batch before the last planned batch schedules the next one" do
+      insert_out_of_range_packets(25)
+      socket = load_socket(%{map_zoom: 5, total_batches: 5})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 1, nil)
+
+      assert result.assigns.historical_loading
+      assert result.assigns.loading_batch == 2
+      assert length(result.assigns.pending_batch_tasks) == 1
+      assert result.assigns.historical_packets == %{}
+      refute "show_heat_map" in pushed_names(result)
+    end
+
+    test "a full batch on the last planned batch ends loading and pushes the heat map" do
+      insert_out_of_range_packets(25)
+      socket = load_socket(%{map_zoom: 5, total_batches: 2})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 1, nil)
+
+      refute result.assigns.historical_loading
+      assert result.assigns.loading_batch == 2
+      assert result.assigns.pending_batch_tasks == []
+      assert "show_heat_map" in pushed_names(result)
+    end
+
+    test "an under-full batch ends loading even when more batches were planned" do
+      insert_out_of_range_packets(3)
+      socket = load_socket(%{map_zoom: 5, total_batches: 5})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      refute result.assigns.historical_loading
+      assert result.assigns.loading_batch == 1
+      assert result.assigns.historical_packets == %{}
+      assert "show_heat_map" in pushed_names(result)
+    end
+
+    test "a missing batch plan defaults to four batches" do
+      insert_out_of_range_packets(3)
+      socket = load_socket(%{map_zoom: 5, total_batches: nil})
+
+      result = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      refute result.assigns.historical_loading
+    end
+  end
+
+  describe "coordinate range filter" do
+    for {label, lat, lon} <- [
+          {"latitude above 90", 95, -96.5},
+          {"latitude below -90", -95, -96.5},
+          {"longitude above 180", 33.5, 190},
+          {"longitude below -180", 33.5, -190}
+        ] do
+      test "a newest packet with #{label} does not hide the older valid one" do
+        now = DateTime.utc_now()
+        insert_out_of_range_packet("RANGE-1", unquote(lat), unquote(lon), DateTime.shift(now, second: -10))
+        seed_packet(%{sender: "RANGE-1", received_at: DateTime.shift(now, minute: -1)})
+        socket = load_socket(%{map_zoom: 10})
+
+        result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+        assert [marker] = Enum.filter(packets_for_batch(result, 0), &current_marker?(&1, "RANGE-1"))
+        assert marker["lat"] == 33.5
+      end
+    end
+  end
+
+  describe "trail line re-send in the 9-10 band" do
+    test "an untracked final batch pushes no trail line event" do
+      seed_packet(%{sender: "BAND-1"})
+      socket = load_socket(%{map_zoom: 10, total_batches: 4})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      refute "clear_trail_line" in pushed_names(result)
+      refute "show_trail_line" in pushed_names(result)
+    end
+
+    test "a tracked batch that is not final pushes no trail line event" do
+      # An oversized viewport floors the budget to 100 rows, so 100 rows fill
+      # the first batch and more are expected.
+      PacketsFixtures.batch_packet_fixtures(100, %{sender: "SAT-1", lat: 33.0, lon: -96.0})
+
+      socket =
+        build_socket(%{
+          map_bounds: %{north: 90.0, south: -90.0, east: 1.0e9, west: -1.0e9},
+          map_zoom: 10,
+          tracked_callsign: "SAT-1",
+          total_batches: 4,
+          historical_loading: true,
+          loading_generation: 1
+        })
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      assert result.assigns.historical_loading
+      refute "clear_trail_line" in pushed_names(result)
+      refute "show_trail_line" in pushed_names(result)
+    end
+  end
+
+  describe "trail line on loading-finished exits" do
+    test "a tracked band zoom empty batch re-sends the trail line" do
+      socket = load_socket(%{map_zoom: 10, tracked_callsign: "NOBODY-1"})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      assert "clear_trail_line" in pushed_names(result)
+    end
+
+    test "an untracked band zoom empty batch sends no trail line" do
+      socket = load_socket(%{map_zoom: 10, tracked_callsign: ""})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      refute "clear_trail_line" in pushed_names(result)
+    end
+
+    test "a tracked client trail zoom empty batch sends no trail line" do
+      socket = load_socket(%{map_zoom: 12, tracked_callsign: "NOBODY-1"})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 0, nil)
+
+      refute "clear_trail_line" in pushed_names(result)
+    end
+
+    test "a tracked packet-cap exit at band zoom re-sends the trail line" do
+      socket = load_socket(%{map_zoom: 10, tracked_callsign: "NOBODY-1", total_batches: 4})
+
+      result = HistoricalLoader.load_historical_batch(with_push_capture(socket), 3, nil)
+
+      assert "clear_trail_line" in pushed_names(result)
+    end
+  end
+
+  describe "RF path station loading" do
+    test "does not run for later batches of a tracked callsign" do
+      seed_packet(%{sender: "RFLATE-1", path: "K5ABC-1,WIDE1-1"})
+      socket = load_socket(%{map_zoom: 10, tracked_callsign: "RFLATE-1"})
+
+      _ = HistoricalLoader.load_historical_batch(socket, 1, nil)
+
+      refute_receive {:load_rf_path_station_packets, _stations}, 100
+    end
+
+    test "does not run without a tracked callsign" do
+      seed_packet(%{sender: "RFNONE-1", path: "K5ABC-1,WIDE1-1"})
+      socket = load_socket(%{map_zoom: 10, tracked_callsign: ""})
+
+      _ = HistoricalLoader.load_historical_batch(socket, 0, nil)
+
+      refute_receive {:load_rf_path_station_packets, _stations}, 100
+    end
+  end
 end
