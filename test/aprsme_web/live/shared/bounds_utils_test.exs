@@ -176,6 +176,38 @@ defmodule AprsmeWeb.Live.Shared.BoundsUtilsTest do
     end
   end
 
+  describe "calculate_bounds_from_center_and_zoom/2 offsets per zoom level" do
+    # Degrees per pixel by zoom tier; the viewport is 300px tall and 400px wide
+    # around the center.
+    @tiers [
+      {20, 5.0e-6},
+      {15, 5.0e-6},
+      {14, 5.0e-5},
+      {12, 5.0e-5},
+      {11, 0.0002},
+      {10, 0.0002},
+      {9, 0.001},
+      {8, 0.001},
+      {7, 0.005},
+      {6, 0.005},
+      {5, 0.02},
+      {4, 0.02},
+      {3, 0.1},
+      {1, 0.1}
+    ]
+
+    test "each zoom level offsets the center by its degrees-per-pixel tier" do
+      for {zoom, degrees_per_pixel} <- @tiers do
+        bounds = BoundsUtils.calculate_bounds_from_center_and_zoom(%{lat: 0.0, lng: 0.0}, zoom)
+
+        assert_in_delta bounds.north, degrees_per_pixel * 300, 1.0e-9, "north at zoom #{zoom}"
+        assert_in_delta bounds.south, -degrees_per_pixel * 300, 1.0e-9, "south at zoom #{zoom}"
+        assert_in_delta bounds.east, degrees_per_pixel * 400, 1.0e-9, "east at zoom #{zoom}"
+        assert_in_delta bounds.west, -degrees_per_pixel * 400, 1.0e-9, "west at zoom #{zoom}"
+      end
+    end
+  end
+
   describe "property: filter + reject partition the input" do
     property "every packet key ends up in exactly one of filter/reject" do
       packet_gen =

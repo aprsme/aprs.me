@@ -265,6 +265,89 @@ defmodule AprsmeWeb.CoreComponentsTest do
     end
   end
 
+  describe "icon/1 variants" do
+    test "outline: true renders the stroked outline variant" do
+      html = render_component(&CoreComponents.icon/1, name: "x-mark", outline: true)
+
+      assert html =~ ~s(fill="none")
+      assert html =~ ~s(stroke="currentColor")
+    end
+
+    test "outline: false renders the filled solid variant" do
+      html = render_component(&CoreComponents.icon/1, name: "x-mark", outline: false)
+
+      assert html =~ ~s(fill="currentColor")
+      refute html =~ ~s(fill="none")
+    end
+
+    test "adds the caller's class to the svg tag" do
+      html = render_component(&CoreComponents.icon/1, name: "x-mark", class: "my-special-class")
+
+      assert html =~ ~s(<svg class="my-special-class" xmlns=)
+    end
+  end
+
+  describe "translate_error/1 plurals" do
+    test "selects the plural form for a count other than one" do
+      result =
+        Gettext.with_locale(AprsmeWeb.Gettext, "es", fn ->
+          CoreComponents.translate_error({"should be %{count} character(s)", [count: 5]})
+        end)
+
+      assert result == "debe ser 5 caracteres"
+    end
+
+    test "selects the singular form for a count of one" do
+      result =
+        Gettext.with_locale(AprsmeWeb.Gettext, "es", fn ->
+          CoreComponents.translate_error({"should be %{count} character(s)", [count: 1]})
+        end)
+
+      assert result == "debe ser 1 carácter"
+    end
+
+    test "translates a message without a count" do
+      result =
+        Gettext.with_locale(AprsmeWeb.Gettext, "es", fn ->
+          CoreComponents.translate_error({"can't be blank", []})
+        end)
+
+      assert result == "no puede estar en blanco"
+    end
+  end
+
+  describe "navigation/1 account links" do
+    test "a logged-out visitor sees Register and Log in but not Settings" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_user: nil})
+
+      assert html =~ ~s(href="/users/register")
+      assert html =~ ~s(href="/users/log_in")
+      refute html =~ ~s(href="/users/settings")
+    end
+
+    test "a logged-in user sees Settings but not Register or Log in" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_user: %{id: 1}})
+
+      assert html =~ ~s(href="/users/settings")
+      refute html =~ ~s(href="/users/register")
+      refute html =~ ~s(href="/users/log_in")
+    end
+
+    test "only the current link gets the active style" do
+      html = render_component(&CoreComponents.navigation/1, %{variant: :horizontal, current_path: "/api"})
+
+      assert link_tag(html, "/api") =~ "bg-white/10 text-white"
+      refute link_tag(html, "/api") =~ "text-gray-300"
+      assert link_tag(html, "/about") =~ "text-gray-300"
+      refute link_tag(html, "/about") =~ "bg-white/10"
+    end
+  end
+
+  defp link_tag(html, href) do
+    [tag] = Regex.run(~r/<a[^>]*href="#{Regex.escape(href)}"[^>]*>/, html)
+    tag
+  end
+
   # Helper: build a LiveView inner_block slot that just emits text.
   defp text_slot(text) do
     [%{__slot__: :inner_block, inner_block: fn _changed, _ -> text end}]

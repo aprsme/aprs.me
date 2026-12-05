@@ -129,6 +129,16 @@ defmodule AprsmeWeb.PageControllerTest do
 
       assert AprsmeWeb.PageController.ready(build_conn(), %{}).status == 200
     end
+
+    test "reports not ready while another request holds the lock and no result is cached" do
+      true = :ets.insert(:readiness_cache, {:lock, System.monotonic_time(:millisecond)})
+      Process.put(:db_health_check, fn -> flunk("must not query while another check is in flight") end)
+
+      result = AprsmeWeb.PageController.ready(build_conn(), %{})
+
+      assert result.status == 503
+      assert Jason.decode!(result.resp_body)["status"] == "unavailable"
+    end
   end
 
   describe "GET /sitemap.xml" do
@@ -194,6 +204,24 @@ defmodule AprsmeWeb.PageControllerTest do
       aprs_is = body["aprs_is"]
       refute Map.has_key?(aprs_is, "login_id")
       refute Map.has_key?(aprs_is, "filter")
+    end
+
+    test "stores the built payload in the query cache" do
+      :ets.delete(:query_cache, "status_json_payload")
+
+      result = AprsmeWeb.PageController.status_json(build_conn(), %{})
+
+      assert {:ok, cached} = Aprsme.Cache.get(:query_cache, "status_json_payload")
+      assert cached |> Jason.encode!() |> Jason.decode!() == Jason.decode!(result.resp_body)
+    end
+
+    test "serves the cached payload while it is fresh" do
+      _ = Aprsme.Cache.put(:query_cache, "status_json_payload", %{sentinel: "cached"}, ttl: 5_000)
+      on_exit(fn -> :ets.delete(:query_cache, "status_json_payload") end)
+
+      result = AprsmeWeb.PageController.status_json(build_conn(), %{})
+
+      assert Jason.decode!(result.resp_body) == %{"sentinel" => "cached"}
     end
 
     test "the API limiter rejects floods past 100 requests per minute", %{conn: conn} do

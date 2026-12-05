@@ -1,6 +1,8 @@
 defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
-  use ExUnit.Case, async: true
+  # async: false because the device catalogue lives in the shared :device_cache ETS table.
+  use ExUnit.Case, async: false
 
+  alias Aprsme.DeviceCache
   alias Aprsme.Packet
   alias AprsmeWeb.Api.V1.CallsignJSON
 
@@ -206,6 +208,54 @@ defmodule AprsmeWeb.Api.V1.CallsignJSONTest do
   describe "equipment rendering" do
     test "returns nil equipment when no equipment data" do
       result = CallsignJSON.render("show.json", %{packet: base_packet()})
+      assert result.data.equipment == nil
+    end
+
+    test "includes only the device identifier when the catalogue has no match" do
+      DeviceCache.put_devices([])
+      on_exit(fn -> DeviceCache.put_devices([]) end)
+
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{device_identifier: "APZZZ9"})})
+
+      assert result.data.equipment == %{device_identifier: "APZZZ9"}
+    end
+
+    test "merges the catalogue entry's attributes into equipment" do
+      DeviceCache.put_devices([
+        %Aprsme.Devices{
+          identifier: "APK005",
+          model: "TH-D74",
+          vendor: "Kenwood",
+          contact: "support@kenwood.example",
+          class: "handheld"
+        }
+      ])
+
+      on_exit(fn -> DeviceCache.put_devices([]) end)
+
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{device_identifier: "APK005"})})
+
+      assert result.data.equipment == %{
+               device_identifier: "APK005",
+               device_model: "TH-D74",
+               device_vendor: "Kenwood",
+               device_contact: "support@kenwood.example",
+               device_class: "handheld"
+             }
+    end
+
+    test "omits catalogue attributes that are nil" do
+      DeviceCache.put_devices([%Aprsme.Devices{identifier: "APK005", vendor: "Kenwood"}])
+      on_exit(fn -> DeviceCache.put_devices([]) end)
+
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{device_identifier: "APK005"})})
+
+      assert result.data.equipment == %{device_identifier: "APK005", device_vendor: "Kenwood"}
+    end
+
+    test "an empty device identifier yields nil equipment" do
+      result = CallsignJSON.render("show.json", %{packet: base_packet(%{device_identifier: ""})})
+
       assert result.data.equipment == nil
     end
   end

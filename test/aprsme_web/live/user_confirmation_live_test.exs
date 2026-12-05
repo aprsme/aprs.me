@@ -68,5 +68,36 @@ defmodule AprsmeWeb.UserConfirmationLiveTest do
 
       refute Repo.get!(User, user.id).confirmed_at
     end
+
+    test "an already-confirmed logged-in user with a used token is redirected without an error", %{conn: conn} do
+      confirmed = user_fixture()
+      conn = log_in_user(conn, confirmed)
+
+      {:ok, lv, _html} = live(conn, ~p"/users/confirm/used-token", on_error: :warn)
+
+      {:ok, conn} =
+        lv
+        |> form("#confirmation_form")
+        |> render_submit()
+        |> follow_redirect(conn, "/")
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == nil
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) == nil
+    end
+
+    test "an unconfirmed logged-in user with an invalid token sees the error", %{conn: conn, user: user} do
+      conn = log_in_user(conn, user)
+
+      {:ok, lv, _html} = live(conn, ~p"/users/confirm/invalid-token", on_error: :warn)
+
+      {:ok, conn} =
+        lv
+        |> form("#confirmation_form")
+        |> render_submit()
+        |> follow_redirect(conn, "/")
+
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "invalid or it has expired"
+      refute Repo.get!(User, user.id).confirmed_at
+    end
   end
 end

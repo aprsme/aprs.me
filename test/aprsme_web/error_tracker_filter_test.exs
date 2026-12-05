@@ -130,5 +130,23 @@ defmodule AprsmeWeb.ErrorTrackerFilterTest do
 
       assert ErrorTrackerFilter.sanitize(context) == context
     end
+
+    test "does not scrub token-looking paths under keys that are not URL keys" do
+      context = %{"other.path" => "/users/reset_password/raw-reset-token"}
+
+      assert ErrorTrackerFilter.sanitize(context) == context
+    end
+
+    test "recurses into a URL key whose value is not a string" do
+      context = %{"request.path" => %{"token" => "raw-reset-token", "id" => 7}}
+
+      assert ErrorTrackerFilter.sanitize(context) == %{"request.path" => %{"token" => "[FILTERED]", "id" => 7}}
+    end
+
+    test "returns a URL without a token exactly as given, without re-serializing it" do
+      context = %{"live_view.uri" => "HTTPS://aprs.me:443/packets/K1ABC"}
+
+      assert ErrorTrackerFilter.sanitize(context) == context
+    end
   end
 end

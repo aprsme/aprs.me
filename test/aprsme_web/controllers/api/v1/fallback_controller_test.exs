@@ -58,6 +58,18 @@ defmodule AprsmeWeb.Api.V1.FallbackControllerTest do
       assert json(conn)["error"]["message"] == "specific message"
     end
 
+    test "a three-tuple with a non-binary message falls through to the 500 default", %{conn: conn} do
+      conn = FallbackController.call(prep(conn), {:error, :bad_request, 123})
+      assert conn.status == 500
+      assert json(conn)["error"]["code"] == "internal_server_error"
+    end
+
+    test "a three-tuple with a non-atom status falls through to the 500 default", %{conn: conn} do
+      conn = FallbackController.call(prep(conn), {:error, "bad_request", "message"})
+      assert conn.status == 500
+      assert json(conn)["error"]["code"] == "internal_server_error"
+    end
+
     test "handles {:error, binary}", %{conn: conn} do
       conn = FallbackController.call(prep(conn), {:error, "custom error"})
       assert conn.status == 400

@@ -73,6 +73,46 @@ defmodule AprsmeWeb.Live.Shared.CoordinateUtilsTest do
     end
   end
 
+  describe "has_position_data?/1 with partial coordinates" do
+    test "returns false when only lat is present" do
+      refute CoordinateUtils.has_position_data?(%{lat: 30.5, lon: nil})
+    end
+
+    test "returns false when only lon is present" do
+      refute CoordinateUtils.has_position_data?(%{lat: nil, lon: -95.0})
+    end
+
+    test "returns false when data_extended has only a latitude" do
+      refute CoordinateUtils.has_position_data?(%{data_extended: %{latitude: 30.5, longitude: nil}})
+    end
+
+    test "returns false when data_extended has only a longitude" do
+      refute CoordinateUtils.has_position_data?(%{data_extended: %{latitude: nil, longitude: -95.0}})
+    end
+  end
+
+  describe "parse_center_coordinates/2" do
+    setup do
+      %{socket: %{assigns: %{map_center: %{lat: 10.0, lng: 20.0}}}}
+    end
+
+    test "parses string coordinates from the client", %{socket: socket} do
+      assert CoordinateUtils.parse_center_coordinates(%{"lat" => "33.5", "lng" => "-96.25"}, socket) == {33.5, -96.25}
+    end
+
+    test "clamps out-of-range numbers to the valid range", %{socket: socket} do
+      assert CoordinateUtils.parse_center_coordinates(%{"lat" => 123.0, "lng" => -400.0}, socket) == {90.0, -180.0}
+    end
+
+    test "falls back to the current center for missing or unparseable values", %{socket: socket} do
+      assert CoordinateUtils.parse_center_coordinates(%{"lat" => "north"}, socket) == {10.0, 20.0}
+    end
+
+    test "falls back to the current center when the payload is not a map", %{socket: socket} do
+      assert CoordinateUtils.parse_center_coordinates("garbage", socket) == {10.0, 20.0}
+    end
+  end
+
   describe "valid_coordinates?/2" do
     test "accepts valid integer and float coordinates" do
       assert CoordinateUtils.valid_coordinates?(0, 0)

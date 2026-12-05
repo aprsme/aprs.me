@@ -288,6 +288,56 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
       refute render(lv) =~ "JSON Response"
     end
 
+    test "a successful lookup after a throttled attempt clears the throttled notice", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      client_ip = :sys.get_state(lv.pid).socket.assigns.client_ip
+      ip_key = "rate_limit:#{client_ip}"
+
+      Aprsme.RateLimiter.set(ip_key, 60_000, 100)
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "BAD!"})
+      assert lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit() =~ "please wait"
+
+      Aprsme.RateLimiter.set(ip_key, 60_000, 0)
+
+      refute lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit() =~ "please wait"
+      assert :sys.get_state(lv.pid).socket.assigns.throttled == false
+    end
+
+    test "a submitted lookup marks the form busy until the result arrives", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "BAD!"})
+
+      rendered = lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit()
+
+      assert rendered =~ ~s(aria-busy="true")
+      render(lv)
+      refute has_element?(lv, ~s(#test-api-form button[aria-busy]))
+    end
+
+    test "the lookup result is pretty-printed JSON", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "BAD!"})
+      lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit()
+      render(lv)
+
+      assert :sys.get_state(lv.pid).socket.assigns.api_result ==
+               ~s({\n  "error": {\n    "code": "generic_error",\n    "message": "Invalid callsign format"\n  }\n})
+    end
+
+    test "an invalid callsign never reaches the packets context", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
+      Mox.allow(Aprsme.PacketsMock, self(), lv.pid)
+
+      Mox.expect(Aprsme.PacketsMock, :get_latest_packet_for_callsign, 0, fn _callsign -> nil end)
+
+      lv |> element("#test-api-form") |> render_change(%{"callsign" => "BAD!"})
+      lv |> form("form[phx-submit=\"test_api\"]", %{"callsign" => "BAD!"}) |> render_submit()
+
+      assert render(lv) =~ "Invalid callsign format"
+    end
+
     test "while a lookup is in flight, further test_api events do not enqueue", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 

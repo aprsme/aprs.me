@@ -206,6 +206,51 @@ defmodule AprsmeWeb.Live.Shared.ParamUtilsTest do
     end
   end
 
+  describe "routable_callsign?/1" do
+    test "accepts an ordinary callsign with an SSID" do
+      assert ParamUtils.routable_callsign?("W5ISP-9")
+    end
+
+    test "rejects the empty string" do
+      refute ParamUtils.routable_callsign?("")
+    end
+
+    test "rejects every character that breaks a URL path segment" do
+      for char <- ["/", "?", "#", "%"] do
+        refute ParamUtils.routable_callsign?("W5#{char}ISP"), "expected #{inspect(char)} to be rejected"
+      end
+    end
+
+    test "rejects control characters" do
+      refute ParamUtils.routable_callsign?("W5ISP\n")
+      refute ParamUtils.routable_callsign?("W5\0ISP")
+      refute ParamUtils.routable_callsign?("\x1fW5ISP")
+    end
+
+    test "rejects non-binary input" do
+      refute ParamUtils.routable_callsign?(nil)
+      refute ParamUtils.routable_callsign?(:w5isp)
+    end
+  end
+
+  describe "to_float/1" do
+    test "converts integers and numeric strings to floats" do
+      assert ParamUtils.to_float(3) === 3.0
+      assert ParamUtils.to_float("2.5") === 2.5
+      assert ParamUtils.to_float(7.25) === 7.25
+    end
+
+    test "converts a Decimal" do
+      assert ParamUtils.to_float(Decimal.new("1.5")) === 1.5
+    end
+
+    test "returns 0.0 for nil and non-numeric input" do
+      assert ParamUtils.to_float(nil) === 0.0
+      assert ParamUtils.to_float("abc") === 0.0
+      assert ParamUtils.to_float(:atom) === 0.0
+    end
+  end
+
   describe "sanitize_path_string/1" do
     test "keeps allowed characters" do
       assert ParamUtils.sanitize_path_string("WIDE1-1,WIDE2-2*") == "WIDE1-1,WIDE2-2*"
