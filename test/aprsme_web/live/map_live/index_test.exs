@@ -4,8 +4,13 @@ defmodule AprsmeWeb.MapLive.IndexTest do
   import Aprsme.AccountsFixtures
   import Aprsme.PacketsFixtures
   import Ecto.Query
+  import ExUnit.CaptureLog
   import Phoenix.ConnTest, except: [build_conn: 0]
   import Phoenix.LiveViewTest
+
+  alias AprsmeWeb.MapLive.Index
+  alias AprsmeWeb.MapLive.State
+  alias Phoenix.LiveView.Socket
 
   setup do
     Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
@@ -1429,6 +1434,471 @@ defmodule AprsmeWeb.MapLive.IndexTest do
       html = conn |> get("/about") |> html_response(200)
 
       assert html =~ ~s(data-map-page="false")
+    end
+  end
+
+  defp view_assigns(view), do: :sys.get_state(view.pid).socket.assigns
+
+  defp put_view_assigns(view, new_assigns) do
+    :sys.replace_state(view.pid, fn state -> update_in(state.socket.assigns, &Map.merge(&1, new_assigns)) end)
+  end
+
+  defp bare_socket(assigns) do
+    %Socket{assigns: Map.merge(%{__changed__: %{}, flash: %{}}, assigns), private: %{live_temp: %{}}}
+  end
+
+  describe "Index.handle_params/3 initial URL skip" do
+    test "an IP-geolocated view ignores the URL until the map is ready, then clears the flag", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{should_skip_initial_url_update: true, map_ready: false})
+      before = view_assigns(view)
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      after_patch = view_assigns(view)
+      assert after_patch.should_skip_initial_url_update == false
+      assert after_patch.map_center == before.map_center
+      assert after_patch.map_zoom == before.map_zoom
+    end
+
+    test "a ready map applies the URL even when the skip flag is still set", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{should_skip_initial_url_update: true, map_ready: true})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assigns = view_assigns(view)
+      assert assigns.map_center == %{lat: 41.0, lng: -97.0}
+      assert assigns.map_zoom == 8
+    end
+
+    test "a view that is not skipping applies the URL before the map is ready", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{should_skip_initial_url_update: false, map_ready: false})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assigns = view_assigns(view)
+      assert assigns.map_center == %{lat: 41.0, lng: -97.0}
+      assert assigns.map_zoom == 8
+    end
+  end
+
+  describe "Index.handle_params/3 trail duration" do
+    @old_threshold ~U[2000-01-01 00:00:00Z]
+
+    test "a new trail duration moves the packet age threshold to that many hours back", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{packet_age_threshold: @old_threshold})
+      earliest = DateTime.shift(DateTime.utc_now(), hour: -6)
+
+      render_patch(view, "/?trail=6")
+
+      latest = DateTime.shift(DateTime.utc_now(), hour: -6)
+      assigns = view_assigns(view)
+      assert assigns.trail_duration == "6"
+      assert DateTime.compare(assigns.packet_age_threshold, earliest) in [:gt, :eq]
+      assert DateTime.compare(assigns.packet_age_threshold, latest) in [:lt, :eq]
+    end
+
+    test "an unchanged trail duration leaves the packet age threshold alone", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{packet_age_threshold: @old_threshold})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assert view_assigns(view).packet_age_threshold == @old_threshold
+    end
+  end
+
+  describe "Index.handle_params/3 zoom change" do
+    @sentinel_bounds %{north: 1.0, south: 0.0, east: 1.0, west: 0.0}
+
+    test "a ready map re-derives its bounds from the URL's center and zoom", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{map_ready: true, map_bounds: @sentinel_bounds, map_zoom: 5})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assert view_assigns(view).map_bounds == State.initial_bounds(%{lat: 41.0, lng: -97.0}, 8)
+    end
+
+    test "a ready map keeps its bounds when only the center moves", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{map_ready: true, map_bounds: @sentinel_bounds, map_zoom: 8})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assert view_assigns(view).map_bounds == @sentinel_bounds
+    end
+
+    test "a map that is not ready keeps its bounds when the zoom changes", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, %{map_ready: false, map_bounds: @sentinel_bounds, map_zoom: 5})
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      assert view_assigns(view).map_bounds == @sentinel_bounds
+    end
+  end
+
+  describe "Index.handle_params/3 pushes to the map" do
+    defp ready_view_at(conn, lat, lng, zoom) do
+      {:ok, view, _html} = live(conn, "/?lat=#{lat}&lng=#{lng}&z=#{zoom}", on_error: :warn)
+      put_view_assigns(view, %{map_ready: true})
+      view
+    end
+
+    test "an unchanged center, zoom and trail push nothing", %{conn: conn} do
+      view = ready_view_at(conn, 41.0, -97.0, 8)
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8")
+
+      refute_push_event(view, "zoom_to_location", %{})
+      refute_push_event(view, "update_trail_duration", %{})
+    end
+
+    test "a latitude change alone recenters the map and resends the trail duration", %{conn: conn} do
+      view = ready_view_at(conn, 41.0, -97.0, 8)
+
+      render_patch(view, "/?lat=42.0&lng=-97.0&z=8")
+
+      assert_push_event(view, "zoom_to_location", %{lat: 42.0, lng: -97.0, zoom: 8})
+      assert_push_event(view, "update_trail_duration", %{duration_hours: 1})
+    end
+
+    test "a longitude change alone recenters the map", %{conn: conn} do
+      view = ready_view_at(conn, 41.0, -97.0, 8)
+
+      render_patch(view, "/?lat=41.0&lng=-96.0&z=8")
+
+      assert_push_event(view, "zoom_to_location", %{lat: 41.0, lng: -96.0, zoom: 8})
+      assert_push_event(view, "update_trail_duration", %{duration_hours: 1})
+    end
+
+    test "a zoom change alone recenters the map", %{conn: conn} do
+      view = ready_view_at(conn, 41.0, -97.0, 8)
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=9")
+
+      assert_push_event(view, "zoom_to_location", %{lat: 41.0, lng: -97.0, zoom: 9})
+      assert_push_event(view, "update_trail_duration", %{duration_hours: 1})
+    end
+
+    test "a trail change alone resends the duration without recentering", %{conn: conn} do
+      view = ready_view_at(conn, 41.0, -97.0, 8)
+
+      render_patch(view, "/?lat=41.0&lng=-97.0&z=8&trail=6")
+
+      assert_push_event(view, "update_trail_duration", %{duration_hours: 6})
+      refute_push_event(view, "zoom_to_location", %{})
+    end
+
+    test "a map that is not ready is not pushed to", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?lat=41.0&lng=-97.0&z=8", on_error: :warn)
+      put_view_assigns(view, %{map_ready: false})
+
+      render_patch(view, "/?lat=42.0&lng=-96.0&z=9&trail=6")
+
+      refute_push_event(view, "zoom_to_location", %{})
+      refute_push_event(view, "update_trail_duration", %{})
+    end
+  end
+
+  describe "Index.handle_params/3 historical reload" do
+    @loaded_bounds %{north: 34.0, south: 32.0, east: -95.0, west: -97.0}
+
+    defp reload_generation_after_patch(conn, assigns, path) do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      put_view_assigns(view, Map.merge(%{map_bounds: @loaded_bounds, loading_generation: 10}, assigns))
+
+      render_patch(view, path)
+      # The reload is a message the view sends itself; render/1 returns after it ran.
+      _ = render(view)
+
+      view_assigns(view).loading_generation
+    end
+
+    test "a changed history window reloads once on a ready map", %{conn: conn} do
+      assert reload_generation_after_patch(conn, %{map_ready: true, historical_hours: "1"}, "/?hist=6") == 11
+    end
+
+    test "an unchanged history window does not reload", %{conn: conn} do
+      assert reload_generation_after_patch(conn, %{map_ready: true, historical_hours: "6"}, "/?hist=6") == 10
+    end
+
+    test "a changed history window does not reload before the map is ready", %{conn: conn} do
+      assert reload_generation_after_patch(conn, %{map_ready: false, historical_hours: "1"}, "/?hist=6") == 10
+    end
+  end
+
+  describe "Index tracked callsign from the URL" do
+    test "the call query param is tracked, trimmed and upcased", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?call=k5abc-1", on_error: :warn)
+
+      assert view_assigns(view).tracked_callsign == "K5ABC-1"
+    end
+
+    test "the path callsign wins over the call query param", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/K5ABC-1?call=W5XYZ-2", on_error: :warn)
+
+      assert view_assigns(view).tracked_callsign == "K5ABC-1"
+    end
+
+    test "an unroutable callsign is dropped", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/?call=W5ABC/M", on_error: :warn)
+
+      assert view_assigns(view).tracked_callsign == ""
+    end
+
+    test "a patch to the same callsign pushes no tracking events", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/K5ABC-1", on_error: :warn)
+
+      render_patch(view, "/K5ABC-1?trail=6")
+
+      refute_push_event(view, "set_tracked_callsign", %{})
+      refute_push_event(view, "clear_trail_line", %{})
+    end
+
+    test "a patch to another callsign switches tracking and clears the trail line", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/K5ABC-1", on_error: :warn)
+
+      render_patch(view, "/W5XYZ-2?trail=6")
+
+      assert view_assigns(view).tracked_callsign == "W5XYZ-2"
+      assert_push_event(view, "set_tracked_callsign", %{callsign: "W5XYZ-2"})
+      assert_push_event(view, "clear_trail_line", %{})
+    end
+
+    test "a patch back to the bare map clears tracking", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/K5ABC-1", on_error: :warn)
+
+      render_patch(view, "/")
+
+      assert view_assigns(view).tracked_callsign == ""
+      assert_push_event(view, "set_tracked_callsign", %{callsign: ""})
+      assert_push_event(view, "clear_trail_line", %{})
+    end
+
+    test "a patch to a station with a position centers on it at zoom 12", %{conn: conn} do
+      packet_fixture(%{sender: "CNTR-1", lat: 35.5, lon: -97.25, received_at: DateTime.utc_now()})
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_patch(view, "/CNTR-1")
+
+      assigns = view_assigns(view)
+      assert assigns.tracked_callsign == "CNTR-1"
+      assert assigns.map_center == %{lat: 35.5, lng: -97.25}
+      assert assigns.map_zoom == 12
+    end
+
+    test "explicit coordinates in the URL win over the station's position", %{conn: conn} do
+      packet_fixture(%{sender: "CNTR-2", lat: 35.5, lon: -97.25, received_at: DateTime.utc_now()})
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      render_patch(view, "/CNTR-2?lat=41.0&lng=-97.0&z=8")
+
+      assigns = view_assigns(view)
+      assert assigns.map_center == %{lat: 41.0, lng: -97.0}
+      assert assigns.map_zoom == 8
+    end
+
+    test "a station with no packets leaves the map where it was", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+      before = view_assigns(view)
+
+      render_patch(view, "/NOPKT-1")
+
+      assigns = view_assigns(view)
+      assert assigns.map_center == before.map_center
+      assert assigns.map_zoom == before.map_zoom
+    end
+  end
+
+  describe "Index.handle_info/2 {:drain_connections, percent}" do
+    defp seeded_draw(seed, expected) do
+      :rand.seed(:exsss, {seed, seed, seed})
+      assert :rand.uniform(100) == expected
+      :rand.seed(:exsss, {seed, seed, seed})
+    end
+
+    test "a draw of exactly the percent still drains" do
+      seeded_draw(9, 100)
+
+      assert {:noreply, socket} = Index.handle_info({:drain_connections, 100}, bare_socket(%{}))
+
+      assert socket.assigns.flash["info"] == "Server load balancing in progress. Reconnecting..."
+      assert [["reconnect", %{delay: delay}]] = socket.private.live_temp.push_events
+      assert delay in 1..5000
+    end
+
+    test "a draw below the percent drains" do
+      seeded_draw(141, 1)
+
+      assert {:noreply, socket} = Index.handle_info({:drain_connections, 100}, bare_socket(%{}))
+
+      assert socket.assigns.flash["info"] == "Server load balancing in progress. Reconnecting..."
+    end
+
+    test "a percent of zero never drains" do
+      assert {:noreply, socket} = Index.handle_info({:drain_connections, 0}, bare_socket(%{}))
+
+      assert socket.assigns.flash == %{}
+      refute Map.has_key?(socket.private.live_temp, :push_events)
+    end
+  end
+
+  describe "Index.handle_info/2 {:load_rf_path_station_packets, stations}" do
+    test "pushes markers for stations that have a packet", %{conn: conn} do
+      packet_fixture(%{sender: "RFPATH-1", lat: 35.5, lon: -97.25, received_at: DateTime.utc_now()})
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      send(view.pid, {:load_rf_path_station_packets, ["RFPATH-1"]})
+
+      assert_push_event(view, "add_markers", %{markers: [%{"callsign" => "RFPATH-1"}]}, 1_000)
+    end
+
+    test "pushes nothing when no station has a packet", %{conn: conn} do
+      {:ok, view, _html} = live(conn, "/", on_error: :warn)
+
+      send(view.pid, {:load_rf_path_station_packets, ["NOPKT-9"]})
+      _ = render(view)
+
+      refute_push_event(view, "add_markers", %{})
+    end
+  end
+
+  describe "Index.handle_info/2 {:load_historical_batch, offset, generation}" do
+    setup do
+      socket =
+        bare_socket(%{
+          loading_generation: 5,
+          historical_loading: true,
+          loading_batch: 0,
+          total_batches: 7,
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 12,
+          tracked_callsign: "",
+          historical_hours: "1"
+        })
+
+      %{socket: socket}
+    end
+
+    test "the current generation loads the batch", %{socket: socket} do
+      # An offset far past the packet budget finishes loading without a query.
+      assert {:noreply, loaded} = Index.handle_info({:load_historical_batch, 100_000, 5}, socket)
+
+      assert loaded.assigns.historical_loading == false
+      assert loaded.assigns.loading_batch == 7
+    end
+
+    test "a stale generation is ignored", %{socket: socket} do
+      assert {:noreply, ^socket} = Index.handle_info({:load_historical_batch, 100_000, 4}, socket)
+    end
+  end
+
+  describe "Index.handle_info/2 {:historical_loading_timeout, generation}" do
+    defp timeout_socket(overrides) do
+      bare_socket(
+        Map.merge(%{loading_generation: 3, historical_loading: true, loading_batch: 0, total_batches: 4}, overrides)
+      )
+    end
+
+    test "the current generation still loading is forced to completion" do
+      log =
+        capture_log(fn ->
+          assert {:noreply, socket} = Index.handle_info({:historical_loading_timeout, 3}, timeout_socket(%{}))
+
+          assert socket.assigns.historical_loading == false
+          assert socket.assigns.loading_batch == 4
+        end)
+
+      assert log =~ "Historical loading timeout reached, forcing completion"
+    end
+
+    test "a missing batch total completes at batch 1" do
+      assert {:noreply, socket} =
+               Index.handle_info({:historical_loading_timeout, 3}, timeout_socket(%{total_batches: nil}))
+
+      assert socket.assigns.loading_batch == 1
+    end
+
+    test "a stale generation is ignored even while loading" do
+      socket = timeout_socket(%{})
+
+      assert {:noreply, ^socket} = Index.handle_info({:historical_loading_timeout, 2}, socket)
+    end
+
+    test "the current generation that already finished is ignored" do
+      socket = timeout_socket(%{historical_loading: false})
+
+      assert {:noreply, ^socket} = Index.handle_info({:historical_loading_timeout, 3}, socket)
+    end
+  end
+
+  describe "Index.handle_info/2 :cleanup_old_packets" do
+    test "cancels the pending timer and schedules a fresh one" do
+      old_timer = Process.send_after(self(), :never_delivered, 60_000)
+
+      socket = bare_socket(%{cleanup_timer: old_timer, trail_duration: "1", visible_packets: %{}})
+
+      assert {:noreply, cleaned} = Index.handle_info(:cleanup_old_packets, socket)
+
+      assert Process.read_timer(old_timer) == false
+      new_timer = cleaned.assigns.cleanup_timer
+      assert new_timer != old_timer
+      assert is_integer(Process.read_timer(new_timer))
+      _ = Process.cancel_timer(new_timer)
+    end
+  end
+
+  describe "Index.handle_info/2 :reload_historical_packets" do
+    setup do
+      Mox.stub(Aprsme.PacketsMock, :get_recent_packets, fn _opts -> [] end)
+
+      %{
+        assigns: %{
+          map_ready: true,
+          map_bounds: %{north: 34.0, south: 32.0, east: -95.0, west: -97.0},
+          map_zoom: 10,
+          loading_generation: 10,
+          pending_batch_tasks: [],
+          tracked_callsign: "",
+          historical_hours: "1",
+          historical_loading: false,
+          loading_batch: 0,
+          total_batches: 1,
+          historical_cursor: nil
+        }
+      }
+    end
+
+    test "a ready map with bounds restarts historical loading", %{assigns: assigns} do
+      assert {:noreply, socket} = Index.handle_info(:reload_historical_packets, bare_socket(assigns))
+
+      assert socket.assigns.loading_generation == 11
+    end
+
+    test "a map that is not ready does nothing", %{assigns: assigns} do
+      socket = bare_socket(%{assigns | map_ready: false})
+
+      assert {:noreply, ^socket} = Index.handle_info(:reload_historical_packets, socket)
+    end
+
+    test "a ready map without bounds does nothing", %{assigns: assigns} do
+      socket = bare_socket(%{assigns | map_bounds: nil})
+
+      assert {:noreply, ^socket} = Index.handle_info(:reload_historical_packets, socket)
+    end
+
+    test "logs why it skipped", %{assigns: assigns} do
+      socket = bare_socket(%{assigns | map_ready: false})
+
+      log = capture_log([level: :debug], fn -> Index.handle_info(:reload_historical_packets, socket) end)
+
+      assert log =~ "handle_reload_historical_packets called"
+      assert log =~ "Skipping historical reload"
     end
   end
 end

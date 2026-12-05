@@ -28,6 +28,15 @@ defmodule AprsmeWeb.MapLive.NavigationTest do
       assert {%{lat: _, lng: _}, _zoom, true} = Navigation.determine_map_location(%{}, session)
     end
 
+    test "geolocation with only one numeric coordinate is ignored" do
+      lat_only = %{"ip_geolocation" => %{"lat" => 45.5, "lng" => "nope"}}
+      lng_only = %{"ip_geolocation" => %{"lat" => "nope", "lng" => -122.6}}
+      {default_center, default_zoom, true} = Navigation.determine_map_location(%{}, %{})
+
+      assert Navigation.determine_map_location(%{}, lat_only) == {default_center, default_zoom, true}
+      assert Navigation.determine_map_location(%{}, lng_only) == {default_center, default_zoom, true}
+    end
+
     test "URL params win even with malformed geolocation" do
       session = %{"ip_geolocation" => %{"lat" => "oops", "lng" => "oops"}}
       params = %{"lat" => "10.0"}
