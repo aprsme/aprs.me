@@ -102,6 +102,21 @@ defmodule Aprsme.PacketTest do
       assert result.data["telemetry_vals"] == [0, 0, 0, 13, 0]
     end
 
+    test "prefers telemetry from data_extended over top-level telemetry" do
+      attrs = %{
+        sender: "TEST",
+        data_type: "telemetry",
+        telemetry: %{seq: 1, vals: [1, 2], bits: "00000001"},
+        data_extended: %{telemetry: %{seq: 99, vals: [9, 9], bits: "11111111"}}
+      }
+
+      result = Packet.extract_additional_data(attrs, "test_packet")
+
+      assert result.data["telemetry_seq"] == 99
+      assert result.data["telemetry_vals"] == [9, 9]
+      assert result.data["telemetry_bits"] == "11111111"
+    end
+
     test "handles missing telemetry data" do
       attrs = %{
         sender: "TEST",
@@ -374,6 +389,43 @@ defmodule Aprsme.PacketTest do
 
       result = Packet.extract_additional_data(attrs, "test_packet")
       assert is_nil(result[:comment])
+    end
+  end
+
+  describe "extract_additional_data/2 data map merging" do
+    test "keeps keys already present in the attrs data map" do
+      attrs = %{
+        sender: "TEST",
+        data_type: "telemetry",
+        data: %{"existing" => 1},
+        telemetry: %{seq: 3, vals: [1, 2]}
+      }
+
+      result = Packet.extract_additional_data(attrs, "test_packet")
+
+      assert result.data["existing"] == 1
+      assert result.data["telemetry_seq"] == 3
+    end
+
+    test "treats a nil attrs data map as empty" do
+      attrs = %{sender: "TEST", data_type: "telemetry", data: nil, telemetry: %{seq: 3, vals: [1, 2]}}
+
+      result = Packet.extract_additional_data(attrs, "test_packet")
+
+      assert result.data == %{"telemetry_seq" => 3, "telemetry_vals" => [1, 2]}
+    end
+
+    test "reads fields from a nested data_extended map" do
+      attrs = %{
+        sender: "TEST",
+        data_type: "telemetry",
+        data_extended: %{data_extended: %{telemetry: %{seq: 7, vals: [4, 5]}}}
+      }
+
+      result = Packet.extract_additional_data(attrs, "test_packet")
+
+      assert result.data["telemetry_seq"] == 7
+      assert result.data["telemetry_vals"] == [4, 5]
     end
   end
 

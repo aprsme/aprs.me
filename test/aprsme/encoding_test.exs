@@ -54,6 +54,24 @@ defmodule Aprsme.EncodingTest do
     end
   end
 
+  describe "sanitize_string/1 strings made only of control characters" do
+    test "strips a lone low control character" do
+      assert Encoding.sanitize_string(<<1>>) == ""
+    end
+
+    test "strips a lone DEL character" do
+      assert Encoding.sanitize_string(<<127>>) == ""
+    end
+
+    test "strips a lone C1 control character encoded as UTF-8" do
+      assert Encoding.sanitize_string("\u0090") == ""
+    end
+
+    test "keeps tilde, the last printable ASCII character" do
+      assert Encoding.sanitize_string("~") == "~"
+    end
+  end
+
   describe "sanitize_string/1 C1 control range (128-159)" do
     test "latin1 bytes 128-159 become replacement characters instead of being silently deleted" do
       input = <<72, 101, 108, 108, 111, 130>>
@@ -135,6 +153,16 @@ defmodule Aprsme.EncodingTest do
     test "returns nil for out-of-range float" do
       assert is_nil(Encoding.to_float_safe("9.1e15"))
       assert is_nil(Encoding.to_float_safe("-9.1e15"))
+    end
+
+    test "returns nil at exactly the lower and upper bounds" do
+      assert is_nil(Encoding.to_float_safe("-9000000000000000.0"))
+      assert is_nil(Encoding.to_float_safe("9000000000000000.0"))
+    end
+
+    test "returns value just inside the bounds" do
+      assert {:ok, -8_999_999_999_999_998.0} = Encoding.to_float_safe("-8999999999999998.0")
+      assert {:ok, 8_999_999_999_999_998.0} = Encoding.to_float_safe("8999999999999998.0")
     end
 
     test "returns value for in-range float" do

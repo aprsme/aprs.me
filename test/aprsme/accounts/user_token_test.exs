@@ -78,6 +78,28 @@ defmodule Aprsme.Accounts.UserTokenTest do
       assert Repo.one(query).id == user.id
     end
 
+    test "finds no user once the account email differs from the address the token was sent to" do
+      user = user_fixture()
+      {encoded, user_token} = UserToken.build_email_token(user, "confirm")
+      Repo.insert!(user_token)
+
+      {1, _} =
+        Repo.update_all(from(u in Aprsme.Accounts.User, where: u.id == ^user.id), set: [email: unique_user_email()])
+
+      {:ok, query} = UserToken.verify_email_token_query(encoded, "confirm")
+      assert Repo.one(query) == nil
+    end
+
+    test "confirm tokens are valid for 7 days and not 8" do
+      assert Repo.one(email_token_query("confirm", 6)).id
+      assert Repo.one(email_token_query("confirm", 8)) == nil
+    end
+
+    test "reset_password tokens are valid for 1 day and not 2" do
+      assert Repo.one(email_token_query("reset_password", 0)).id
+      assert Repo.one(email_token_query("reset_password", 2)) == nil
+    end
+
     test "returns a query matching no user for a valid-looking but unknown token" do
       # Randomly-generated encoded token that doesn't exist in the DB.
       encoded = 32 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
@@ -101,6 +123,13 @@ defmodule Aprsme.Accounts.UserTokenTest do
       # verify_change_email_token_query doesn't select :user, it selects tokens.
       token_row = Repo.one(query)
       assert %_{context: "change:new@example.com"} = token_row
+    end
+  end
+
+  describe "verify_change_email_token_query/2 expiry" do
+    test "change tokens are valid for 7 days and not 8" do
+      assert Repo.one(change_token_query(6))
+      assert Repo.one(change_token_query(8)) == nil
     end
   end
 
@@ -151,5 +180,29 @@ defmodule Aprsme.Accounts.UserTokenTest do
     test "with an unmatched context returns empty", %{user: user} do
       assert user |> UserToken.user_and_contexts_query(["reset_password"]) |> Repo.all() == []
     end
+  end
+
+  # Inserts a token for a fresh user, ages it by `age_days`, and returns the verify query.
+  defp email_token_query(context, age_days) do
+    user = user_fixture()
+    {encoded, user_token} = UserToken.build_email_token(user, context)
+    age_token(Repo.insert!(user_token), age_days)
+
+    {:ok, query} = UserToken.verify_email_token_query(encoded, context)
+    query
+  end
+
+  defp change_token_query(age_days) do
+    user = user_fixture()
+    {encoded, user_token} = UserToken.build_email_token(user, "change:new@example.com")
+    age_token(Repo.insert!(user_token), age_days)
+
+    {:ok, query} = UserToken.verify_change_email_token_query(encoded, "change:new@example.com")
+    query
+  end
+
+  defp age_token(%UserToken{id: id}, age_days) do
+    inserted_at = DateTime.utc_now() |> DateTime.shift(second: -age_days * 86_400 - 60) |> DateTime.to_naive()
+    {1, _} = Repo.update_all(from(t in UserToken, where: t.id == ^id), set: [inserted_at: inserted_at])
   end
 end

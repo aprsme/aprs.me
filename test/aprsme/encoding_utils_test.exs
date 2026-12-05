@@ -112,6 +112,23 @@ defmodule Aprsme.EncodingUtilsTest do
       assert result.data_extended.latitude == packet.data_extended.latitude
     end
 
+    test "passes a struct data_extended through unchanged" do
+      date = ~D[2024-01-01]
+
+      assert EncodingUtils.sanitize_packet(%{data_extended: date}).data_extended == date
+    end
+
+    test "passes a non-map data_extended through unchanged" do
+      assert EncodingUtils.sanitize_packet(%{data_extended: "raw"}).data_extended == "raw"
+      assert EncodingUtils.sanitize_packet(%{data_extended: [1, 2]}).data_extended == [1, 2]
+    end
+
+    test "sanitizes string values in a generic data_extended map without a comment" do
+      result = EncodingUtils.sanitize_packet(%{data_extended: %{note: <<0, 65, 66>>, count: 3}})
+
+      assert result.data_extended == %{note: "AB", count: 3}
+    end
+
     test "passes non-string values through unchanged" do
       data = %{some_field: "value", number: 42}
       assert EncodingUtils.sanitize_packet(%{data_extended: data}).data_extended == data
@@ -134,6 +151,11 @@ defmodule Aprsme.EncodingUtilsTest do
     test "returns nil for out-of-range integer" do
       assert is_nil(EncodingUtils.to_float(10_000_000_000_000_000))
       assert is_nil(EncodingUtils.to_float(-10_000_000_000_000_000))
+    end
+
+    test "accepts integers exactly at the inclusive bounds" do
+      assert EncodingUtils.to_float(-9_000_000_000_000_000) == -9.0e15
+      assert EncodingUtils.to_float(9_000_000_000_000_000) == 9.0e15
     end
 
     test "converts valid string to float" do

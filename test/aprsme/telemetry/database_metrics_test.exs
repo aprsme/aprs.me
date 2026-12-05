@@ -53,6 +53,16 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
     end
   end
 
+  describe "collect_pgbouncer_metrics/0 configuration" do
+    test "raises when :pgbouncer_metrics_enabled is not configured" do
+      original = Application.get_env(:aprsme, :database_metrics)
+      Application.put_env(:aprsme, :database_metrics, [])
+      on_exit(fn -> Application.put_env(:aprsme, :database_metrics, original) end)
+
+      assert_raise KeyError, fn -> DatabaseMetrics.collect_pgbouncer_metrics() end
+    end
+  end
+
   describe "collect_db_pool_metrics/0 when Repo is not running" do
     test "emits unavailable metrics when no Repo is registered" do
       # Stop the Repo for this test — we need to restart it afterward to avoid
@@ -99,6 +109,16 @@ defmodule Aprsme.Telemetry.DatabaseMetricsTest do
       # Values should always be plain numbers, not Decimals.
       assert_receive {:telemetry, [:aprsme, :postgres, :packets_table], measurements, _}, 2_000
       Enum.each(measurements, fn {_k, v} -> assert is_number(v) end)
+    end
+  end
+
+  describe "collect_postgres_metrics/0 return value outside :test env" do
+    test "returns :ok on a primary database, where there is no replication lag to report" do
+      original = Application.get_env(:aprsme, :env)
+      Application.put_env(:aprsme, :env, :prod)
+      on_exit(fn -> Application.put_env(:aprsme, :env, original) end)
+
+      assert DatabaseMetrics.collect_postgres_metrics() == :ok
     end
   end
 

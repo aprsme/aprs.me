@@ -136,6 +136,35 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
+  describe "authenticate_user/3 guards and delay" do
+    test "rejects a non-binary password" do
+      assert_raise FunctionClauseError, ~r/authenticate_user\/3/, fn ->
+        Accounts.authenticate_user("someone@example.com", unset(), unique_ip())
+      end
+    end
+
+    test "rejects a non-binary email" do
+      assert_raise FunctionClauseError, ~r/authenticate_user\/3/, fn ->
+        Accounts.authenticate_user(unset(), "password", unique_ip())
+      end
+    end
+
+    test "waits the progressive delay after a failed attempt" do
+      previous = Application.get_env(:aprsme, :login_delay_step_ms)
+      Application.put_env(:aprsme, :login_delay_step_ms, 100)
+
+      on_exit(fn -> Application.put_env(:aprsme, :login_delay_step_ms, previous) end)
+
+      user = user_fixture()
+      started = System.monotonic_time(:millisecond)
+
+      assert {:error, :invalid_credentials} = Accounts.authenticate_user(user.email, "wrong-password-123", unique_ip())
+
+      # One recorded failure at 100 ms per failure.
+      assert System.monotonic_time(:millisecond) - started >= 100
+    end
+  end
+
   describe "register_user/1" do
     test "inserts a new user with valid attrs" do
       attrs = valid_user_attributes()
@@ -439,6 +468,22 @@ defmodule Aprsme.AccountsTest do
       assert {:ok, _} = Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W8NEW"}, ip)
     end
 
+    test "a failure that is not a wrong current password releases the budget instead of backing off" do
+      user = user_fixture()
+      ip = unique_ip()
+
+      # More invalid-callsign attempts than the 10-per-window budget: each one proved the
+      # password, so none of them may leave a failure behind.
+      for _ <- 1..12 do
+        assert {:error, %Ecto.Changeset{} = changeset} =
+                 Accounts.update_user_callsign(user, valid_user_password(), %{callsign: ""}, ip)
+
+        refute Keyword.has_key?(changeset.errors, :current_password)
+      end
+
+      assert {:ok, _} = Accounts.update_user_callsign(user, valid_user_password(), %{callsign: "W9NEW"}, ip)
+    end
+
     test "credential_attempt_allowed?/2 reports the same budget without consuming it" do
       user = user_fixture()
       ip = unique_ip()
@@ -504,7 +549,37 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
+  describe "confirmation token settlement" do
+    test "delivering a confirmation keeps the user's other tokens and other users' confirmation tokens" do
+      user = unconfirmed_user_fixture()
+      other = unconfirmed_user_fixture()
+
+      {_encoded, reset_token} = UserToken.build_email_token(user, "reset_password")
+      reset_token = Repo.insert!(reset_token)
+      {_encoded, other_token} = UserToken.build_email_token(other, "confirm")
+      other_token = Repo.insert!(other_token)
+
+      assert {:ok, _} = Accounts.deliver_user_confirmation_instructions(user, &confirmation_url/1)
+
+      assert Repo.get(UserToken, reset_token.id)
+      assert Repo.get(UserToken, other_token.id)
+      assert [_only] = Repo.all(confirm_tokens(user))
+    end
+  end
+
   describe "resend_confirmation_instructions/3" do
+    test "rejects a non-function url builder" do
+      assert_raise FunctionClauseError, ~r/resend_confirmation_instructions\/3/, fn ->
+        Accounts.resend_confirmation_instructions("nobody@example.com", unique_ip(), unset())
+      end
+    end
+
+    test "rejects a non-binary email" do
+      assert_raise FunctionClauseError, ~r/resend_confirmation_instructions\/3/, fn ->
+        Accounts.resend_confirmation_instructions(unset(), unique_ip(), &confirmation_url/1)
+      end
+    end
+
     test "mints a single confirmation token for an unconfirmed account" do
       user = unconfirmed_user_fixture()
 
@@ -685,6 +760,27 @@ defmodule Aprsme.AccountsTest do
   end
 
   describe "request_password_reset/3" do
+    test "rejects a non-function url builder" do
+      assert_raise FunctionClauseError, ~r/request_password_reset\/3/, fn ->
+        Accounts.request_password_reset("nobody@example.com", unique_ip(), unset())
+      end
+    end
+
+    test "rejects a non-binary email" do
+      assert_raise FunctionClauseError, ~r/request_password_reset\/3/, fn ->
+        Accounts.request_password_reset(unset(), unique_ip(), &reset_url/1)
+      end
+    end
+
+    test "mails the reset instructions to a registered address" do
+      user = user_fixture()
+      address = user.email
+
+      assert :ok = Accounts.request_password_reset(address, unique_ip(), &reset_url/1)
+
+      assert_receive {:email, %Swoosh.Email{to: [{_, ^address}]}}, 1_000
+    end
+
     test "reports :ok and replaces the outstanding reset token" do
       user = user_fixture()
 
@@ -890,6 +986,34 @@ defmodule Aprsme.AccountsTest do
       assert Repo.get(User, stale.id)
     end
 
+    test "deletes an old account whose only recent token is not a confirmation token" do
+      stale = unconfirmed_user_fixture()
+      age_user(stale, UserToken.confirm_validity_in_days() + 1)
+
+      {_encoded, reset_token} = UserToken.build_email_token(stale, "reset_password")
+      Repo.insert!(reset_token)
+
+      assert Accounts.purge_unconfirmed_users() == 1
+      refute Repo.get(User, stale.id)
+    end
+
+    test "deletes an old account whose confirmation token is past the window" do
+      stale = unconfirmed_user_fixture()
+      age_user(stale, UserToken.confirm_validity_in_days() + 1)
+
+      {_encoded, old_token} = UserToken.build_email_token(stale, "confirm")
+      old_token = Repo.insert!(old_token)
+      old = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() + 1))
+
+      {1, _} =
+        Repo.update_all(from(t in UserToken, where: t.id == ^old_token.id),
+          set: [inserted_at: DateTime.truncate(old, :second)]
+        )
+
+      assert Accounts.purge_unconfirmed_users() == 1
+      refute Repo.get(User, stale.id)
+    end
+
     test "deletes an account older than twice the window even with a refreshed token" do
       hoarder = unconfirmed_user_fixture()
       old = DateTime.shift(DateTime.utc_now(), day: -(UserToken.confirm_validity_in_days() * 2 + 1))
@@ -917,6 +1041,13 @@ defmodule Aprsme.AccountsTest do
     end
   end
 
+  defp age_user(user, days) do
+    old = DateTime.shift(DateTime.utc_now(), day: -days)
+
+    {1, _} =
+      Repo.update_all(from(u in User, where: u.id == ^user.id), set: [inserted_at: DateTime.truncate(old, :second)])
+  end
+
   defp confirmation_url(token), do: "https://aprs.me/users/confirm/#{token}"
 
   defp reset_tokens(user) do
@@ -924,4 +1055,7 @@ defmodule Aprsme.AccountsTest do
   end
 
   defp reset_url(token), do: "https://aprs.me/users/reset_password/#{token}"
+
+  # A value the type checker cannot prove is nil, for exercising guard clauses with bad input.
+  defp unset, do: Process.get(:__never_set__)
 end

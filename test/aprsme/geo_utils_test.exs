@@ -36,6 +36,16 @@ defmodule Aprsme.GeoUtilsTest do
     end
   end
 
+  describe "bogus_position?/2 with unusable coordinates" do
+    test "is false when the latitude is not a number" do
+      refute GeoUtils.bogus_position?(nil, 0.0)
+    end
+
+    test "is false when the longitude is not a number" do
+      refute GeoUtils.bogus_position?(0.0, nil)
+    end
+  end
+
   describe "haversine_distance/4" do
     test "calculates zero distance for same point" do
       assert GeoUtils.haversine_distance(33.16961, -96.4921, 33.16961, -96.4921) == 0.0
@@ -109,6 +119,42 @@ defmodule Aprsme.GeoUtilsTest do
       refute GeoUtils.significant_movement?(33.16961, nil, 33.16962, -96.4921)
       refute GeoUtils.significant_movement?(33.16961, -96.4921, nil, -96.4921)
       refute GeoUtils.significant_movement?(33.16961, -96.4921, 33.16962, nil)
+    end
+  end
+
+  describe "significant_movement?/5 at the threshold" do
+    test "is false when the distance equals the threshold" do
+      refute GeoUtils.significant_movement?(33.0, -96.0, 33.0, -96.0, 0)
+    end
+  end
+
+  describe "radius_envelope/3 exact box" do
+    test "returns a symmetric box around the centre when it stays inside the longitude range" do
+      {west, south, east, north} = GeoUtils.radius_envelope(0.0, 10.0, 11_000)
+
+      # 11_000 m / 110_000 m per degree = 0.1 degree of latitude.
+      assert_in_delta south, -0.1, 1.0e-9
+      assert_in_delta north, 0.1, 1.0e-9
+      assert_in_delta west, 10.0 - 0.1 / :math.cos(0.1 * :math.pi() / 180), 1.0e-9
+      assert_in_delta east, 10.0 + 0.1 / :math.cos(0.1 * :math.pi() / 180), 1.0e-9
+    end
+
+    test "rejects a non-numeric latitude" do
+      assert_raise FunctionClauseError, ~r/radius_envelope\/3/, fn ->
+        GeoUtils.radius_envelope(unset(), 0.0, 1_000)
+      end
+    end
+
+    test "rejects a non-numeric longitude" do
+      assert_raise FunctionClauseError, ~r/radius_envelope\/3/, fn ->
+        GeoUtils.radius_envelope(0.0, unset(), 1_000)
+      end
+    end
+
+    test "rejects a non-numeric radius" do
+      assert_raise FunctionClauseError, ~r/radius_envelope\/3/, fn ->
+        GeoUtils.radius_envelope(0.0, 0.0, unset())
+      end
     end
   end
 
@@ -216,4 +262,7 @@ defmodule Aprsme.GeoUtilsTest do
       end
     end
   end
+
+  # A value the type checker cannot prove is nil, for exercising guard clauses with bad input.
+  defp unset, do: Process.get(:__never_set__)
 end

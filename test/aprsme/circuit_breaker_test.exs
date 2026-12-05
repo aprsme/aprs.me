@@ -73,6 +73,52 @@ defmodule Aprsme.CircuitBreakerTest do
     end
   end
 
+  describe "recovery timeout boundary" do
+    test "moves to half_open once exactly the recovery timeout has elapsed" do
+      trip(:cb_test_boundary)
+      recovery_timeout = service_state(:cb_test_boundary).recovery_timeout
+
+      :sys.replace_state(CircuitBreaker, fn services ->
+        last_failure_time = DateTime.add(DateTime.utc_now(), -recovery_timeout, :millisecond)
+        Map.update!(services, :cb_test_boundary, &Map.put(&1, :last_failure_time, last_failure_time))
+      end)
+
+      assert {:ok, :admitted} = probe(:cb_test_boundary)
+    end
+
+    test "stays open just before the recovery timeout has elapsed" do
+      trip(:cb_test_before_boundary)
+      recovery_timeout = service_state(:cb_test_before_boundary).recovery_timeout
+
+      :sys.replace_state(CircuitBreaker, fn services ->
+        last_failure_time = DateTime.add(DateTime.utc_now(), -(recovery_timeout - 5_000), :millisecond)
+        Map.update!(services, :cb_test_before_boundary, &Map.put(&1, :last_failure_time, last_failure_time))
+      end)
+
+      assert {:error, :circuit_open} = probe(:cb_test_before_boundary)
+    end
+  end
+
+  describe "opening log" do
+    test "logs the failure count and threshold on the failure that opens the circuit" do
+      attach_log_probe()
+
+      fail(:cb_test_log_open, 5)
+
+      assert_received {:circuit_breaker_log, :cb_test_log_open, opened}
+      assert opened[:failure_count] == 5
+      assert opened[:threshold] == 5
+    end
+
+    test "logs nothing while failures stay below the threshold" do
+      attach_log_probe()
+
+      fail(:cb_test_log_below, 4)
+
+      refute_received {:circuit_breaker_log, :cb_test_log_below, _}
+    end
+  end
+
   describe "call/3" do
     test "returns {:ok, result} on success" do
       assert {:ok, 42} = CircuitBreaker.call(:cb_test_call_ok, fn -> 42 end)
@@ -95,6 +141,27 @@ defmodule Aprsme.CircuitBreakerTest do
       assert service_state(:cb_test_ho_call).state == :closed
       assert service_state(:cb_test_ho_call).failure_count == 0
     end
+  end
+
+  # :logger handler callback: forwards the structured circuit_breaker metadata of
+  # "opened" warnings (the only ones carrying a failure_count) to the test process.
+  def log(%{meta: %{circuit_breaker: data}}, %{config: %{test_pid: pid}}) when is_list(data) do
+    if Keyword.has_key?(data, :failure_count) do
+      send(pid, {:circuit_breaker_log, data |> Keyword.fetch!(:service) |> to_service_atom(), data})
+    end
+
+    :ok
+  end
+
+  def log(_event, _config), do: :ok
+
+  defp to_service_atom(service) when is_atom(service), do: service
+  defp to_service_atom(service) when is_binary(service), do: String.to_existing_atom(service)
+
+  defp attach_log_probe do
+    handler_id = :"circuit_breaker_probe_#{System.unique_integer([:positive])}"
+    :ok = :logger.add_handler(handler_id, __MODULE__, %{config: %{test_pid: self()}})
+    on_exit(fn -> :logger.remove_handler(handler_id) end)
   end
 
   # The GenServer keeps one service_state struct per service name. Reading it
