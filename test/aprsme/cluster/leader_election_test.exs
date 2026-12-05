@@ -828,4 +828,179 @@ defmodule Aprsme.Cluster.LeaderElectionTest do
       assert :global.whereis_name(@election_key) == :undefined
     end
   end
+
+  describe "election scheduling (direct callbacks)" do
+    setup do
+      :global.unregister_name(@election_key)
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+
+      on_exit(fn ->
+        :global.unregister_name(@election_key)
+        Application.delete_env(:aprsme, :cluster_peer_count_override)
+        :persistent_term.put({LeaderElection, :is_leader}, false)
+      end)
+
+      :ok
+    end
+
+    test "schedules an election attempt once the deferral budget is exhausted" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+
+      state = %LeaderElection{cluster_enabled: true, election_forced: false, election_deferrals: 6}
+
+      assert {:noreply, %{election_forced: true}} = LeaderElection.handle_info(:force_election_timeout, state)
+      assert_received :attempt_election
+    end
+
+    test "keeps polling for cluster formation every 2 seconds while a peer is pending" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, 1)
+
+      state = %LeaderElection{cluster_enabled: true, election_forced: false}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:check_cluster_and_elect, state)
+      refute_received :check_cluster_and_elect
+      assert_receive :check_cluster_and_elect, 2_500
+    end
+
+    test "treats a non-integer peer count override as no peers" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, :bogus)
+
+      state = %LeaderElection{cluster_enabled: true, election_forced: false}
+
+      assert {:noreply, %{election_forced: true}} = LeaderElection.handle_info(:check_cluster_and_elect, state)
+    end
+
+    test "treats a negative peer count override as no peers" do
+      Application.put_env(:aprsme, :cluster_peer_count_override, -1)
+
+      state = %LeaderElection{cluster_enabled: true, election_forced: false}
+
+      assert {:noreply, %{election_forced: true}} = LeaderElection.handle_info(:check_cluster_and_elect, state)
+    end
+  end
+
+  describe "handle_info(:attempt_election) leadership notifications" do
+    setup do
+      :global.unregister_name(@election_key)
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+
+      on_exit(fn ->
+        :global.unregister_name(@election_key)
+        :persistent_term.put({LeaderElection, :is_leader}, false)
+      end)
+
+      :ok
+    end
+
+    test "re-confirming a registration we hold announces leadership and caches it" do
+      :persistent_term.put({LeaderElection, :is_leader}, false)
+      :global.register_name(@election_key, self())
+      this_node = node()
+
+      assert {:noreply, %{is_leader: true}} =
+               LeaderElection.handle_info(:attempt_election, %LeaderElection{is_leader: false})
+
+      assert_received {:leadership_change, ^this_node, true}
+      assert LeaderElection.leader_cached?() == true
+    end
+
+    test "re-confirming a registration while already leader announces nothing" do
+      :persistent_term.put({LeaderElection, :is_leader}, false)
+      :global.register_name(@election_key, self())
+
+      assert {:noreply, %{is_leader: true}} =
+               LeaderElection.handle_info(:attempt_election, %LeaderElection{is_leader: true})
+
+      refute_received {:leadership_change, _, _}
+      assert LeaderElection.leader_cached?() == false
+    end
+
+    test "losing the registration to another process announces the step down" do
+      other = spawn(fn -> Process.sleep(:infinity) end)
+      :global.register_name(@election_key, other)
+      :persistent_term.put({LeaderElection, :is_leader}, true)
+      this_node = node()
+
+      assert {:noreply, %{is_leader: false}} =
+               LeaderElection.handle_info(:attempt_election, %LeaderElection{is_leader: true})
+
+      assert_received {:leadership_change, ^this_node, false}
+      refute_received {:leadership_change, _, true}
+      assert LeaderElection.leader_cached?() == false
+
+      Process.exit(other, :kill)
+    end
+
+    test "a follower that stays a follower announces nothing" do
+      other = spawn(fn -> Process.sleep(:infinity) end)
+      :global.register_name(@election_key, other)
+
+      assert {:noreply, %{is_leader: false}} =
+               LeaderElection.handle_info(:attempt_election, %LeaderElection{is_leader: false})
+
+      refute_received {:leadership_change, _, _}
+
+      Process.exit(other, :kill)
+    end
+  end
+
+  describe "handle_info(:demoted)" do
+    setup do
+      Phoenix.PubSub.subscribe(Aprsme.PubSub, "cluster:leadership")
+      on_exit(fn -> :persistent_term.put({LeaderElection, :is_leader}, false) end)
+      :ok
+    end
+
+    test "a leader steps down, clears the cached flag and announces the loss" do
+      :persistent_term.put({LeaderElection, :is_leader}, true)
+      this_node = node()
+
+      assert {:noreply, %LeaderElection{is_leader: false}} =
+               LeaderElection.handle_info(:demoted, %LeaderElection{is_leader: true})
+
+      assert LeaderElection.leader_cached?() == false
+      assert_received {:leadership_change, ^this_node, false}
+      refute_received {:leadership_change, _, true}
+    end
+
+    test "a non-leader keeps its state, cached flag and stays silent" do
+      :persistent_term.put({LeaderElection, :is_leader}, true)
+      state = %LeaderElection{is_leader: false}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:demoted, state)
+
+      assert LeaderElection.leader_cached?() == true
+      refute_received {:leadership_change, _, _}
+    end
+  end
+
+  describe "handle_info(:check_leadership) re-election gating" do
+    setup do
+      :global.unregister_name(@election_key)
+      on_exit(fn -> :global.unregister_name(@election_key) end)
+      :ok
+    end
+
+    test "a leader that still holds the registration does not schedule an election" do
+      :global.register_name(@election_key, self())
+      state = %LeaderElection{is_leader: true, cluster_enabled: false}
+
+      assert {:noreply, %{is_leader: true}} = LeaderElection.handle_info(:check_leadership, state)
+      refute_received :attempt_election
+    end
+
+    test "a follower in clustered mode waits for the formation wait before electing" do
+      state = %LeaderElection{is_leader: false, cluster_enabled: true, election_forced: false}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:check_leadership, state)
+      refute_received :attempt_election
+    end
+
+    test "a follower in non-clustered mode schedules an election" do
+      state = %LeaderElection{is_leader: false, cluster_enabled: false, election_forced: false}
+
+      assert {:noreply, ^state} = LeaderElection.handle_info(:check_leadership, state)
+      assert_received :attempt_election
+    end
+  end
 end

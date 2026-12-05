@@ -1825,4 +1825,234 @@ defmodule Aprsme.IsTest do
       if new_state.keepalive_timer, do: Process.cancel_timer(new_state.keepalive_timer)
     end
   end
+
+  # Restores an application env key on exit, whether or not it was set before.
+  defp put_env_for_test(key, value) do
+    original = Application.fetch_env(:aprsme, key)
+    Application.put_env(:aprsme, key, value)
+
+    on_exit(fn ->
+      case original do
+        {:ok, previous} -> Application.put_env(:aprsme, key, previous)
+        :error -> Application.delete_env(:aprsme, key)
+      end
+    end)
+  end
+
+  # Process.send_after/3 timers cannot be inspected, and the delays under test
+  # (5 to 10 seconds) are too long to wait out, so trace the calls instead.
+  # Returns the {delay_ms, message} pairs the traced function scheduled for the
+  # calling process.
+  defp scheduled_messages(fun) do
+    me = self()
+    tracer = spawn_link(fn -> collect_send_afters([]) end)
+    :erlang.trace_pattern({:erlang, :send_after, 4}, true, [:global])
+    :erlang.trace(me, true, [:call, {:tracer, tracer}])
+
+    try do
+      fun.()
+    after
+      :erlang.trace(me, false, [:call])
+      :erlang.trace_pattern({:erlang, :send_after, 4}, false, [:global])
+    end
+
+    ref = make_ref()
+    send(tracer, {:flush, ref, me})
+    assert_receive {:flushed, ^ref, calls}
+
+    for {delay, ^me, message} <- calls, do: {delay, message}
+  end
+
+  defp collect_send_afters(acc) do
+    receive do
+      {:trace, _pid, :call, {:erlang, :send_after, [delay, dest, message, _opts]}} ->
+        collect_send_afters([{delay, dest, message} | acc])
+
+      {:trace, _pid, _tag, _data} ->
+        collect_send_afters(acc)
+
+      {:flush, ref, from} ->
+        send(from, {:flushed, ref, Enum.reverse(acc)})
+    end
+  end
+
+  describe "init/1 outside the test env" do
+    setup do
+      put_env_for_test(:disable_aprs_connection, false)
+      put_env_for_test(:env, :dev)
+      put_env_for_test(:aprs_is_server, ~c"127.0.0.1")
+      # Port 1 refuses the connection, so init takes its retry path.
+      put_env_for_test(:aprs_is_port, 1)
+      :ok
+    end
+
+    test "traps exits so shutdown runs terminate/2" do
+      capture_log(fn -> assert {:ok, _state} = Aprsme.Is.init([]) end)
+
+      assert Process.info(self(), :trap_exit) == {:trap_exit, true}
+    end
+
+    test "waits the configured init delay before connecting" do
+      put_env_for_test(:is_init_delay_ms, 100)
+      started = System.monotonic_time(:millisecond)
+
+      capture_log(fn -> assert {:ok, _state} = Aprsme.Is.init([]) end)
+
+      assert System.monotonic_time(:millisecond) - started >= 100
+    end
+
+    test "connects to the configured server when no fallback is latched" do
+      capture_log(fn -> assert {:ok, %{server: "127.0.0.1"}} = Aprsme.Is.init([]) end)
+    end
+
+    test "schedules a reconnect in 5 seconds when the first connection fails" do
+      scheduled =
+        scheduled_messages(fn ->
+          capture_log(fn -> assert {:ok, %{socket: nil}} = Aprsme.Is.init([]) end)
+        end)
+
+      assert {5000, :reconnect} in scheduled
+    end
+  end
+
+  describe "reconnect scheduling after a lost connection" do
+    test "a dropped socket schedules a reconnect in 5 seconds" do
+      state = build_state(%{socket: :fake_socket})
+
+      scheduled =
+        scheduled_messages(fn ->
+          assert {:noreply, %{socket: nil}} = Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)
+        end)
+
+      assert {5000, :reconnect} in scheduled
+    end
+
+    test "a dropped socket during shutdown schedules no reconnect" do
+      state = build_state(%{socket: :fake_socket, shutting_down: true})
+
+      scheduled =
+        scheduled_messages(fn ->
+          assert {:noreply, %{socket: nil}} = Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)
+        end)
+
+      refute Enum.any?(scheduled, fn {_delay, message} -> message == :reconnect end)
+    end
+
+    test "a dropped socket clears backpressure" do
+      state = build_state(%{socket: :fake_socket, backpressure_active: true})
+
+      assert {:noreply, %{backpressure_active: false}} = Aprsme.Is.handle_info({:tcp_closed, :fake_socket}, state)
+    end
+  end
+
+  describe "default filter resolution" do
+    test "a blank configured filter falls back to the regional default" do
+      for blank <- ["", "   ", nil] do
+        put_env_for_test(:aprs_is_default_filter, blank)
+
+        assert Aprsme.Is.get_status().filter == "r/33/-96/100"
+      end
+    end
+
+    test "a configured filter is reported as is" do
+      put_env_for_test(:aprs_is_default_filter, "r/10/20/30")
+
+      assert Aprsme.Is.get_status().filter == "r/10/20/30"
+    end
+  end
+
+  describe "disconnect_for_shutdown closes the socket" do
+    test "the open socket is closed and cleared" do
+      {client, _listen, cleanup} = loopback_socket()
+      on_exit(cleanup)
+      state = build_state(%{socket: client})
+      assert {:ok, _port} = :inet.port(client)
+
+      capture_log(fn ->
+        assert {:noreply, %{socket: nil, shutting_down: true}} = Aprsme.Is.handle_cast(:disconnect_for_shutdown, state)
+      end)
+
+      assert :inet.port(client) == {:error, :einval}
+    end
+  end
+
+  describe "incomplete line limit" do
+    test "an incomplete line of exactly 512 bytes is still buffered" do
+      {client, _listen, cleanup} = loopback_socket()
+      on_exit(cleanup)
+      state = build_state(%{socket: client})
+      line = String.duplicate("a", 512)
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, client, line}, state)
+
+        assert new_state.buffer == line
+        assert new_state.socket == client
+      end)
+    end
+
+    test "an incomplete line of 513 bytes drops the connection" do
+      {client, _listen, cleanup} = loopback_socket()
+      on_exit(cleanup)
+      state = build_state(%{socket: client})
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, client, String.duplicate("a", 513)}, state)
+
+        assert new_state.buffer == ""
+        assert new_state.socket == nil
+      end)
+    end
+  end
+
+  describe "liveness timer on framed data" do
+    test "a complete line cancels the previous liveness timer and arms a new one" do
+      old_timer = Process.send_after(self(), :old_liveness_timer, to_timeout(minute: 5))
+      state = build_state(%{socket: :fake_port, timer: old_timer})
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info({:tcp, :fake_port, "# aprsc\r\n"}, state)
+
+        assert Process.read_timer(old_timer) == false
+        assert is_reference(new_state.timer)
+        assert new_state.timer != old_timer
+        Process.cancel_timer(new_state.timer)
+      end)
+    end
+  end
+
+  describe "fallback server switch" do
+    setup do
+      put_env_for_test(:aprs_is_using_fallback, false)
+      :ok
+    end
+
+    test "switches to the fallback server after exactly 300 seconds of failures" do
+      started = DateTime.shift(DateTime.utc_now(), minute: -5)
+      state = build_state(%{socket: nil, failure_started_at: started})
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
+
+        assert new_state.server == "noam.aprs2.net"
+        assert new_state.failure_started_at == started
+      end)
+
+      assert Application.get_env(:aprsme, :aprs_is_using_fallback) == true
+    end
+
+    test "keeps the primary server before 300 seconds of failures" do
+      started = DateTime.shift(DateTime.utc_now(), second: -299)
+      state = build_state(%{socket: nil, failure_started_at: started})
+
+      capture_log(fn ->
+        assert {:noreply, new_state} = Aprsme.Is.handle_info(:reconnect, state)
+
+        assert new_state.server == "mock.aprs.test"
+        assert new_state.failure_started_at == started
+      end)
+
+      assert Application.get_env(:aprsme, :aprs_is_using_fallback) == false
+    end
+  end
 end

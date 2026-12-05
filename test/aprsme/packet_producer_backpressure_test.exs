@@ -260,6 +260,74 @@ defmodule Aprsme.PacketProducerBackpressureTest do
     end
   end
 
+  describe "monitor cleanup" do
+    defp monitored_pids do
+      {:monitors, monitors} = Process.info(self(), :monitors)
+      for {:process, pid} <- monitors, do: pid
+    end
+
+    defp spawn_monitored do
+      {pid, ref} = spawn_monitor(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(pid, :kill) end)
+      {pid, ref}
+    end
+
+    test "resetting backpressure releases the monitor on Is" do
+      {pid, ref} = spawn_monitored()
+      assert pid in monitored_pids()
+
+      state =
+        base_state(800, 300,
+          buffer: build_queue(10),
+          buffer_size: 10,
+          backpressure_active: true,
+          is_monitor_ref: ref
+        )
+
+      {:noreply, [], new_state} = PacketProducer.handle_cast(:reset_backpressure, state)
+
+      refute pid in monitored_pids()
+      assert new_state.is_monitor_ref == nil
+    end
+
+    test "draining to the low water mark releases the monitor on Is" do
+      {pid, ref} = spawn_monitored()
+      assert pid in monitored_pids()
+
+      state =
+        base_state(800, 300,
+          buffer: build_queue(305),
+          buffer_size: 305,
+          backpressure_active: true,
+          is_monitor_ref: ref
+        )
+
+      {:noreply, _events, new_state} = PacketProducer.handle_demand(5, state)
+
+      refute pid in monitored_pids()
+      assert new_state.is_monitor_ref == nil
+    end
+  end
+
+  describe "deactivation boundary" do
+    test "deactivates when the drained buffer lands exactly on the low water mark" do
+      state =
+        base_state(800, 300,
+          buffer: build_queue(305),
+          buffer_size: 305,
+          backpressure_active: true,
+          is_monitor_ref: make_ref()
+        )
+
+      {:noreply, events, new_state} = PacketProducer.handle_demand(5, state)
+
+      assert length(events) == 5
+      assert new_state.buffer_size == 300
+      assert_received {:backpressure, :deactivate}
+      assert new_state.backpressure_active == false
+    end
+  end
+
   # Helper to build a queue of N dummy packets
   defp build_queue(n) do
     Enum.reduce(1..n, :queue.new(), fn i, q ->

@@ -382,4 +382,67 @@ defmodule Aprsme.Cluster.ConnectionManagerTest do
       assert :ok = ConnectionManager.terminate(:normal, state)
     end
   end
+
+  describe "starting the APRS-IS supervisor" do
+    # Aprsme.Is refuses to start in the test env, which would make the
+    # supervisor start fail. Run it as in dev, pointed at a refused port.
+    setup do
+      overrides = [
+        env: :dev,
+        disable_aprs_connection: false,
+        aprs_is_server: ~c"127.0.0.1",
+        aprs_is_port: 1,
+        cluster_enabled: false
+      ]
+
+      originals = for {key, _value} <- overrides, do: {key, Application.fetch_env(:aprsme, key)}
+      Enum.each(overrides, fn {key, value} -> Application.put_env(:aprsme, key, value) end)
+
+      on_exit(fn ->
+        Enum.each(originals, fn
+          {key, {:ok, value}} -> Application.put_env(:aprsme, key, value)
+          {key, :error} -> Application.delete_env(:aprsme, key)
+        end)
+      end)
+
+      :ok
+    end
+
+    defp aprs_is_supervisor_children do
+      for {_id, pid, :supervisor, [Aprsme.Is.IsSupervisor]} <-
+            DynamicSupervisor.which_children(Aprsme.DynamicSupervisor),
+          is_pid(pid),
+          do: pid
+    end
+
+    test "the leader starts the connection supervisor on the initial check" do
+      {:ok, _} = LeaderElection.start_link([])
+      assert LeaderElection.leader?()
+
+      assert {:noreply, %{connection_started: true}} =
+               ConnectionManager.handle_info(:check_initial_state, %{connection_started: false})
+
+      assert [_supervisor] = aprs_is_supervisor_children()
+    end
+
+    test "a non-leader starts nothing on the initial check" do
+      state = %{connection_started: false}
+
+      assert {:noreply, ^state} = ConnectionManager.handle_info(:check_initial_state, state)
+      assert aprs_is_supervisor_children() == []
+    end
+
+    test "becoming leader starts the connection supervisor and losing leadership stops it" do
+      assert {:noreply, %{connection_started: true} = started} =
+               ConnectionManager.handle_info({:leadership_change, node(), true}, %{connection_started: false})
+
+      assert [supervisor] = aprs_is_supervisor_children()
+      assert Process.alive?(supervisor)
+
+      assert {:noreply, %{connection_started: false}} =
+               ConnectionManager.handle_info({:leadership_change, node(), false}, started)
+
+      assert aprs_is_supervisor_children() == []
+    end
+  end
 end

@@ -4,6 +4,14 @@ defmodule Aprsme.PacketIngestTest do
   alias Aprsme.PacketIngest
   alias Aprsme.PacketPipeline.BatchBuffer
 
+  # A struct that implements Access.fetch/2, like the parser's position structs.
+  defmodule FetchablePosition do
+    @moduledoc false
+    defstruct latitude: nil, longitude: nil, position: nil
+
+    def fetch(struct, key), do: Map.fetch(struct, key)
+  end
+
   describe "prepare/1" do
     test "returns {insert_attrs, broadcast_info} for a minimal valid packet" do
       packet = %{
@@ -204,6 +212,253 @@ defmodule Aprsme.PacketIngestTest do
       refute Map.has_key?(insert_attrs, :information_field)
       refute Map.has_key?(bcast.payload, :information_field)
     end
+
+    test "keeps the parser's received_at and stamps the current time when it is missing" do
+      at = ~U[2024-03-04 05:06:07Z]
+      base = %{sender: "TIME-1", data_type: "position", lat: 35.0, lon: -75.0, raw_packet: "TIME-1>APRS:t"}
+
+      assert {with_time, _} = PacketIngest.prepare(Map.put(base, :received_at, at))
+      assert with_time.received_at == at
+
+      assert {without_time, _} = PacketIngest.prepare(base)
+      assert %DateTime{} = without_time.received_at
+      assert DateTime.diff(DateTime.utc_now(), without_time.received_at, :second) in 0..5
+    end
+
+    test "truncates over-long fields to their column limits" do
+      packet = %{
+        sender: "TRUNC-1",
+        data_type: "position",
+        lat: 35.0,
+        lon: -75.0,
+        path: String.duplicate("A", 600),
+        raw_packet: "TRUNC-1>APRS:t"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert String.length(insert_attrs.path) == 500
+    end
+
+    test "stores an atom data_type as a string" do
+      packet = %{sender: "ATOM-1", data_type: :position, lat: 35.0, lon: -75.0, raw_packet: "ATOM-1>APRS:t"}
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.data_type == "position"
+      assert bcast.payload.data_type == "position"
+    end
+
+    test "a plain position packet is neither an object nor an item" do
+      packet = %{sender: "PLAIN-1", data_type: "position", lat: 35.0, lon: -75.0, raw_packet: "PLAIN-1>APRS:t"}
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      refute Map.get(insert_attrs, :is_object)
+      refute Map.get(insert_attrs, :is_item)
+    end
+
+    test "an atom-keyed data_type of object marks the packet as an object without an information_field" do
+      packet = %{sender: "OBJ-A", data_type: "object", lat: 35.0, lon: -75.0, raw_packet: "OBJ-A>APRS:o"}
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_object == true
+    end
+
+    test "a string-keyed data_type of object marks the packet as an object" do
+      packet = %{
+        "data_type" => "object",
+        sender: "OBJ-S",
+        lat: 35.0,
+        lon: -75.0,
+        raw_packet: "OBJ-S>APRS:o"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_object == true
+    end
+
+    test "an information_field starting with ; marks the packet as an object even when data_type disagrees" do
+      packet = %{
+        sender: "OBJ-I",
+        data_type: "position",
+        lat: 35.0,
+        lon: -75.0,
+        information_field: ";MYOBJECT *192200z3500.00N/07500.00W#Test",
+        raw_packet: "OBJ-I>APRS:;MYOBJECT *192200z3500.00N/07500.00W#Test"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_object == true
+      assert insert_attrs.object_name == "MYOBJECT"
+    end
+
+    test "an item packet stores its itemname as item_name" do
+      packet = %{
+        sender: "ITEM-1",
+        data_type: "item",
+        itemname: "MYITEM",
+        lat: 35.0,
+        lon: -75.0,
+        raw_packet: "ITEM-1>APRS:)MYITEM!3500.00N/07500.00W-"
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.is_item == true
+      assert insert_attrs.item_name == "MYITEM"
+      assert bcast.payload.sender == "MYITEM"
+    end
+
+    test "a string-keyed itemname is stored as item_name" do
+      packet = %{
+        "itemname" => "STRITEM",
+        sender: "ITEM-2",
+        data_type: "item",
+        lat: 35.0,
+        lon: -75.0,
+        raw_packet: "ITEM-2>APRS:)STRITEM!3500.00N/07500.00W-"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.item_name == "STRITEM"
+    end
+
+    test "has_weather in the broadcast info follows the stored weather fields" do
+      base = %{sender: "WX-1", data_type: "position", lat: 35.0, lon: -75.0, raw_packet: "WX-1>APRS:w"}
+
+      assert {_, with_weather} = PacketIngest.prepare(Map.put(base, :temperature, 72.0))
+      assert with_weather.has_weather == true
+
+      assert {_, without_weather} = PacketIngest.prepare(base)
+      assert without_weather.has_weather == false
+    end
+
+    test "routing_callsign is nil when the packet carries no sender or base callsign" do
+      assert {_, bcast} = PacketIngest.prepare(%{data_type: "position", raw_packet: "x"})
+      assert bcast.routing_callsign == nil
+
+      assert {_, empty} = PacketIngest.prepare(%{sender: "", data_type: "position", raw_packet: "x"})
+      assert empty.routing_callsign == nil
+    end
+
+    test "a half-empty data_extended position does not override the packet's own coordinates" do
+      packet = %{
+        sender: "HALF-1",
+        data_type: "position",
+        lat: 35.0,
+        lon: -75.0,
+        data_extended: %{latitude: 10.0, longitude: nil},
+        raw_packet: "HALF-1>APRS:h"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 35.0
+      assert insert_attrs.lon == -75.0
+    end
+
+    test "reads coordinates from a nested data_extended position when the top level has none" do
+      packet = %{
+        sender: "NEST-1",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %{position: %{latitude: 36.5, longitude: -96.25}},
+        raw_packet: "NEST-1>APRS:n"
+      }
+
+      assert {insert_attrs, bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 36.5
+      assert insert_attrs.lon == -96.25
+      assert insert_attrs.has_position == true
+      assert bcast.payload.latitude == 36.5
+      assert bcast.payload.longitude == -96.25
+    end
+
+    test "a nested data_extended position wins over a half-filled top level" do
+      packet = %{
+        sender: "NEST-2",
+        data_type: "position",
+        lat: 35.0,
+        lon: nil,
+        data_extended: %{position: %{latitude: 36.5, longitude: -96.25}},
+        raw_packet: "NEST-2>APRS:n"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 36.5
+      assert insert_attrs.lon == -96.25
+    end
+
+    test "reads a nested position through a struct that implements Access" do
+      packet = %{
+        sender: "STRUCT-1",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %FetchablePosition{position: %{latitude: 37.5, longitude: -97.5}},
+        raw_packet: "STRUCT-1>APRS:s"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 37.5
+      assert insert_attrs.lon == -97.5
+    end
+
+    test "a struct data_extended without Access means no position, not an invalid packet" do
+      packet = %{
+        sender: "STRUCT-2",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %URI{},
+        raw_packet: "STRUCT-2>APRS:s"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.has_position == false
+      assert insert_attrs.lat == nil
+    end
+
+    test "a top-level data_extended latitude is combined with a nested position longitude" do
+      packet = %{
+        sender: "MIX-1",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %{latitude: 36.5, position: %{longitude: -96.25}},
+        raw_packet: "MIX-1>APRS:m"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 36.5
+      assert insert_attrs.lon == -96.25
+    end
+
+    test "a top-level data_extended longitude is combined with a nested position latitude" do
+      packet = %{
+        sender: "MIX-2",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %{longitude: -96.25, position: %{latitude: 36.5}},
+        raw_packet: "MIX-2>APRS:m"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.lat == 36.5
+      assert insert_attrs.lon == -96.25
+    end
+
+    test "a data_extended with only a nested position latitude yields no position" do
+      packet = %{
+        sender: "NEST-3",
+        data_type: "position",
+        lat: nil,
+        lon: nil,
+        data_extended: %{position: %{latitude: 36.5}},
+        raw_packet: "NEST-3>APRS:n"
+      }
+
+      assert {insert_attrs, _bcast} = PacketIngest.prepare(packet)
+      assert insert_attrs.has_position == false
+    end
   end
 
   describe "classify/1" do
@@ -250,7 +505,8 @@ defmodule Aprsme.PacketIngestTest do
       result = PacketIngest.normalize_numeric_types(attrs)
 
       assert result.temperature == 72.0
-      assert result.humidity == 50.0
+      assert is_float(result.temperature)
+      assert is_float(result.humidity)
       assert result.wind_direction == 180
       assert result.course == 91
     end
@@ -274,6 +530,14 @@ defmodule Aprsme.PacketIngestTest do
 
       assert result.has_position
       assert %Geo.Point{coordinates: {-74.0, 40.7}} = result.location
+    end
+
+    test "leaves attrs untouched when only one coordinate is usable" do
+      only_lat = %{lat: 40.7, lon: "not a number"}
+      only_lon = %{lat: "not a number", lon: -74.0}
+
+      assert PacketIngest.put_location(only_lat) == only_lat
+      assert PacketIngest.put_location(only_lon) == only_lon
     end
 
     test "leaves attrs untouched without coordinates" do
