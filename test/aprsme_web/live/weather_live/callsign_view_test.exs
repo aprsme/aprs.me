@@ -367,4 +367,286 @@ defmodule AprsmeWeb.WeatherLive.CallsignViewTest do
       assert Process.alive?(lv.pid)
     end
   end
+
+  # Helpers for the "AprsmeWeb.WeatherLive.CallsignView ..." describes below.
+  # The describe titles start with the module name so that mutation testing
+  # selects this file for CallsignView mutants.
+  defp lv_assigns(lv), do: :sys.get_state(lv.pid).socket.assigns
+
+  # :sys.get_state/1 is a call that queues behind any message already sent to
+  # the LiveView, so the assigns read afterwards reflect that message.
+  defp put_lv_assigns(lv, extra) do
+    :sys.replace_state(lv.pid, fn state ->
+      %{state | socket: %{state.socket | assigns: Map.merge(state.socket.assigns, extra)}}
+    end)
+  end
+
+  defp wx_packet(callsign, minutes_ago, extra \\ %{}) do
+    base_callsign = String.replace(callsign, ~r/-\d+$/, "")
+
+    %{
+      sender: callsign,
+      base_callsign: base_callsign,
+      received_at: DateTime.shift(DateTime.utc_now(), minute: -minutes_ago),
+      raw_packet: "#{callsign}>APRS:!3300.00N/09600.00W_090/005t072 #{minutes_ago}",
+      has_weather: true,
+      has_position: true,
+      temperature: 72.5,
+      humidity: 55.0
+    }
+    |> Map.merge(extra)
+    |> packet_fixture()
+  end
+
+  describe "AprsmeWeb.WeatherLive.CallsignView mount" do
+    test "a valid callsign assigns the station, title and chart labels", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/n0call-9", on_error: :warn)
+      assigns = lv_assigns(lv)
+
+      assert assigns.callsign == "N0CALL-9"
+      assert assigns.page_title == "Weather for N0CALL-9"
+      assert assigns.weather_history_hours == 48
+      assert assigns.chart_labels.degf == "°F"
+      assert assigns.chart_labels.mph == "mph"
+    end
+
+    test "an invalid callsign assigns the empty state", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, "/weather/.*", on_error: :warn)
+      assigns = lv_assigns(lv)
+
+      assert assigns.callsign == ""
+      assert assigns.page_title == "Weather"
+      assert assigns.weather_packet == nil
+      assert assigns.weather_history == []
+      assert assigns.weather_history_json == "[]"
+      assert assigns.chart_labels == %{}
+      assert assigns.weather_table_rows == []
+      assert assigns.weather_history_hours == 48
+    end
+
+    test "a connected mount subscribes to the callsign weather topic", %{conn: conn} do
+      callsign = "WXSUB-1"
+      wx_packet(callsign, 60)
+      {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+      newer = wx_packet(callsign, 1)
+
+      :ok =
+        Phoenix.PubSub.broadcast(
+          Aprsme.PubSub,
+          "weather:#{callsign}",
+          {:weather_packet, %{received_at: newer.received_at}}
+        )
+
+      assert lv_assigns(lv).weather_packet.received_at == newer.received_at
+    end
+  end
+
+  describe "AprsmeWeb.WeatherLive.CallsignView handle_info {:weather_packet, _}" do
+    test "a newer packet refetches the latest packet, merges history and pushes the chart event", %{conn: conn} do
+      callsign = "WXUPD-1"
+      older = wx_packet(callsign, 60)
+      {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+      assert lv_assigns(lv).weather_packet.id == older.id
+
+      newer = wx_packet(callsign, 1)
+      send(lv.pid, {:weather_packet, %{received_at: newer.received_at}})
+
+      assigns = lv_assigns(lv)
+      assert assigns.weather_packet.id == newer.id
+      assert Enum.map(assigns.weather_history, & &1.id) == [newer.id, older.id]
+      assert length(assigns.weather_table_rows) == 2
+      assert_push_event(lv, "update_weather_charts", %{weather_history: json})
+      assert json == assigns.weather_history_json
+      assert length(Jason.decode!(json)) == 2
+    end
+
+    test "a message arriving with no weather packet yet always updates", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXNONE-1", on_error: :warn)
+      assert lv_assigns(lv).weather_packet == nil
+      wx_packet("WXNONE-1", 5)
+
+      send(lv.pid, {:weather_packet, %{received_at: nil}})
+
+      assert lv_assigns(lv).weather_packet.sender == "WXNONE-1"
+    end
+
+    test "history rows already held are kept when merging a refetch", %{conn: conn} do
+      callsign = "WXKEEP-1"
+      wx_packet(callsign, 60)
+      {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+
+      [held] = lv_assigns(lv).weather_history
+      ghost = %{held | id: "ghost-sample"}
+      put_lv_assigns(lv, %{weather_history: [held, ghost]})
+
+      newer = wx_packet(callsign, 1)
+      send(lv.pid, {:weather_packet, %{received_at: newer.received_at}})
+
+      ids = Enum.map(lv_assigns(lv).weather_history, & &1.id)
+      assert ids == [newer.id, held.id, "ghost-sample"]
+    end
+
+    test "an unknown message leaves the assigns untouched", %{conn: conn} do
+      callsign = "WXIGN-1"
+      wx_packet(callsign, 60)
+      {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+      before_assigns = Map.delete(lv_assigns(lv), :__changed__)
+
+      wx_packet(callsign, 1)
+      send(lv.pid, :unrelated)
+
+      assert Map.delete(lv_assigns(lv), :__changed__) == before_assigns
+    end
+  end
+
+  describe "AprsmeWeb.WeatherLive.CallsignView weather_packet recency check" do
+    @current_dt ~U[2025-06-01 12:00:00Z]
+    @fake_current %{id: "fake-current"}
+
+    # {description, current received_at, message received_at, update expected?}
+    @cases [
+      {"DateTime newer than DateTime", @current_dt, ~U[2025-06-01 12:00:01Z], true},
+      {"DateTime older than DateTime", @current_dt, ~U[2025-06-01 11:59:59Z], false},
+      {"DateTime equal to DateTime", @current_dt, @current_dt, false},
+      {"string newer than string", "2025-06-01T12:00:00Z", "2025-06-01T12:00:01Z", true},
+      {"string older than string", "2025-06-01T12:00:00Z", "2025-06-01T11:59:59Z", false},
+      {"string equal to string", "2025-06-01T12:00:00Z", "2025-06-01T12:00:00Z", false},
+      {"string newer than DateTime", @current_dt, "2025-06-01T12:00:01", true},
+      {"string older than DateTime", @current_dt, "2025-06-01T11:59:59", false},
+      {"string equal to DateTime", @current_dt, "2025-06-01T12:00:00", false},
+      {"unparseable string against DateTime", @current_dt, "not-a-time", false},
+      {"DateTime newer than string", "2025-06-01T12:00:00", ~U[2025-06-01 12:00:01Z], true},
+      {"DateTime older than string", "2025-06-01T12:00:00", ~U[2025-06-01 11:59:59Z], false},
+      {"DateTime against unparseable string", "not-a-time", @current_dt, true},
+      {"nil message time", @current_dt, nil, false},
+      {"message time against nil current time", nil, @current_dt, true}
+    ]
+
+    setup do
+      callsign = "WXREC-#{System.unique_integer([:positive])}"
+      wx_packet(callsign, 60)
+      {:ok, callsign: callsign}
+    end
+
+    for {description, current, new, expected} <- @cases do
+      test "#{description}: update #{expected}", %{conn: conn, callsign: callsign} do
+        {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+        put_lv_assigns(lv, %{weather_packet: Map.put(@fake_current, :received_at, unquote(Macro.escape(current)))})
+
+        send(lv.pid, {:weather_packet, %{received_at: unquote(Macro.escape(new))}})
+
+        # A refetch replaces the placeholder with the stored packet.
+        assert lv_assigns(lv).weather_packet != Map.put(@fake_current, :received_at, unquote(Macro.escape(current))) ==
+                 unquote(expected)
+      end
+    end
+
+    test "a message without a received_at key is ignored", %{conn: conn, callsign: callsign} do
+      {:ok, lv, _html} = live(conn, ~p"/weather/#{callsign}", on_error: :warn)
+      put_lv_assigns(lv, %{weather_packet: Map.put(@fake_current, :received_at, @current_dt)})
+
+      send(lv.pid, {:weather_packet, %{temperature: 80.0}})
+
+      assert lv_assigns(lv).weather_packet == Map.put(@fake_current, :received_at, @current_dt)
+    end
+  end
+
+  describe "AprsmeWeb.WeatherLive.CallsignView chart JSON and history table" do
+    test "each sample carries the Magnus dew point, converted units and luminosity", %{conn: conn} do
+      wx_packet("WXJSON-1", 5, %{
+        temperature: 72.5,
+        humidity: 55.0,
+        pressure: 1013.0,
+        wind_direction: 180,
+        wind_speed: 5.5,
+        wind_gust: 9.0,
+        rain_1h: 0.0,
+        rain_24h: 0.25,
+        rain_since_midnight: 0.1,
+        data: %{"luminosity" => 321}
+      })
+
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXJSON-1", on_error: :warn)
+      [sample] = Jason.decode!(lv_assigns(lv).weather_history_json)
+
+      assert_in_delta sample["dew_point"], 55.4, 0.1
+      assert sample["temperature"] == 72.5
+      assert sample["humidity"] == 55.0
+      assert sample["pressure"] == 1013.0
+      assert sample["wind_direction"] == 180
+      assert sample["wind_speed"] == 5.5
+      assert sample["wind_gust"] == 9.0
+      assert sample["rain_24h"] == 0.25
+      assert sample["rain_since_midnight"] == 0.1
+      assert sample["luminosity"] == 321
+    end
+
+    test "dew point is null when humidity is missing", %{conn: conn} do
+      wx_packet("WXNOHUM-1", 5, %{humidity: nil})
+
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXNOHUM-1", on_error: :warn)
+      [sample] = Jason.decode!(lv_assigns(lv).weather_history_json)
+
+      assert sample["dew_point"] == nil
+      assert sample["temperature"] == 72.5
+    end
+
+    test "luminosity is null when the packet has no luminosity data", %{conn: conn} do
+      wx_packet("WXNOLUM-1", 5)
+
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXNOLUM-1", on_error: :warn)
+      [sample] = Jason.decode!(lv_assigns(lv).weather_history_json)
+
+      assert sample["luminosity"] == nil
+    end
+
+    test "table rows show the UTC sample time, dew point and N/A for gaps", %{conn: conn} do
+      packet = wx_packet("WXROW-1", 5, %{wind_speed: nil})
+
+      {:ok, lv, html} = live(conn, ~p"/weather/WXROW-1", on_error: :warn)
+      [row] = lv_assigns(lv).weather_table_rows
+
+      assert row.time == Calendar.strftime(packet.received_at, "%Y-%m-%d %H:%M UTC")
+      assert row.temperature == "72.5"
+      assert row.dew_point == "55.4"
+      assert row.wind_speed == "N/A"
+      assert html =~ row.time
+    end
+  end
+
+  describe "AprsmeWeb.WeatherLive.CallsignView Weather Details list" do
+    test "values that are blank or missing are omitted, populated ones are formatted", %{conn: conn} do
+      wx_packet("WXDET-1", 5, %{
+        temperature: 72.5,
+        wind_speed: 10.0,
+        wind_gust: nil,
+        rain_1h: 0.25,
+        pressure: nil
+      })
+
+      {:ok, _lv, html} = live(conn, ~p"/weather/WXDET-1", on_error: :warn)
+
+      assert html =~ "72.5°F"
+      assert html =~ "@ 10.0 mph"
+      assert html =~ "0.25 in"
+      refute html =~ ">Gusts</dt>"
+      refute html =~ ">Pressure</dt>"
+    end
+
+    test "string weather values are parsed and converted", %{conn: conn} do
+      packet = wx_packet("WXSTR-1", 5)
+      {:ok, lv, _html} = live(conn, ~p"/weather/WXSTR-1", on_error: :warn)
+
+      stringly = %{packet | temperature: nil, wind_speed: nil, rain_1h: nil}
+      stringly = Map.put(stringly, :data_extended, %{temperature: "68.0", wind_speed: "7.5", rain_1h: "0.12"})
+      put_lv_assigns(lv, %{weather_packet: stringly, __changed__: %{weather_packet: true}})
+
+      send(lv.pid, {:weather_packet, %{received_at: nil}})
+      html = render(lv)
+
+      assert html =~ "68.0°F"
+      assert html =~ "7.5 mph"
+      assert html =~ "0.12 in"
+    end
+  end
 end

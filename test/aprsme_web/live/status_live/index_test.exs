@@ -321,4 +321,46 @@ defmodule AprsmeWeb.StatusLive.IndexTest do
       assert assigns.aprs_status == status
     end
   end
+
+  describe "mount with a live connection" do
+    setup do
+      on_exit(fn -> Aprsme.Cache.put(:query_cache, "aprs_status", nil) end)
+      :ok
+    end
+
+    test "subscribes to the aprs_status topic", %{conn: conn} do
+      {:ok, lv, _html} = live(conn, ~p"/status", on_error: :warn)
+
+      status = %{
+        connected: true,
+        server: "pubsub.aprs.test",
+        port: 14_580,
+        connected_at: DateTime.utc_now(),
+        uptime_seconds: 100_000,
+        login_id: "N0CALL",
+        filter: "r/33/-96/100",
+        packet_stats: %{total_packets: 1, packets_per_second: 0, packets_per_minute: 0, last_packet_at: nil},
+        stored_packet_count: 1,
+        oldest_packet_timestamp: nil
+      }
+
+      :ok = Phoenix.PubSub.broadcast(Aprsme.PubSub, "aprs_status", {:aprs_status_update, status})
+
+      # :sys.get_state/1 queues behind the broadcast already in the mailbox.
+      assigns = :sys.get_state(lv.pid).socket.assigns
+      assert assigns.aprs_status == status
+      assert assigns.health_score == 5
+      # The dead render runs in this process and must not subscribe it.
+      refute_received {:aprs_status_update, _}
+    end
+
+    test "stores the fetched status in the cache after a cache miss", %{conn: conn} do
+      Aprsme.Cache.put(:query_cache, "aprs_status", nil)
+
+      {:ok, lv, _html} = live(conn, ~p"/status", on_error: :warn)
+
+      assert {:ok, cached} = Aprsme.Cache.get(:query_cache, "aprs_status")
+      assert cached == :sys.get_state(lv.pid).socket.assigns.aprs_status
+    end
+  end
 end
