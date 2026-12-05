@@ -35,6 +35,41 @@ defmodule Aprsme.DeviceCacheTest do
     assert DeviceCache.lookup_device(nil) == nil
   end
 
+  test "lookup_device/1 asks the cache server to refresh when no catalogue is cached" do
+    :ets.delete(:device_cache, :all_devices)
+    true = Process.register(self(), DeviceCache)
+
+    assert DeviceCache.lookup_device("TEST-DEVICE") == nil
+
+    assert_receive {:"$gen_cast", :refresh_cache_async}
+  end
+
+  test "lookup_device/1 does not ask for a refresh when a catalogue is cached" do
+    DeviceCache.put_devices([%Aprsme.Devices{identifier: "CACHED", vendor: "Test", model: "Cached"}])
+    on_exit(fn -> Aprsme.Cache.put(:device_cache, :all_devices, []) end)
+    true = Process.register(self(), DeviceCache)
+
+    assert %{model: "Cached"} = DeviceCache.lookup_device("CACHED")
+
+    refute_received {:"$gen_cast", :refresh_cache_async}
+  end
+
+  describe "a lone * identifier" do
+    setup do
+      DeviceCache.put_devices([%Aprsme.Devices{identifier: "*", vendor: "Test", model: "Star"}])
+      on_exit(fn -> Aprsme.Cache.put(:device_cache, :all_devices, []) end)
+      :ok
+    end
+
+    test "is a literal, matching only itself" do
+      assert %{model: "Star"} = DeviceCache.lookup_device("*")
+    end
+
+    test "does not match other identifiers" do
+      assert DeviceCache.lookup_device("APK005") == nil
+    end
+  end
+
   describe "wildcard pattern matching via cache" do
     setup do
       # Seed the cache directly with a small device list so we can exercise

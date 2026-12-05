@@ -41,6 +41,19 @@ defmodule Aprsme.MetricsListenerTest do
     assert log =~ ":port must be an integer"
   end
 
+  test "an integer port outside 1 through 65535 is skipped with a warning" do
+    for port <- [0, 65_536] do
+      log =
+        capture_log(fn ->
+          assert {:ok, :undefined} =
+                   start_supervised({MetricsListener, ip: {127, 0, 0, 1}, port: port}, id: {:out_of_range, port})
+        end)
+
+      assert log =~ "Ignoring invalid metrics server configuration"
+      assert log =~ ":port must be an integer from 1 through 65535"
+    end
+  end
+
   defp available_port do
     {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
     {:ok, port} = :inet.port(socket)

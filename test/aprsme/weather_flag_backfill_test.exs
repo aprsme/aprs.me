@@ -1,6 +1,8 @@
 defmodule Aprsme.WeatherFlagBackfillTest do
   use Aprsme.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.Packet
   alias Aprsme.WeatherFlagBackfill
 
@@ -31,6 +33,24 @@ defmodule Aprsme.WeatherFlagBackfillTest do
       assert WeatherFlagBackfill.run(Repo) == 0
 
       assert reload(packet).has_weather
+    end
+  end
+
+  describe "run/1 logging" do
+    test "logs each partition that had rows repaired" do
+      insert_packet("BACKFILL-LOG-1", %{temperature: 71.0, has_weather: false})
+
+      log = capture_log(fn -> assert WeatherFlagBackfill.run(Repo) >= 1 end)
+
+      assert log =~ ~r/weather flag backfill: repaired [1-9]\d* rows in packets/
+    end
+
+    test "logs nothing when no rows needed repair" do
+      insert_packet("BACKFILL-LOG-2", %{has_weather: false})
+
+      log = capture_log(fn -> assert WeatherFlagBackfill.run(Repo) == 0 end)
+
+      refute log =~ "weather flag backfill"
     end
   end
 

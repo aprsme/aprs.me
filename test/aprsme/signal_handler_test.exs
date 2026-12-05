@@ -1,6 +1,8 @@
 defmodule Aprsme.SignalHandlerTest do
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.SignalHandler
 
   setup do
@@ -25,6 +27,27 @@ defmodule Aprsme.SignalHandlerTest do
              Enum.find(:sys.get_state(:erl_signal_server), fn {handler, _supervised?, _state} ->
                handler == SignalHandler
              end)
+  end
+
+  test "install/0 adds the handler when neither it nor Erlang's default handler is registered" do
+    for handler <- [SignalHandler, :erl_signal_handler] do
+      :gen_event.delete_handler(:erl_signal_server, handler, [])
+    end
+
+    refute SignalHandler in :gen_event.which_handlers(:erl_signal_server)
+    refute :erl_signal_handler in :gen_event.which_handlers(:erl_signal_server)
+
+    assert :ok = SignalHandler.install(shutdown: {__MODULE__, :notify_shutdown, [self()]})
+    assert SignalHandler in :gen_event.which_handlers(:erl_signal_server)
+
+    assert :ok = :gen_event.notify(:erl_signal_server, :sigterm)
+    assert_receive :shutdown_requested
+  end
+
+  test "install/0 logs that the handler is installed" do
+    log = capture_log(fn -> assert :ok = SignalHandler.install() end)
+
+    assert log =~ "SIGTERM signal handler installed"
   end
 
   test "SIGTERM from Erlang's signal server invokes graceful shutdown" do

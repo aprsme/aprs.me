@@ -73,6 +73,36 @@ defmodule Aprsme.DeviceParserTest do
     end
   end
 
+  describe "extract_device_identifier/1 with unusable string-keyed or symbol values" do
+    test "returns nil for a non-binary string-keyed device_identifier" do
+      assert DeviceParser.extract_device_identifier(%{"device_identifier" => 123}) == nil
+    end
+
+    test "returns nil for an empty string-keyed device_identifier" do
+      assert DeviceParser.extract_device_identifier(%{"device_identifier" => ""}) == nil
+    end
+
+    test "returns nil when only the atom-keyed symbol table is a string" do
+      assert DeviceParser.extract_device_identifier(%{data_extended: %{symbol_table_id: "/", symbol_code: nil}}) == nil
+    end
+
+    test "returns nil when only the atom-keyed symbol code is a string" do
+      assert DeviceParser.extract_device_identifier(%{data_extended: %{symbol_table_id: nil, symbol_code: ">"}}) == nil
+    end
+
+    test "returns nil when only the string-keyed symbol table is a string" do
+      packet = %{"data_extended" => %{"symbol_table_id" => "/", "symbol_code" => nil}}
+
+      assert DeviceParser.extract_device_identifier(packet) == nil
+    end
+
+    test "returns nil when only the string-keyed symbol code is a string" do
+      packet = %{"data_extended" => %{"symbol_table_id" => nil, "symbol_code" => ">"}}
+
+      assert DeviceParser.extract_device_identifier(packet) == nil
+    end
+  end
+
   describe "extract_device_identifier/1 for Mic-E packets" do
     # A Mic-E destination holds the encoded latitude, never a TOCALL, so it
     # must never be used as the device identifier.
@@ -91,6 +121,36 @@ defmodule Aprsme.DeviceParserTest do
         data_type: "mic_e_old",
         destination: "S3RS2Y",
         data_extended: %{comment: "]Kenwood="}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == "APK102"
+    end
+
+    test "accepts the string data_type \"mic_e\"" do
+      packet = %{
+        data_type: "mic_e",
+        destination: "S3RS2Y",
+        data_extended: %{comment: "Happy Trails ...146.52_%"}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == "APY400"
+    end
+
+    test ~s(accepts a string-keyed "data_type" of "mic_e") do
+      packet = %{
+        "data_type" => "mic_e",
+        "destination" => "S3RS2Y",
+        "data_extended" => %{"comment" => "Happy Trails ...146.52_%"}
+      }
+
+      assert DeviceParser.extract_device_identifier(packet) == "APY400"
+    end
+
+    test ~s(accepts a string-keyed "data_type" of "mic_e_old") do
+      packet = %{
+        "data_type" => "mic_e_old",
+        "destination" => "S3RS2Y",
+        "data_extended" => %{"comment" => "]Kenwood="}
       }
 
       assert DeviceParser.extract_device_identifier(packet) == "APK102"

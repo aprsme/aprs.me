@@ -1,6 +1,8 @@
 defmodule Aprsme.ErrorHandlerTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.ErrorHandler
 
   # ── helpers to build error structs without hitting complex exception/1 ──
@@ -239,6 +241,71 @@ defmodule Aprsme.ErrorHandlerTest do
     test "accepts context option" do
       assert {:ok, :fine} =
                ErrorHandler.with_error_handling(fn -> :fine end, context: %{source: "test"})
+    end
+  end
+
+  # :logger handler callback, used to read structured metadata that capture_log cannot format.
+  def log(%{meta: %{retry_info: retry_info}}, %{config: %{test_pid: pid}}), do: send(pid, {:retry_info, retry_info})
+  def log(_event, _config), do: :ok
+
+  describe "with_error_handling/2 logging" do
+    defp log_for(fun, opts \\ []) do
+      capture_log(fn -> ErrorHandler.with_error_handling(fun, opts) end)
+    end
+
+    test "logs a database cast error" do
+      assert log_for(fn -> raise cast_error() end) =~ "Database cast error - invalid data type"
+    end
+
+    test "logs a database connection error" do
+      assert log_for(fn -> raise db_connection_error() end) =~ "Database connection error"
+    end
+
+    test "logs a refused connection" do
+      assert log_for(fn -> raise transport_error(:econnrefused) end) =~ "Connection refused by service"
+    end
+
+    test "logs another transport error" do
+      assert log_for(fn -> raise transport_error(:nxdomain) end) =~ "Network transport error"
+    end
+
+    test "logs a network error that is not a transport error" do
+      assert log_for(fn -> raise RuntimeError, "circuit_open" end) =~ "Unexpected network error"
+    end
+
+    test "logs an uncategorized error" do
+      assert log_for(fn -> raise ArgumentError, "nope" end) =~ "Uncategorized error"
+    end
+
+    test "logs a thrown value" do
+      assert log_for(fn -> throw(:oops) end) =~ "Unexpected error in operation"
+    end
+
+    test "logs each retry with a 1-based attempt number" do
+      handler_id = :"retry_probe_#{System.unique_integer([:positive])}"
+      :ok = :logger.add_handler(handler_id, __MODULE__, %{config: %{test_pid: self()}})
+      on_exit(fn -> :logger.remove_handler(handler_id) end)
+
+      capture_log(fn ->
+        ErrorHandler.with_error_handling(fn -> raise RuntimeError, "always fails" end, max_retries: 2, retry_delay: 1)
+      end)
+
+      assert_receive {:retry_info, retry_info_1}
+      assert_receive {:retry_info, retry_info_2}
+      assert retry_info_1[:attempt] == 1
+      assert retry_info_2[:attempt] == 2
+      assert retry_info_1[:max_retries] == 2
+      assert retry_info_1[:delay_ms] == 1
+    end
+
+    test "waits retry_delay milliseconds before each retry" do
+      started = System.monotonic_time(:millisecond)
+
+      capture_log(fn ->
+        ErrorHandler.with_error_handling(fn -> raise RuntimeError, "boom" end, max_retries: 2, retry_delay: 30)
+      end)
+
+      assert System.monotonic_time(:millisecond) - started >= 60
     end
   end
 end

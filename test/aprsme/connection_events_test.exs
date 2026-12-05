@@ -85,6 +85,27 @@ defmodule Aprsme.ConnectionEventsTest do
       assert_in_delta fraction, 22 / 24, 0.01
     end
 
+    test "stops counting uptime after a disconnect that was never followed by a reconnect" do
+      now = DateTime.utc_now()
+
+      insert_event!(:connected, DateTime.shift(now, hour: -30), "initial connect")
+      insert_event!(:disconnected, DateTime.shift(now, hour: -2), "tcp_closed")
+
+      assert_in_delta ConnectionEvents.uptime_fraction(24), 22 / 24, 0.01
+    end
+
+    test "counts the whole window as up when the last event before it was a connect" do
+      insert_event!(:connected, DateTime.shift(DateTime.utc_now(), hour: -30), "initial connect")
+
+      assert_in_delta ConnectionEvents.uptime_fraction(24), 1.0, 0.01
+    end
+
+    test "counts the whole window as down when the last event before it was a disconnect" do
+      insert_event!(:disconnected, DateTime.shift(DateTime.utc_now(), hour: -30), "tcp_closed")
+
+      assert ConnectionEvents.uptime_fraction(24) == 0.0
+    end
+
     test "infers a down baseline when the log starts with a connect" do
       now = DateTime.utc_now()
 

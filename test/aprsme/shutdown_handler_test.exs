@@ -2,6 +2,8 @@ defmodule Aprsme.ShutdownHandlerTest do
   # async: false — shares app env and the named ShutdownHandler process.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.ShutdownHandler
 
   describe "handle_call(:shutdown, _, state)" do
@@ -104,6 +106,69 @@ defmodule Aprsme.ShutdownHandlerTest do
       assert ShutdownHandler.shutting_down?() == true
     after
       :persistent_term.put({ShutdownHandler, :shutting_down}, false)
+    end
+  end
+
+  describe "init/1 with an invalid timeout env var" do
+    test "falls back to the default and logs a warning naming the variable" do
+      System.put_env("DRAIN_TIMEOUT_MS", "soon")
+      on_exit(fn -> System.delete_env("DRAIN_TIMEOUT_MS") end)
+
+      log =
+        capture_log(fn ->
+          task =
+            Task.async(fn ->
+              assert {:ok, state} = ShutdownHandler.init([])
+              state.drain_timeout
+            end)
+
+          assert Task.await(task) == 30_000
+        end)
+
+      assert log =~ ~s(Invalid DRAIN_TIMEOUT_MS env var "soon", falling back to default 30000)
+    end
+  end
+
+  describe "handle_info(:force_shutdown, state)" do
+    test "keeps the state and logs that the grace period expired without stopping the VM in test" do
+      state = %{shutting_down: true, drain_timeout: 50}
+
+      log =
+        capture_log(fn ->
+          assert {:noreply, ^state} = ShutdownHandler.handle_info(:force_shutdown, state)
+        end)
+
+      assert log =~ "Grace period expired, forcing shutdown..."
+    end
+  end
+
+  describe "handle_info(:begin_connection_drain, state) ingestion shutdown" do
+    test "asks a running APRS-IS connection to disconnect" do
+      assert Process.whereis(Aprsme.Is) == nil
+      Process.register(self(), Aprsme.Is)
+      on_exit(fn -> if Process.whereis(Aprsme.Is) == self(), do: Process.unregister(Aprsme.Is) end)
+
+      state = %{shutting_down: true, drain_timeout: 50}
+      assert {:noreply, ^state} = ShutdownHandler.handle_info(:begin_connection_drain, state)
+
+      assert_receive {:"$gen_cast", :disconnect_for_shutdown}
+    end
+
+    test "stops the packet pipeline's consumer pool and producer" do
+      sup =
+        start_supervised!(
+          {Aprsme.PacketPipelineSupervisor,
+           batch_size: 1000, batch_timeout: 60_000, num_consumers: 1, max_buffer_size: 1000}
+        )
+
+      assert Process.whereis(Aprsme.PacketProducer)
+
+      state = %{shutting_down: true, drain_timeout: 50}
+      assert {:noreply, ^state} = ShutdownHandler.handle_info(:begin_connection_drain, state)
+
+      assert Process.whereis(Aprsme.PacketProducer) == nil
+      assert Process.whereis(Aprsme.PacketConsumerPool) == nil
+      assert Enum.all?(Supervisor.which_children(sup), fn {_id, pid, _type, _mods} -> pid == :undefined end)
     end
   end
 

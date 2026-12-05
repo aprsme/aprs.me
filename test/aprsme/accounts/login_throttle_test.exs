@@ -96,6 +96,21 @@ defmodule Aprsme.Accounts.LoginThrottleTest do
   end
 
   describe "record_failure/3" do
+    test "returns :ok", %{ip: ip, email: email} do
+      assert LoginThrottle.record_failure(ip, email, noop()) == :ok
+    end
+
+    test "notifies on the 25th failure and not on the 24th", %{email: email} do
+      parent = self()
+      notify = fn -> send(parent, :notified) end
+
+      for n <- 1..24, do: LoginThrottle.record_failure({203, 0, 114, n}, email, notify)
+      refute_received :notified
+
+      LoginThrottle.record_failure({203, 0, 114, 25}, email, notify)
+      assert_received :notified
+    end
+
     test "does not notify below the account threshold", %{ip: ip, email: email} do
       parent = self()
       notify = fn -> send(parent, :notified) end

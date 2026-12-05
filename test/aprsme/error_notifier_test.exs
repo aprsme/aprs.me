@@ -66,6 +66,41 @@ defmodule Aprsme.ErrorNotifierTest do
     end)
   end
 
+  test "the alert names the failing LiveView and the request path from the occurrence context" do
+    Application.put_env(:aprsme, :env, :prod)
+
+    emit_new_error([])
+
+    assert_email_sent(fn email ->
+      assert email.html_body =~ "AprsmeWeb.MapLive.Index"
+      assert email.html_body =~ "/map"
+    end)
+  end
+
+  test "a non-test mailer sends the alert from a background task" do
+    Application.put_env(:aprsme, :env, :prod)
+    Application.put_env(:aprsme, Aprsme.Mailer, adapter: Swoosh.Adapters.Logger)
+
+    test_pid = self()
+    handler_id = "error-notifier-test-#{System.unique_integer([:positive])}"
+
+    :telemetry.attach(
+      handler_id,
+      [:swoosh, :deliver, :stop],
+      fn _event, _measurements, metadata, _config -> send(test_pid, {:delivered, self(), metadata.mailer}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      emit_new_error([])
+
+      assert_receive {:delivered, sender, Aprsme.Mailer}, 1_000
+      refute sender == test_pid
+    end)
+  end
+
   test "an occurrence of an already-known error sends nothing" do
     Application.put_env(:aprsme, :env, :prod)
 

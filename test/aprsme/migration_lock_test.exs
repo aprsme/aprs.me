@@ -68,4 +68,11 @@ defmodule Aprsme.MigrationLockTest do
       assert Task.await(checker) == :ok
     end)
   end
+
+  test "applies the timeout as the transaction statement_timeout" do
+    Sandbox.unboxed_run(Repo, fn ->
+      assert %{rows: [["5s"]]} =
+               MigrationLock.with_lock(Repo, 5_000, fn -> Repo.query!("SHOW statement_timeout") end)
+    end)
+  end
 end

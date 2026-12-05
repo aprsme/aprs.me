@@ -139,4 +139,68 @@ defmodule Aprsme.CallsignTest do
       assert Callsign.extract_parts(123) == {"", "0"}
     end
   end
+
+  describe "matches?/3 with :exact" do
+    test "matches the same callsign case-insensitively, ignoring surrounding whitespace" do
+      assert Callsign.matches?(" w5isp-9 ", "W5ISP-9", :exact)
+    end
+
+    test "does not match a different SSID" do
+      refute Callsign.matches?("W5ISP-1", "W5ISP", :exact)
+    end
+
+    test "does not match a different callsign" do
+      refute Callsign.matches?("K1ABC", "W5ISP", :exact)
+    end
+
+    test "never matches an empty packet callsign" do
+      refute Callsign.matches?("", "", :exact)
+      refute Callsign.matches?(nil, "W5ISP", :exact)
+    end
+
+    test "never matches an empty tracked callsign" do
+      refute Callsign.matches?("W5ISP", "", :exact)
+      refute Callsign.matches?("W5ISP", nil, :exact)
+    end
+  end
+
+  describe "matches?/3 with :base_or_prefix" do
+    test "matches the identical callsign" do
+      assert Callsign.matches?("w5isp", "W5ISP", :base_or_prefix)
+    end
+
+    test "matches a callsign that extends the pattern with an SSID" do
+      assert Callsign.matches?("W5ISP-1", "W5ISP", :base_or_prefix)
+    end
+
+    test "does not match a callsign that merely starts with the pattern" do
+      refute Callsign.matches?("W5ISPX", "W5ISP", :base_or_prefix)
+    end
+
+    test "does not match a different callsign" do
+      refute Callsign.matches?("K1ABC", "W5ISP", :base_or_prefix)
+    end
+
+    test "matches any callsign starting with the literal prefix before a wildcard" do
+      assert Callsign.matches?("W5ISP-9", "W5*", :base_or_prefix)
+    end
+
+    test "does not match a callsign outside the wildcard prefix" do
+      refute Callsign.matches?("K1ABC", "W5*", :base_or_prefix)
+    end
+
+    test "never matches a wildcard with an empty prefix" do
+      refute Callsign.matches?("W5ISP", "*", :base_or_prefix)
+    end
+
+    test "never matches an empty packet callsign" do
+      refute Callsign.matches?("", "W5*", :base_or_prefix)
+      refute Callsign.matches?(nil, "W5ISP", :base_or_prefix)
+    end
+
+    test "never matches an empty pattern, even for a callsign that starts with a hyphen" do
+      refute Callsign.matches?("-5", "", :base_or_prefix)
+      refute Callsign.matches?("W5ISP", nil, :base_or_prefix)
+    end
+  end
 end

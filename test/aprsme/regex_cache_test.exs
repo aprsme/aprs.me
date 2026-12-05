@@ -1,7 +1,7 @@
 defmodule Aprsme.RegexCacheTest do
   # async: false — the cache is a singleton GenServer owning a named ETS table
   # shared across the whole application. Parallel tests would see each other.
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias Aprsme.RegexCache
 
@@ -83,6 +83,75 @@ defmodule Aprsme.RegexCacheTest do
       # on re-request (no caching contract violation).
       [first | _] = patterns
       assert {:ok, %Regex{}} = RegexCache.get_or_compile(first)
+    end
+  end
+
+  describe "access counters and eviction (ETS table :regex_cache)" do
+    @max_cache_size 1000
+
+    defp cache_size, do: :ets.info(:regex_cache, :size)
+
+    defp counter_for(pattern) do
+      [{^pattern, _regex, counter}] = :ets.lookup(:regex_cache, pattern)
+      counter
+    end
+
+    defp fill_to_max do
+      if cache_size() < @max_cache_size do
+        {:ok, _} = RegexCache.get_or_compile(unique_pattern("fill"))
+        fill_to_max()
+      end
+    end
+
+    test "each new pattern is stamped with a higher access counter" do
+      first = unique_pattern("counter_first")
+      second = unique_pattern("counter_second")
+      {:ok, _} = RegexCache.get_or_compile(first)
+      {:ok, _} = RegexCache.get_or_compile(second)
+
+      assert counter_for(second) > counter_for(first)
+    end
+
+    test "a cache hit refreshes the pattern's access counter" do
+      first = unique_pattern("refresh_first")
+      second = unique_pattern("refresh_second")
+      {:ok, _} = RegexCache.get_or_compile(first)
+      {:ok, _} = RegexCache.get_or_compile(second)
+      stale = counter_for(first)
+
+      {:ok, _} = RegexCache.get_or_compile(first)
+
+      assert counter_for(first) > counter_for(second)
+      assert counter_for(first) > stale
+    end
+
+    test "inserting into a full cache evicts the oldest tenth" do
+      fill_to_max()
+      assert cache_size() == @max_cache_size
+
+      by_age =
+        :regex_cache |> :ets.tab2list() |> Enum.sort_by(fn {_key, _regex, last} -> last end) |> Enum.map(&elem(&1, 0))
+
+      {evicted, kept} = Enum.split(by_age, 100)
+      newest = unique_pattern("after_full")
+
+      assert {:ok, _} = RegexCache.get_or_compile(newest)
+
+      assert cache_size() == @max_cache_size - 100 + 1
+      assert Enum.all?(evicted, &(:ets.lookup(:regex_cache, &1) == []))
+      assert Enum.all?(kept, &(:ets.lookup(:regex_cache, &1) != []))
+      assert :ets.lookup(:regex_cache, newest) != []
+    end
+
+    test "inserting below the maximum size evicts nothing" do
+      if cache_size() == @max_cache_size, do: {:ok, _} = RegexCache.get_or_compile(unique_pattern("make_room"))
+      existing = :regex_cache |> :ets.tab2list() |> Enum.map(&elem(&1, 0))
+      size_before = cache_size()
+
+      assert {:ok, _} = RegexCache.get_or_compile(unique_pattern("no_eviction"))
+
+      assert cache_size() == size_before + 1
+      assert Enum.all?(existing, &(:ets.lookup(:regex_cache, &1) != []))
     end
   end
 end
