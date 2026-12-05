@@ -3,6 +3,8 @@ defmodule Aprsme.ConnectionMonitorTest do
   # global :cluster_enabled application env.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Aprsme.ConnectionMonitor
 
   describe "cluster disabled (default test config)" do
@@ -20,14 +22,55 @@ defmodule Aprsme.ConnectionMonitorTest do
   end
 
   describe "cluster enabled without a running monitor" do
-    test "get_stats/0 returns default stats instead of crashing" do
+    setup do
       Application.put_env(:aprsme, :cluster_enabled, true)
 
       on_exit(fn ->
         Application.put_env(:aprsme, :cluster_enabled, false)
       end)
+    end
 
+    test "get_stats/0 returns default stats instead of crashing" do
       assert ConnectionMonitor.get_stats() == %{connections: 0, cpu: 0.0, memory: 0.0}
+    end
+
+    test "accepting_connections?/0 returns true instead of crashing" do
+      assert ConnectionMonitor.accepting_connections?() == true
+    end
+
+    test "init/1 schedules the first :check_load" do
+      test_pid = self()
+      :erlang.trace_pattern({Process, :send_after, 3}, true, [:local])
+      on_exit(fn -> :erlang.trace_pattern({Process, :send_after, 3}, false, [:local]) end)
+
+      initializer =
+        spawn_link(fn ->
+          receive do
+            :go -> send(test_pid, {:initialized, ConnectionMonitor.init([])})
+          end
+        end)
+
+      :erlang.trace(initializer, true, [:call])
+      send(initializer, :go)
+
+      assert_receive {:initialized, {:ok, %ConnectionMonitor{}}}
+      assert_receive {:trace, ^initializer, :call, {Process, :send_after, [^initializer, :check_load, 30_000]}}
+    end
+  end
+
+  describe "cluster disabled with a running monitor" do
+    test "accepting_connections?/0 ignores the monitor's draining state" do
+      Application.put_env(:aprsme, :cluster_enabled, true)
+      {:ok, pid} = ConnectionMonitor.start_link([])
+      :sys.replace_state(pid, fn state -> %{state | draining: true} end)
+      Application.put_env(:aprsme, :cluster_enabled, false)
+
+      on_exit(fn ->
+        if Process.alive?(pid), do: GenServer.stop(pid)
+        Application.put_env(:aprsme, :cluster_enabled, false)
+      end)
+
+      assert ConnectionMonitor.accepting_connections?() == true
     end
   end
 
@@ -114,6 +157,152 @@ defmodule Aprsme.ConnectionMonitorTest do
       GenServer.cast(pid, {:load_check_complete, node_stats})
 
       assert ConnectionMonitor.get_stats().draining == false
+    end
+
+    test "get_stats/0 reports memory as a fraction strictly between 0 and 1" do
+      %{memory: memory} = ConnectionMonitor.get_stats()
+
+      assert is_float(memory)
+      assert memory > 0.0
+      assert memory < 1.0
+    end
+
+    test "unregister_connection/0 demonitors the caller once its last registration is gone", %{pid: pid} do
+      ConnectionMonitor.register_connection()
+      ConnectionMonitor.register_connection()
+      _ = ConnectionMonitor.get_stats()
+      {:monitored_by, monitors} = Process.info(self(), :monitored_by)
+      assert pid in monitors
+
+      ConnectionMonitor.unregister_connection()
+      _ = ConnectionMonitor.get_stats()
+      {:monitored_by, monitors} = Process.info(self(), :monitored_by)
+      assert pid in monitors
+
+      ConnectionMonitor.unregister_connection()
+      _ = ConnectionMonitor.get_stats()
+      {:monitored_by, monitors} = Process.info(self(), :monitored_by)
+      refute pid in monitors
+    end
+
+    test "registrations of one process are counted per call", %{pid: pid} do
+      helper = spawn(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(helper, :kill) end)
+
+      for _ <- 1..3, do: GenServer.cast(pid, {:register_connection, helper})
+
+      assert %{connections: 3} = ConnectionMonitor.get_stats()
+      assert {_ref, 3} = :sys.get_state(pid).monitors[helper]
+    end
+
+    test "a monitored process going down drops all of its registrations", %{pid: pid} do
+      helper = spawn(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(helper, :kill) end)
+
+      ConnectionMonitor.register_connection()
+      for _ <- 1..3, do: GenServer.cast(pid, {:register_connection, helper})
+      assert %{connections: 4} = ConnectionMonitor.get_stats()
+      {ref, 3} = :sys.get_state(pid).monitors[helper]
+
+      send(pid, {:DOWN, ref, :process, helper, :killed})
+
+      state = :sys.get_state(pid)
+      assert state.local_connections == 1
+      refute Map.has_key?(state.monitors, helper)
+    end
+
+    test ":DOWN with a stale reference leaves the registration untouched", %{pid: pid} do
+      helper = spawn(fn -> Process.sleep(:infinity) end)
+      on_exit(fn -> Process.exit(helper, :kill) end)
+
+      GenServer.cast(pid, {:register_connection, helper})
+      assert %{connections: 1} = ConnectionMonitor.get_stats()
+
+      send(pid, {:DOWN, make_ref(), :process, helper, :killed})
+
+      state = :sys.get_state(pid)
+      assert state.local_connections == 1
+      assert Map.has_key?(state.monitors, helper)
+    end
+
+    test ":DOWN for an unregistered process is ignored", %{pid: pid} do
+      send(pid, {:DOWN, make_ref(), :process, self(), :killed})
+      _ = :sys.get_state(pid)
+
+      assert ConnectionMonitor.get_stats().connections == 0
+    end
+
+    test "high CPU alone triggers draining when a peer can absorb", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 1} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 1, cpu: 0.9},
+        :peer@host => %{connections: 1, cpu: 0.1}
+      }
+
+      log =
+        capture_log(fn ->
+          GenServer.cast(pid, {:load_check_complete, node_stats})
+          assert ConnectionMonitor.get_stats().draining == true
+        end)
+
+      assert log =~ "CPU usage high: 90.0%"
+    end
+
+    test "CPU exactly at the threshold does not trigger draining", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 1} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 1, cpu: 0.7},
+        :peer@host => %{connections: 1, cpu: 0.1}
+      }
+
+      GenServer.cast(pid, {:load_check_complete, node_stats})
+
+      assert ConnectionMonitor.get_stats().draining == false
+    end
+
+    test "low CPU and balanced connections do not trigger draining", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 3} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 3, cpu: 0.1},
+        :peer@host => %{connections: 2, cpu: 0.1}
+      }
+
+      GenServer.cast(pid, {:load_check_complete, node_stats})
+
+      assert ConnectionMonitor.get_stats().draining == false
+    end
+
+    test "connections exactly at twice the peer average do not trigger draining", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 4} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 4, cpu: 0.1},
+        :peer@host => %{connections: 2, cpu: 0.1}
+      }
+
+      GenServer.cast(pid, {:load_check_complete, node_stats})
+
+      assert ConnectionMonitor.get_stats().draining == false
+    end
+
+    test "connections above twice the peer average trigger draining", %{pid: pid} do
+      :sys.replace_state(pid, fn state -> %{state | local_connections: 5} end)
+
+      node_stats = %{
+        Node.self() => %{connections: 5, cpu: 0.1},
+        :peer@host => %{connections: 2, cpu: 0.1}
+      }
+
+      log =
+        capture_log(fn ->
+          GenServer.cast(pid, {:load_check_complete, node_stats})
+          assert ConnectionMonitor.get_stats().draining == true
+        end)
+
+      assert log =~ "has 5 connections, peer avg: 2.0"
     end
 
     test ":check_load handler keeps process alive", %{pid: pid} do

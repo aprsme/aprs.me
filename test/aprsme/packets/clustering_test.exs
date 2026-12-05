@@ -120,4 +120,38 @@ defmodule Aprsme.Packets.ClusteringTest do
       assert length(zoom7_clusters) == 2
     end
   end
+
+  describe "cluster_packets/2 coordinate validation" do
+    defp heat_map(coordinates) do
+      packets = Enum.map(coordinates, fn {lat, lon} -> %{lat: lat, lon: lon} end)
+      assert {:heat_map, clusters} = Clustering.cluster_packets(packets, 1)
+      clusters
+    end
+
+    test "keeps coordinates exactly on the valid range edges" do
+      for {lat, lon} <- [{-90, 0}, {90, 0}, {0, -180}, {0, 180}] do
+        assert [%{lat: lat_out, lng: lon_out}] = heat_map([{lat, lon}])
+        assert {lat_out, lon_out} == {lat * 1.0, lon * 1.0}
+      end
+    end
+
+    test "drops coordinates just outside the valid range" do
+      for {lat, lon} <- [{-90.1, 10}, {90.1, 10}, {10, -180.1}, {10, 180.1}] do
+        assert heat_map([{lat, lon}]) == [], "expected #{lat}, #{lon} to be dropped"
+      end
+    end
+
+    test "drops a packet whose latitude is out of range even when its longitude is valid" do
+      assert heat_map([{95, 10}, {-95, 10}]) == []
+    end
+
+    test "drops a packet whose longitude is out of range even when its latitude is valid" do
+      assert heat_map([{10, 190}, {10, -190}]) == []
+    end
+
+    test "parses numeric strings and drops unparseable ones" do
+      assert [%{lat: 40.758, lng: -73.9855}] = heat_map([{"40.758", "-73.9855"}])
+      assert heat_map([{"north", "-73.9855"}, {"40.758", "west"}]) == []
+    end
+  end
 end

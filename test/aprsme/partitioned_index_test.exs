@@ -106,6 +106,21 @@ defmodule Aprsme.PartitionedIndexTest do
         assert valid_index?(@parent)
       end)
     end
+
+    test "keeps a valid unattached index of the right name instead of rebuilding it" do
+      unboxed(fn ->
+        # An interrupted run can die after the build finished but before the
+        # attach. The valid index is reusable, and rebuilding it costs hours
+        # on a production partition.
+        Repo.query!("CREATE UNIQUE INDEX CONCURRENTLY #{child("a")} ON #{partition("a")} (ts, id)")
+        oid_before = index_oid(child("a"))
+
+        assert :attached = PartitionedIndex.ensure_attached(Repo, partition("a"), @child_spec)
+
+        assert attached_children() == [child("a")]
+        assert index_oid(child("a")) == oid_before
+      end)
+    end
   end
 
   defp unboxed(fun), do: Sandbox.unboxed_run(Repo, fun)
@@ -139,6 +154,11 @@ defmodule Aprsme.PartitionedIndexTest do
       Repo.query!("SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass($1)", [index])
 
     valid
+  end
+
+  defp index_oid(index) do
+    %{rows: [[oid]]} = Repo.query!("SELECT to_regclass($1)::oid::bigint", [index])
+    oid
   end
 
   defp index_exists?(index) do

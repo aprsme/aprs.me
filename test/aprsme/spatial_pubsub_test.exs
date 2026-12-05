@@ -536,6 +536,219 @@ defmodule Aprsme.SpatialPubSubTest do
     end
   end
 
+  describe "state transitions via direct callbacks" do
+    # The singleton server is shared by the whole suite, so these tests drive
+    # the callbacks against a private state built from the server's own init/1.
+    setup do
+      {:ok, state} = SpatialPubSub.init([])
+      %{state: state}
+    end
+
+    @bounds %{north: 41.0, south: 40.0, east: -73.0, west: -74.0}
+
+    test "re-registering a viewport client drops the old monitor, topic and grid cells", %{state: state} do
+      bounds_2 = %{north: 36.0, south: 35.0, east: -79.0, west: -80.0}
+      id = unique_id("replace-vp")
+
+      state = register_viewport!(state, id, @bounds)
+      state = register_viewport!(state, id, bounds_2)
+
+      assert state.stats.clients_count == 1
+      assert map_size(state.clients) == 1
+      assert map_size(state.client_topics) == 1
+      assert map_size(state.clients_by_ref) == 1
+      assert Enum.sort(Map.keys(state.spatial_index)) == [{35, -80}, {35, -79}, {36, -80}, {36, -79}]
+    end
+
+    test "re-registering an unbounded client does not inflate the count or the monitor map", %{state: state} do
+      id = unique_id("replace-unb")
+
+      state = register_unbounded!(state, id)
+      state = register_unbounded!(state, id)
+
+      assert state.stats.clients_count == 1
+      assert map_size(state.clients_by_ref) == 1
+      assert MapSet.to_list(state.unbounded_clients) == [id]
+    end
+
+    test "switching a viewport client to unbounded removes its grid cells", %{state: state} do
+      id = unique_id("switch")
+
+      state = register_viewport!(state, id, @bounds)
+      state = register_unbounded!(state, id)
+
+      assert state.spatial_index == %{}
+      assert state.stats.clients_count == 1
+      assert MapSet.to_list(state.unbounded_clients) == [id]
+    end
+
+    test "every broadcast_packet counts toward total_packets, located or not", %{state: state} do
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 40.5, lon: -73.5}}, state)
+      assert state.stats.total_packets == 1
+
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:broadcast_packet, %{some: "field"}}, state)
+      assert state.stats.total_packets == 2
+    end
+
+    test "a packet with one valid and one unparseable coordinate is skipped", %{state: state} do
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 40.5, lon: "bad"}}, state)
+
+      assert state.stats.total_packets == 1
+      assert state.stats.total_broadcasts == 0
+      assert state.stats.filtered_broadcasts == 0
+    end
+
+    test "broadcast stats count recipients and the clients that were filtered out", %{state: state} do
+      state = register_viewport!(state, unique_id("a"), @bounds)
+      state = register_viewport!(state, unique_id("b"), @bounds)
+      state = register_viewport!(state, unique_id("far"), %{north: 11.0, south: 10.0, east: 11.0, west: 10.0})
+
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 40.5, lon: -73.5}}, state)
+
+      assert state.stats.total_broadcasts == 2
+      assert state.stats.filtered_broadcasts == 1
+
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 40.5, lon: -73.5}}, state)
+
+      assert state.stats.total_broadcasts == 4
+      assert state.stats.filtered_broadcasts == 2
+    end
+
+    test "string coordinates are parsed and delivered", %{state: state} do
+      {topic, state} = register_with_topic!(state, unique_id("str"), @bounds)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      assert {:noreply, _} =
+               SpatialPubSub.handle_cast({:broadcast_packet, %{lat: "40.5", lon: "-73.5", sender: "STR"}}, state)
+
+      assert_received {:spatial_packet, %{sender: "STR"}}
+    end
+
+    test "string coordinates with trailing garbage are not delivered", %{state: state} do
+      {topic, state} = register_unbounded_with_topic!(state, unique_id("garbage"))
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      assert {:noreply, _} =
+               SpatialPubSub.handle_cast({:broadcast_packet, %{lat: "40.5abc", lon: "-73.5", sender: "BAD"}}, state)
+
+      refute_received {:spatial_packet, _}
+    end
+
+    test "latitude edges of a viewport are inclusive", %{state: state} do
+      {topic, state} = register_with_topic!(state, unique_id("lat-edge"), @bounds)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      for {lat, sender} <- [{40.0, "SOUTH_EDGE"}, {41.0, "NORTH_EDGE"}] do
+        assert {:noreply, _} =
+                 SpatialPubSub.handle_cast({:broadcast_packet, %{lat: lat, lon: -73.5, sender: sender}}, state)
+
+        assert_received {:spatial_packet, %{sender: ^sender}}
+      end
+    end
+
+    test "latitudes just outside a viewport are not delivered", %{state: state} do
+      {topic, state} = register_with_topic!(state, unique_id("lat-out"), @bounds)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      for lat <- [39.999, 41.001] do
+        assert {:noreply, _} =
+                 SpatialPubSub.handle_cast({:broadcast_packet, %{lat: lat, lon: -73.5, sender: "OUT"}}, state)
+      end
+
+      refute_received {:spatial_packet, _}
+    end
+
+    test "a date-line viewport matches both sides of the line and nothing in between", %{state: state} do
+      wrapped = %{north: 60.0, south: 30.0, east: -170.0, west: 170.0}
+      {topic, state} = register_with_topic!(state, unique_id("wrap"), wrapped)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      for {lon, sender} <- [{175.0, "EAST_SIDE"}, {-175.0, "WEST_SIDE"}] do
+        assert {:noreply, _} =
+                 SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 45.0, lon: lon, sender: sender}}, state)
+
+        assert_received {:spatial_packet, %{sender: ^sender}}
+      end
+
+      assert {:noreply, _} =
+               SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 45.0, lon: 0.0, sender: "MIDDLE"}}, state)
+
+      refute_received {:spatial_packet, _}
+    end
+
+    test "a normal viewport does not match a longitude just past its east edge", %{state: state} do
+      {topic, state} = register_with_topic!(state, unique_id("east-edge"), @bounds)
+      :ok = Phoenix.PubSub.subscribe(Aprsme.PubSub, topic)
+
+      # Same grid cell (-73) as the east edge, but east of it.
+      assert {:noreply, _} =
+               SpatialPubSub.handle_cast({:broadcast_packet, %{lat: 40.5, lon: -72.5, sender: "PAST_EAST"}}, state)
+
+      refute_received {:spatial_packet, _}
+    end
+
+    test "a viewport with west equal to east indexes a single longitude cell", %{state: state} do
+      state = register_viewport!(state, unique_id("sliver"), %{north: 41.0, south: 40.0, east: -73.5, west: -73.5})
+
+      assert Enum.sort(Map.keys(state.spatial_index)) == [{40, -74}, {41, -74}]
+    end
+
+    test "a grid cell survives while another client remains and is deleted with the last one", %{state: state} do
+      id_a = unique_id("cell-a")
+      id_b = unique_id("cell-b")
+      state = register_viewport!(state, id_a, @bounds)
+      state = register_viewport!(state, id_b, @bounds)
+
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:unregister_client, id_a}, state)
+      assert map_size(state.spatial_index) == 4
+      assert Enum.all?(Map.values(state.spatial_index), &(&1 == MapSet.new([id_b])))
+
+      assert {:noreply, state} = SpatialPubSub.handle_cast({:unregister_client, id_b}, state)
+      assert state.spatial_index == %{}
+    end
+
+    test "average clients per cell is the mean cell occupancy", %{state: state} do
+      state = %{state | spatial_index: %{{0, 0} => MapSet.new(["a", "b"]), {0, 1} => MapSet.new(["a"])}}
+
+      assert %{avg_clients_per_cell: 1.5, grid_cells: 2} = report_telemetry(state, :clients)
+    end
+
+    test "average clients per cell is 0.0 with an empty index", %{state: state} do
+      measurements = report_telemetry(state, :clients)
+
+      assert measurements.avg_clients_per_cell === 0.0
+      assert measurements.grid_cells == 0
+    end
+  end
+
+  describe "monitor lifecycle" do
+    test "unregistering a viewport client demonitors the registering process" do
+      server = Process.whereis(SpatialPubSub)
+      id = unique_id("demon-vp")
+
+      assert {:ok, _topic} = SpatialPubSub.register_viewport(id, %{north: 41.0, south: 40.0, east: -73.0, west: -74.0})
+      assert server in monitored_by()
+
+      SpatialPubSub.unregister_client(id)
+      _ = :sys.get_state(SpatialPubSub)
+
+      refute server in monitored_by()
+    end
+
+    test "unregistering an unbounded client demonitors the registering process" do
+      server = Process.whereis(SpatialPubSub)
+      id = unique_id("demon-unb")
+
+      assert {:ok, _topic} = SpatialPubSub.register_unbounded(id)
+      assert server in monitored_by()
+
+      SpatialPubSub.unregister_client(id)
+      _ = :sys.get_state(SpatialPubSub)
+
+      refute server in monitored_by()
+    end
+  end
+
   describe "when the server is not running" do
     setup do
       if Process.whereis(SpatialPubSub) do
@@ -563,6 +776,56 @@ defmodule Aprsme.SpatialPubSubTest do
       assert {:error, :not_running} = SpatialPubSub.update_viewport("missing", bounds)
       assert :ok = SpatialPubSub.unregister_client("missing")
       assert :ok = SpatialPubSub.broadcast_packet(%{lat: 40.5, lon: -73.5})
+    end
+  end
+
+  defp unique_id(prefix), do: "#{prefix}-#{System.unique_integer([:positive])}"
+
+  defp monitored_by do
+    {:monitored_by, pids} = Process.info(self(), :monitored_by)
+    pids
+  end
+
+  defp register_with_topic!(state, id, bounds) do
+    {:reply, {:ok, topic}, state} =
+      SpatialPubSub.handle_call({:register_viewport, id, bounds}, {self(), make_ref()}, state)
+
+    {topic, state}
+  end
+
+  defp register_viewport!(state, id, bounds) do
+    {_topic, state} = register_with_topic!(state, id, bounds)
+    state
+  end
+
+  defp register_unbounded_with_topic!(state, id) do
+    {:reply, {:ok, topic}, state} = SpatialPubSub.handle_call({:register_unbounded, id}, {self(), make_ref()}, state)
+    {topic, state}
+  end
+
+  defp register_unbounded!(state, id) do
+    {_topic, state} = register_unbounded_with_topic!(state, id)
+    state
+  end
+
+  defp report_telemetry(state, event) do
+    ref = make_ref()
+    parent = self()
+    handler_id = {__MODULE__, ref}
+
+    :telemetry.attach(
+      handler_id,
+      [:aprsme, :spatial_pubsub, event],
+      fn _event, measurements, _meta, _config -> send(parent, {ref, measurements}) end,
+      nil
+    )
+
+    try do
+      assert {:noreply, ^state} = SpatialPubSub.handle_info(:report_telemetry, state)
+      assert_receive {^ref, measurements}, 1_000
+      measurements
+    after
+      :telemetry.detach(handler_id)
     end
   end
 
