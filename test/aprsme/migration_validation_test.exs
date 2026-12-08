@@ -392,6 +392,32 @@ defmodule Aprsme.MigrationValidationTest do
     end
   end
 
+  # ── stations: heap-only (HOT) updates ───────────────────────────────────
+
+  # Every ingest batch updates `last_seen`. An index on that column forces a
+  # new index entry per update, and a full page leaves no room for the new
+  # row version, so only 8.3% of 75.3 million updates were HOT on d
+  # (2026-12-08) and the index grew to ten times the heap.
+  describe "stations table" do
+    test "no index covers last_seen" do
+      %{rows: rows} =
+        Repo.query!("""
+        SELECT indexname
+        FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'stations' AND indexdef LIKE '%last_seen%'
+        """)
+
+      assert rows == []
+    end
+
+    test "fillfactor leaves room on each page for updated rows" do
+      %{rows: [[reloptions]]} =
+        Repo.query!("SELECT reloptions FROM pg_class WHERE oid = 'public.stations'::regclass")
+
+      assert "fillfactor=70" in (reloptions || [])
+    end
+  end
+
   # PartitionManager's naming and range helpers are private. Mirror the
   # convention documented in its @moduledoc (packets_YYYYMMDD covering
   # [date 00:00, date+1 00:00) UTC).

@@ -256,7 +256,10 @@ spec:
                 name: aprs-db
           resources:
             requests:
-              memory: "512Mi"
+              # 1280Mi since 2026-12-08: the 14-day p95 was 1,140Mi and the
+              # peak 1,374Mi, so the old 512Mi request told the scheduler
+              # less than half of what each pod holds.
+              memory: "1280Mi"
               cpu: "500m"
             limits:
               # Live usage sits at ~975Mi against a 1Gi limit and the pod was
