@@ -89,10 +89,21 @@ defmodule Aprsme.Packets.QueryBuilder do
   The newest `limit` packets tracked under a name (see `for_tracked_name/2`),
   ordered `received_at DESC, id DESC`.
 
-  Each of the sender, object name and item name arms runs as its own ordered,
-  limited scan of its `upper(column)` expression index, and the arms are
-  merged with `UNION ALL`. A row can match more than one arm (a station named
-  X beaconing an object named X), so the merge keeps one row per id.
+  Each of the sender, object name and item name arms runs as its own scan of
+  its `upper(column)` expression index, and the arms are merged with
+  `UNION ALL`. A row can match more than one arm (a station named X beaconing
+  an object named X), so the merge keeps one row per id.
+
+  The sender arm is an ordered, limited scan. The object and item arms first
+  collect every match behind `OFFSET 0`, then sort and limit. Their indexes
+  are partial (`WHERE object_name IS NOT NULL`), and Postgres ignores the
+  statistics of a partial index's expression, so it assumes 0.5% of the table
+  matches any name. With a small `LIMIT` in reach it then walks the
+  `received_at` index and filters, which reads every row in the window when
+  the name matches nothing (22 s on 15.7 million rows, 2026-12-08). A subquery
+  with `OFFSET` is never flattened, so the limit cannot reach the scan and the
+  name index is the cheapest path left. The busiest object name had 8,946 rows
+  in the retention window that day, which bounds what the sort reads.
 
   `query` must be an unordered, unlimited `Packet` query carrying every other
   filter; its bindings are not available on the result.
@@ -101,12 +112,16 @@ defmodule Aprsme.Packets.QueryBuilder do
   def recent_for_tracked_name(query, name, limit) when is_binary(name) and is_integer(limit) and limit > 0 do
     normalized = normalize_name(name)
 
+    sender_arm = from(p in query, where: fragment("upper(?)", p.sender) == ^normalized)
+
+    name_arms =
+      for column <- [:object_name, :item_name] do
+        matches = from(p in query, where: fragment("upper(?)", field(p, ^column)) == ^normalized, offset: 0)
+        from(m in subquery(matches))
+      end
+
     [first | rest] =
-      for arm <- [
-            from(p in query, where: fragment("upper(?)", p.sender) == ^normalized),
-            from(p in query, where: fragment("upper(?)", p.object_name) == ^normalized),
-            from(p in query, where: fragment("upper(?)", p.item_name) == ^normalized)
-          ] do
+      for arm <- [sender_arm | name_arms] do
         # Wrapped in a subquery so each arm keeps its own ORDER BY and LIMIT:
         # on a bare union member Ecto would apply them to the whole union.
         from(s in (arm |> order_by([p], desc: p.received_at, desc: p.id) |> limit(^limit) |> subquery()))
