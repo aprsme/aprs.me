@@ -528,11 +528,17 @@ defmodule Aprsme.Packets do
 
   # Repo.query/2 answers {:error, _} for SQL failures rather than raising, so
   # match on the result; the rescue above only covers raised exceptions.
+  #
+  # ORDER BY 1 writes the batch in sender order. Two pods upsert overlapping
+  # batches, and without one shared order each takes the same row locks in a
+  # different sequence: Postgres then breaks the cycle with a deadlock after
+  # a 1 second deadlock_timeout.
   defp run_station_upsert(stations) do
     sql = """
     INSERT INTO stations (sender, base_callsign, last_seen, lat, lon, position_seen_at, weather_seen_at)
     SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::float8[], $5::float8[],
                          $6::timestamptz[], $7::timestamptz[])
+    ORDER BY 1
     ON CONFLICT (sender) DO UPDATE SET
       last_seen = GREATEST(stations.last_seen, EXCLUDED.last_seen),
       base_callsign = CASE WHEN EXCLUDED.last_seen >= stations.last_seen

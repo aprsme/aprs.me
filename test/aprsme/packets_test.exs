@@ -802,6 +802,34 @@ defmodule Aprsme.PacketsTest do
       row = station_row("UPS-4")
       assert {row.lat, row.lon} == {30.0, -90.0}
     end
+
+    # Two pods upsert overlapping batches. Unordered, each takes the same row
+    # locks in a different order and Postgres resolves the cycle with a
+    # deadlock after deadlock_timeout (9,101 of them on d by 2026-12-08).
+    test "writes the batch in sender order so concurrent writers lock rows in one order" do
+      test_pid = self()
+      handler_id = "station-upsert-order-#{System.unique_integer([:positive])}"
+
+      handler = fn _event, _measurements, metadata, _config ->
+        if self() == test_pid and metadata.query =~ "INSERT INTO stations" do
+          send(test_pid, {:station_upsert_sql, metadata.query})
+        end
+      end
+
+      :ok = :telemetry.attach(handler_id, [:aprsme, :repo, :query], handler, nil)
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      :ok =
+        Packets.upsert_stations([
+          %{sender: "UPS-ORD-B", received_at: ago(10), lat: 30.0, lon: -90.0},
+          %{sender: "UPS-ORD-A", received_at: ago(10), lat: 31.0, lon: -91.0}
+        ])
+
+      assert_received {:station_upsert_sql, sql}
+      assert sql =~ ~r/FROM unnest\(.*\)\s+ORDER BY 1\s+ON CONFLICT/s
+      assert %{lat: 31.0} = station_row("UPS-ORD-A")
+      assert %{lat: 30.0} = station_row("UPS-ORD-B")
+    end
   end
 
   describe "station reads bounded by retention" do
