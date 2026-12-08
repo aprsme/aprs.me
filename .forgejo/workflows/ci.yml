@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 # The quality jobs run in the newest published Elixir/OTP pair (Elixir 1.20.5 on
-# OTP 29.1.2), taken straight from the upstream `hexpm/elixir` image that the
+# OTP 29.1.3), taken straight from the upstream `hexpm/elixir` image that the
 # root Dockerfile also builds from. That tag is immutable: the Debian base is
 # date-stamped, so the toolchain a run executes is exactly the toolchain named
 # here.
@@ -30,14 +30,14 @@ concurrency:
 # CACHE_TOOLCHAIN below and with the Dockerfile's ELIXIR_VERSION/OTP_VERSION
 # when bumping.
 env:
-  CACHE_TOOLCHAIN: elixir1.20.5-otp29.1.2-trixie20261104
+  CACHE_TOOLCHAIN: elixir1.20.5-otp29.1.3-trixie20261123
 
 jobs:
   quality:
     name: Build and test
     runs-on: ubuntu-latest
     container:
-      image: docker.io/hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261104-slim
+      image: docker.io/hexpm/elixir:1.20.5-erlang-29.1.3-debian-trixie-20261123-slim
     services:
       postgres:
         image: postgis/postgis:17-3.5
@@ -203,7 +203,7 @@ jobs:
     name: Dialyzer
     runs-on: ubuntu-latest
     container:
-      image: docker.io/hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261104-slim
+      image: docker.io/hexpm/elixir:1.20.5-erlang-29.1.3-debian-trixie-20261123-slim
 
     env:
       MIX_ENV: dev

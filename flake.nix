@@ -37,12 +37,12 @@
             inherit system;
             overlays = [
               # Pin the BEAM toolchain to OTP 29 / Elixir 1.20, matching the
-              # Dockerfile build args: Elixir 1.20.5, Erlang 29.1.2.
+              # Dockerfile build args: Elixir 1.20.5, Erlang 29.1.3.
               (
                 final: prev:
                 let
                   # The beam29Packages set tracks the latest OTP 29 maintenance
-                  # release (currently 29.1.2) together with the matching
+                  # release (currently 29.1.3) together with the matching
                   # Elixir 1.20 build.
                   #
                   # Elixir and every beamPackages build must come from this same
