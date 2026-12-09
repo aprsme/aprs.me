@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Aprsme.DeploymentNotifier` and the `aprsme_mobile_buffer_overflow_total` metric: nothing emitted or consumed them
 
 ### Changed
+- Toolchain: Erlang/OTP 29.1.2 -> 29.1.3 and Debian trixie-20261104 -> trixie-20261123 in the Dockerfile, devcontainer, GitHub and Forgejo CI; nixpkgs and flake-parts bumped to 2026-12-01 (OTP 29.1.3, Elixir 1.20.5)
+- Hex: gettext 1.0.2 -> 1.1.0, phoenix_ecto 4.7.0 -> 4.7.1, swoosh 1.30.0 -> 1.31.0
 - Forgejo CI now runs on the newest published Elixir/OTP pair
   (`hexpm/elixir:1.20.5-erlang-29.1.2-debian-trixie-20261104-slim`) instead of the
   mutable `elixir-base:latest` container, which had drifted to OTP 29.0.4 /

@@ -206,7 +206,7 @@ mkShell {
     startServices
     stopServices
   ]
-  ++ lib.optionals stdenv.isLinux [
+  ++ lib.optionals stdenv.hostPlatform.isLinux [
     # Linux-only tools
     inotify-tools # For Mix file watching
   ];
