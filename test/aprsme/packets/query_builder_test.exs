@@ -245,6 +245,17 @@ defmodule Aprsme.Packets.QueryBuilderTest do
       assert sql =~ "UNION ALL"
       refute sql =~ " OR "
     end
+
+    test "fences the object and item arms so the row limit cannot reach their scan" do
+      {sql, _params} =
+        Aprsme.Repo.to_sql(:all, QueryBuilder.recent_for_tracked_name(Packet, "RT-SQL", 1))
+
+      for column <- ["object_name", "item_name"] do
+        assert sql =~ ~r/upper\(\w+\."#{column}"\) = \$\d+\) OFFSET 0\) AS \w+ ORDER BY/
+      end
+
+      assert sql =~ ~r/upper\(\w+\."sender"\) = \$\d+\) ORDER BY/
+    end
   end
 
   defp shift(datetime, minutes), do: DateTime.shift(datetime, minute: minutes)
