@@ -6,6 +6,7 @@ defmodule Aprsme.PartitionManagerTest do
   import ExUnit.CaptureLog
 
   alias Aprsme.Packet
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.PartitionManager
 
   setup do
@@ -77,7 +78,7 @@ defmodule Aprsme.PartitionManagerTest do
 
       for {base, received_at} <- [{"WXPRUNE-OLD", stale}, {"WXPRUNE-NEW", fresh}] do
         :ok =
-          Aprsme.Packets.upsert_weather_stations([
+          WeatherStations.upsert([
             %{
               sender: base,
               base_callsign: base,

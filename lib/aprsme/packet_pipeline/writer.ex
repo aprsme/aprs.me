@@ -19,6 +19,7 @@ defmodule Aprsme.PacketPipeline.Writer do
   alias Aprsme.PacketIngest
   alias Aprsme.PacketPipeline.Config
   alias Aprsme.Packets
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.Repo
   alias Phoenix.PubSub
 
@@ -153,7 +154,7 @@ defmodule Aprsme.PacketPipeline.Writer do
       {inserted_count, inserted_rows} = insert_chunk_with_retry(insert_attrs)
 
       _ = Packets.upsert_stations(insert_attrs)
-      _ = Packets.upsert_weather_stations(insert_attrs)
+      _ = WeatherStations.upsert(insert_attrs)
       _ = broadcast_inserted(rows, inserted_rows, cluster_active, test_env)
 
       {inserted_count, invalid_count}
@@ -168,7 +169,7 @@ defmodule Aprsme.PacketPipeline.Writer do
           # Only rows now in `packets` (inserted, or already there as a
           # replay) may advance a station; a rejected row never landed.
           _ = Packets.upsert_stations(stored_attrs)
-          _ = Packets.upsert_weather_stations(stored_attrs)
+          _ = WeatherStations.upsert(stored_attrs)
 
           # Broadcast whatever was actually inserted
           _ =

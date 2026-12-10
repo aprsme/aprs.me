@@ -6,6 +6,7 @@ defmodule Aprsme.PacketsFixtures do
   alias Aprsme.Callsign
   alias Aprsme.Packet
   alias Aprsme.PacketIngest
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.Repo
 
   @doc """
@@ -73,7 +74,7 @@ defmodule Aprsme.PacketsFixtures do
       }
     ])
 
-    Aprsme.Packets.upsert_weather_stations([Map.from_struct(packet)])
+    WeatherStations.upsert([Map.from_struct(packet)])
     packet
   end
 
@@ -151,7 +152,7 @@ defmodule Aprsme.PacketsFixtures do
 
     Repo.insert_all(Packet, attrs_list)
     Aprsme.Packets.upsert_stations(attrs_list)
-    Aprsme.Packets.upsert_weather_stations(attrs_list)
+    WeatherStations.upsert(attrs_list)
     count
   end
 end

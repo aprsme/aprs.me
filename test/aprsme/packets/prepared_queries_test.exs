@@ -3,6 +3,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.Repo
 
   defp create_positioned_packet(attrs) do
@@ -41,8 +42,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       }
     ])
 
-    Aprsme.Packets.upsert_weather_stations([Map.from_struct(packet)])
-
+    WeatherStations.upsert([Map.from_struct(packet)])
     {:ok, packet}
   end
 

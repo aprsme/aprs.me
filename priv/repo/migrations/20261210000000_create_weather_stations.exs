@@ -23,6 +23,8 @@ defmodule Aprsme.Repo.Migrations.CreateWeatherStations do
   """
 
   def up do
+    execute("SET LOCAL statement_timeout = '0'")
+
     execute("""
     CREATE TABLE weather_stations (
       base_callsign varchar PRIMARY KEY,

@@ -191,9 +191,9 @@ defmodule Aprsme.MigrationValidationTest do
         Repo.query("""
         SELECT indexname
         FROM pg_indexes
-        WHERE tablename = 'packets'
+        WHERE tablename LIKE 'packets%'
           AND schemaname = 'public'
-          AND indexname = 'idx_packets_weather_location'
+          AND indexdef LIKE '%has_weather%'
         """)
 
       assert rows == []

@@ -35,6 +35,19 @@ defmodule Aprsme.PacketPipeline.WriterTest do
 
   defp stored?(sender), do: Repo.exists?(from p in Packet, where: p.sender == ^sender)
 
+  defp weather_station_row(base_callsign) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT sender, temperature, humidity FROM weather_stations WHERE base_callsign = $1",
+        [base_callsign]
+      )
+
+    case rows do
+      [[sender, temperature, humidity]] -> %{sender: sender, temperature: temperature, humidity: humidity}
+      [] -> nil
+    end
+  end
+
   defp attach_batch_telemetry do
     test_pid = self()
     handler = {__MODULE__, make_ref()}
@@ -95,6 +108,34 @@ defmodule Aprsme.PacketPipeline.WriterTest do
       assert Writer.process_batch([event("ups-1"), event("UPS-2")]) == {2, 0}
 
       assert station_senders(["UPS-1", "UPS-2"]) == ["UPS-1", "UPS-2"]
+    end
+
+    test "maintains the weather snapshot from real ingest attrs" do
+      received_at = DateTime.truncate(DateTime.utc_now(), :second)
+
+      packet =
+        event("WXW-1", %{
+          base_callsign: "WXW",
+          received_at: received_at,
+          temperature: 72,
+          humidity: 45
+        })
+
+      assert Writer.process_batch([packet]) == {1, 0}
+      assert %{sender: "WXW-1", temperature: 72.0, humidity: 45.0} = weather_station_row("WXW")
+    end
+
+    test "an older replayed weather packet does not overwrite the snapshot" do
+      received_at = DateTime.truncate(DateTime.utc_now(), :second)
+      older = DateTime.shift(received_at, minute: -5)
+
+      assert Writer.process_batch([event("WXR-1", %{base_callsign: "WXR", received_at: received_at, temperature: 72})]) ==
+               {1, 0}
+
+      assert Writer.process_batch([event("WXR-2", %{base_callsign: "WXR", received_at: older, temperature: 40})]) ==
+               {1, 0}
+
+      assert %{sender: "WXR-1", temperature: 72.0} = weather_station_row("WXR")
     end
   end
 

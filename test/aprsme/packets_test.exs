@@ -6,6 +6,7 @@ defmodule Aprsme.PacketsTest do
   alias Aprsme.Packet
   alias Aprsme.Packets
   alias Aprsme.Packets.PreparedQueries
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.PacketsFixtures
 
   describe "store_bad_packet/2 error shape coverage" do
@@ -832,7 +833,7 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
-  describe "upsert_weather_stations/1" do
+  describe "WeatherStations.upsert/1" do
     defp weather_station_row(base_callsign) do
       %{rows: rows} =
         Repo.query!(
@@ -864,7 +865,7 @@ defmodule Aprsme.PacketsTest do
 
     test "keeps the newest positioned weather packet per base callsign in one batch" do
       :ok =
-        Packets.upsert_weather_stations([
+        WeatherStations.upsert([
           %{
             sender: "WXUP-1",
             base_callsign: "WXUP",
@@ -911,15 +912,15 @@ defmodule Aprsme.PacketsTest do
         has_position: true
       }
 
-      :ok = Packets.upsert_weather_stations([Map.merge(attrs, %{received_at: weather_ago(60), temperature: 70.0})])
-      :ok = Packets.upsert_weather_stations([Map.merge(attrs, %{received_at: weather_ago(600), temperature: 40.0})])
+      :ok = WeatherStations.upsert([Map.merge(attrs, %{received_at: weather_ago(60), temperature: 70.0})])
+      :ok = WeatherStations.upsert([Map.merge(attrs, %{received_at: weather_ago(600), temperature: 40.0})])
 
       assert %{temperature: 70.0} = weather_station_row("WXOLD")
     end
 
     test "ignores packets without weather or a position" do
       :ok =
-        Packets.upsert_weather_stations([
+        WeatherStations.upsert([
           %{
             sender: "WXSKIP-1",
             base_callsign: "WXSKIP",
