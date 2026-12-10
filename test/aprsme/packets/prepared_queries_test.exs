@@ -3,6 +3,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
   alias Aprsme.Packet
   alias Aprsme.Packets.PreparedQueries
+  alias Aprsme.Packets.WeatherStations
   alias Aprsme.Repo
 
   defp create_positioned_packet(attrs) do
@@ -28,7 +29,8 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
     {:ok, packet} = Repo.insert(packet)
 
-    # Fixtures bypass the ingest writer, which maintains `stations`.
+    # Fixtures bypass the ingest writer, which maintains `stations` and
+    # `weather_stations`.
     Aprsme.Packets.upsert_stations([
       %{
         sender: packet.sender,
@@ -40,6 +42,7 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
       }
     ])
 
+    WeatherStations.upsert([Map.from_struct(packet)])
     {:ok, packet}
   end
 

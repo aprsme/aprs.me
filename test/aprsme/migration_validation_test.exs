@@ -175,18 +175,28 @@ defmodule Aprsme.MigrationValidationTest do
       assert {0, nil} = Repo.insert_all(Aprsme.Packet, [row], opts)
     end
 
-    test "the nearby-weather query has a partial GiST index" do
+    test "the nearby-weather snapshot is spatially indexed and the packet scan index is gone" do
       {:ok, %{rows: [[definition]]}} =
         Repo.query("""
         SELECT indexdef
         FROM pg_indexes
-        WHERE tablename = 'packets'
+        WHERE tablename = 'weather_stations'
           AND schemaname = 'public'
-          AND indexname = 'idx_packets_weather_location'
+          AND indexname = 'weather_stations_location_idx'
         """)
 
       assert definition =~ "gist (location)"
-      assert definition =~ "has_weather"
+
+      {:ok, %{rows: rows}} =
+        Repo.query("""
+        SELECT indexname
+        FROM pg_indexes
+        WHERE tablename LIKE 'packets%'
+          AND schemaname = 'public'
+          AND indexdef LIKE '%has_weather%'
+        """)
+
+      assert rows == []
     end
 
     test "none of the dropped indexes remain" do
