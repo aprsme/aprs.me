@@ -832,6 +832,120 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "upsert_weather_stations/1" do
+    defp weather_station_row(base_callsign) do
+      %{rows: rows} =
+        Repo.query!(
+          """
+          SELECT sender, ST_Y(location), ST_X(location), temperature, humidity, symbol_code, comment
+          FROM weather_stations WHERE base_callsign = $1
+          """,
+          [base_callsign]
+        )
+
+      case rows do
+        [[sender, lat, lon, temperature, humidity, symbol_code, comment]] ->
+          %{
+            sender: sender,
+            lat: lat,
+            lon: lon,
+            temperature: temperature,
+            humidity: humidity,
+            symbol_code: symbol_code,
+            comment: comment
+          }
+
+        [] ->
+          nil
+      end
+    end
+
+    defp weather_ago(seconds), do: DateTime.utc_now() |> DateTime.shift(second: -seconds) |> DateTime.truncate(:second)
+
+    test "keeps the newest positioned weather packet per base callsign in one batch" do
+      :ok =
+        Packets.upsert_weather_stations([
+          %{
+            sender: "WXUP-1",
+            base_callsign: "WXUP",
+            received_at: weather_ago(600),
+            lat: 32.0,
+            lon: -97.0,
+            has_weather: true,
+            has_position: true,
+            temperature: 50.0
+          },
+          %{
+            sender: "WXUP-2",
+            base_callsign: "WXUP",
+            received_at: weather_ago(60),
+            lat: 33.0,
+            lon: -96.0,
+            has_weather: true,
+            has_position: true,
+            temperature: 65.0,
+            humidity: 41.0,
+            symbol_code: "_",
+            comment: "newest"
+          }
+        ])
+
+      assert %{
+               sender: "WXUP-2",
+               lat: 33.0,
+               lon: -96.0,
+               temperature: 65.0,
+               humidity: 41.0,
+               symbol_code: "_",
+               comment: "newest"
+             } = weather_station_row("WXUP")
+    end
+
+    test "an older weather packet committed late does not replace the newer row" do
+      attrs = %{
+        sender: "WXOLD-1",
+        base_callsign: "WXOLD",
+        lat: 32.0,
+        lon: -97.0,
+        has_weather: true,
+        has_position: true
+      }
+
+      :ok = Packets.upsert_weather_stations([Map.merge(attrs, %{received_at: weather_ago(60), temperature: 70.0})])
+      :ok = Packets.upsert_weather_stations([Map.merge(attrs, %{received_at: weather_ago(600), temperature: 40.0})])
+
+      assert %{temperature: 70.0} = weather_station_row("WXOLD")
+    end
+
+    test "ignores packets without weather or a position" do
+      :ok =
+        Packets.upsert_weather_stations([
+          %{
+            sender: "WXSKIP-1",
+            base_callsign: "WXSKIP",
+            received_at: weather_ago(60),
+            lat: 32.0,
+            lon: -97.0,
+            has_weather: false,
+            has_position: true,
+            temperature: 70.0
+          },
+          %{
+            sender: "WXSKIP-1",
+            base_callsign: "WXSKIP",
+            received_at: weather_ago(30),
+            lat: nil,
+            lon: nil,
+            has_weather: true,
+            has_position: false,
+            temperature: 71.0
+          }
+        ])
+
+      assert weather_station_row("WXSKIP") == nil
+    end
+  end
+
   describe "station reads bounded by retention" do
     test "weather and position older than retention are not reported" do
       old = DateTime.shift(PreparedQueries.retention_cutoff(), hour: -1)

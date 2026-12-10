@@ -304,62 +304,88 @@ defmodule Aprsme.Packets.PreparedQueries do
     # Build point for spatial query
     point = %Geo.Point{coordinates: {lon, lat}, srid: 4326}
 
-    # Bounding-box prefilter served by `idx_packets_weather_location`
-    # (partial GiST on location WHERE has_weather); the geodesic
-    # `ST_DWithin(::geography)` below refines the superset.
+    # Bounding-box prefilter served by `weather_stations_location_idx`; the
+    # geodesic `ST_DWithin(::geography)` below refines the superset.
     {west, south, east, north} = GeoUtils.radius_envelope(lat, lon, radius_meters)
 
-    # Query: Find weather stations within radius and time window
-    # Use DISTINCT ON base_callsign to deduplicate SSIDs (gets most recent)
+    # `weather_stations` already carries the newest positioned weather packet
+    # for each base callsign, maintained at ingest. Reading it avoids the old
+    # scan of every weather packet in the radius followed by a wide DISTINCT ON
+    # sort. The retention bound mirrors the packets that partitioning makes
+    # visible; `hours` may be longer than the configured packet retention.
+    retention_cutoff = retention_cutoff()
+
+    cutoff_time =
+      if DateTime.before?(cutoff_time, retention_cutoff) do
+        retention_cutoff
+      else
+        cutoff_time
+      end
+
     query =
-      from(p in Packet,
-        where: p.has_weather == true,
-        where: p.has_position == true,
-        where: p.received_at >= ^cutoff_time,
-        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", p.location, ^west, ^south, ^east, ^north),
+      from(ws in "weather_stations",
+        where: field(ws, :received_at) >= ^cutoff_time,
+        where: fragment("? && ST_MakeEnvelope(?, ?, ?, ?, 4326)", field(ws, :location), ^west, ^south, ^east, ^north),
         where:
           fragment(
             "ST_DWithin(?::geography, ?::geography, ?)",
-            p.location,
+            field(ws, :location),
             ^point,
             ^radius_meters
           ),
-        distinct: p.base_callsign,
-        order_by: [asc: p.base_callsign, desc: p.received_at]
-      )
-
-    # Subquery to get most recent per base_callsign, then order by distance
-    subquery =
-      from(p in subquery(query),
-        order_by: fragment("ST_Distance(?::geography, ?::geography)", p.location, ^point),
-        limit: ^limit,
         select: %{
-          callsign: p.sender,
-          base_callsign: p.base_callsign,
-          lat: fragment("ST_Y(?)", p.location),
-          lon: fragment("ST_X(?)", p.location),
+          callsign: field(ws, :sender),
+          base_callsign: field(ws, :base_callsign),
+          lat: fragment("ST_Y(?)", field(ws, :location)),
+          lon: fragment("ST_X(?)", field(ws, :location)),
           distance_miles:
             fragment(
               "ST_Distance(?::geography, ?::geography) / 1609.34",
-              p.location,
+              field(ws, :location),
               ^point
             ),
-          temperature: p.temperature,
-          humidity: p.humidity,
-          pressure: p.pressure,
-          wind_speed: p.wind_speed,
-          wind_direction: p.wind_direction,
-          wind_gust: p.wind_gust,
-          rain_1h: p.rain_1h,
-          rain_24h: p.rain_24h,
-          rain_since_midnight: p.rain_since_midnight,
-          symbol_table_id: p.symbol_table_id,
-          symbol_code: p.symbol_code,
-          comment: p.comment,
-          received_at: p.received_at
+          temperature: field(ws, :temperature),
+          humidity: field(ws, :humidity),
+          pressure: field(ws, :pressure),
+          wind_speed: field(ws, :wind_speed),
+          wind_direction: field(ws, :wind_direction),
+          wind_gust: field(ws, :wind_gust),
+          rain_1h: field(ws, :rain_1h),
+          rain_24h: field(ws, :rain_24h),
+          rain_since_midnight: field(ws, :rain_since_midnight),
+          symbol_table_id: field(ws, :symbol_table_id),
+          symbol_code: field(ws, :symbol_code),
+          comment: field(ws, :comment),
+          received_at: type(field(ws, :received_at), :utc_datetime)
         }
       )
 
-    Repo.all(subquery)
+    final_query =
+      from(station in subquery(query),
+        order_by: [asc: station.distance_miles],
+        limit: ^limit,
+        select: %{
+          callsign: station.callsign,
+          base_callsign: station.base_callsign,
+          lat: station.lat,
+          lon: station.lon,
+          distance_miles: station.distance_miles,
+          temperature: station.temperature,
+          humidity: station.humidity,
+          pressure: station.pressure,
+          wind_speed: station.wind_speed,
+          wind_direction: station.wind_direction,
+          wind_gust: station.wind_gust,
+          rain_1h: station.rain_1h,
+          rain_24h: station.rain_24h,
+          rain_since_midnight: station.rain_since_midnight,
+          symbol_table_id: station.symbol_table_id,
+          symbol_code: station.symbol_code,
+          comment: station.comment,
+          received_at: station.received_at
+        }
+      )
+
+    Repo.all(final_query)
   end
 end

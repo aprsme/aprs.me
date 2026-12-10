@@ -28,7 +28,8 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
 
     {:ok, packet} = Repo.insert(packet)
 
-    # Fixtures bypass the ingest writer, which maintains `stations`.
+    # Fixtures bypass the ingest writer, which maintains `stations` and
+    # `weather_stations`.
     Aprsme.Packets.upsert_stations([
       %{
         sender: packet.sender,
@@ -39,6 +40,8 @@ defmodule Aprsme.Packets.PreparedQueriesTest do
         has_weather: packet.has_weather
       }
     ])
+
+    Aprsme.Packets.upsert_weather_stations([Map.from_struct(packet)])
 
     {:ok, packet}
   end

@@ -57,8 +57,9 @@ defmodule Aprsme.PacketsFixtures do
 
     {:ok, packet} = Repo.insert(packet)
 
-    # The ingest writer maintains `stations`; fixtures bypass it, so keep the
-    # per-station table in sync for queries that read it.
+    # The ingest writer maintains `stations` and `weather_stations`; fixtures
+    # bypass it, so keep the per-station tables in sync for queries that read
+    # them.
     Aprsme.Packets.upsert_stations([
       %{
         sender: packet.sender,
@@ -72,6 +73,7 @@ defmodule Aprsme.PacketsFixtures do
       }
     ])
 
+    Aprsme.Packets.upsert_weather_stations([Map.from_struct(packet)])
     packet
   end
 
@@ -149,6 +151,7 @@ defmodule Aprsme.PacketsFixtures do
 
     Repo.insert_all(Packet, attrs_list)
     Aprsme.Packets.upsert_stations(attrs_list)
+    Aprsme.Packets.upsert_weather_stations(attrs_list)
     count
   end
 end

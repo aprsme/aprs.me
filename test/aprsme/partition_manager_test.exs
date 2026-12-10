@@ -71,6 +71,36 @@ defmodule Aprsme.PartitionManagerTest do
       assert rows == [["PRUNE-NEW"]]
     end
 
+    test "prunes weather stations whose newest weather packet aged out" do
+      stale = DateTime.shift(DateTime.utc_now(), day: -30)
+      fresh = DateTime.truncate(DateTime.utc_now(), :second)
+
+      for {base, received_at} <- [{"WXPRUNE-OLD", stale}, {"WXPRUNE-NEW", fresh}] do
+        :ok =
+          Aprsme.Packets.upsert_weather_stations([
+            %{
+              sender: base,
+              base_callsign: base,
+              received_at: received_at,
+              lat: 32.0,
+              lon: -97.0,
+              has_weather: true,
+              has_position: true,
+              temperature: 70.0
+            }
+          ])
+      end
+
+      with_retention_days(7, &manage_partitions!/0)
+
+      %{rows: rows} =
+        Repo.query!(
+          "SELECT base_callsign FROM weather_stations WHERE base_callsign LIKE 'WXPRUNE-%' ORDER BY base_callsign"
+        )
+
+      assert rows == [["WXPRUNE-NEW"]]
+    end
+
     test "does not drop recent partitions" do
       with_retention_days(7, &manage_partitions!/0)
 
