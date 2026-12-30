@@ -2,6 +2,7 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.PacketsFixtures
+  import Aprsme.RateWindow
   import Phoenix.LiveViewTest
 
   describe "ApiDocsLive" do
@@ -263,6 +264,8 @@ defmodule AprsmeWeb.ApiDocsLiveTest do
   end
 
   describe "rate limiting" do
+    setup :avoid_rate_window_rollover
+
     test "past the shared IP quota, test_api performs no lookup and surfaces a throttled state", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/api", on_error: :warn)
 

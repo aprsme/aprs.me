@@ -3,6 +3,8 @@ defmodule Aprsme.PacketsTest do
   # counter under partition drop operations. Serialized test execution avoids this.
   use Aprsme.DataCase, async: false
 
+  import Aprsme.RateWindow
+
   alias Aprsme.Packet
   alias Aprsme.Packets
   alias Aprsme.Packets.PreparedQueries
@@ -1433,6 +1435,8 @@ defmodule Aprsme.PacketsTest do
   end
 
   describe "admit_bad_packet/1" do
+    setup :avoid_rate_window_rollover
+
     setup do
       unique = Base.url_encode64(:crypto.strong_rand_bytes(8), padding: false)
 

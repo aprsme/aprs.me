@@ -1,7 +1,11 @@
 defmodule AprsmeWeb.Plugs.RateLimiterTest do
   use AprsmeWeb.ConnCase, async: true
 
+  import Aprsme.RateWindow
+
   alias AprsmeWeb.Plugs.RateLimiter
+
+  setup :avoid_rate_window_rollover
 
   # Use a unique key per test to avoid cross-test interference with the
   # process-wide ETS rate-limit table. Each test gets a string key that

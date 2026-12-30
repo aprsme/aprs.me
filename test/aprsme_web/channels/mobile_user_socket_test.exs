@@ -4,6 +4,8 @@ defmodule AprsmeWeb.MobileUserSocketTest do
   # to avoid clashing with anything else that flips the :aprsme, :env flag.
   use ExUnit.Case, async: false
 
+  import Aprsme.RateWindow
+
   alias AprsmeWeb.MobileUserSocket
 
   # 203.0.113.0/24 (TEST-NET-3) is outside the test-config trusted_proxies
@@ -105,6 +107,8 @@ defmodule AprsmeWeb.MobileUserSocketTest do
   end
 
   describe "connect/3 in non-test env with rate limits" do
+    setup :avoid_rate_window_rollover
+
     test "allows first connection from an IP" do
       Application.put_env(:aprsme, :env, :prod)
       socket = %Phoenix.Socket{assigns: %{}}
