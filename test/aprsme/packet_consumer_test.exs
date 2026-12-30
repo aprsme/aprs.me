@@ -8,6 +8,7 @@ defmodule Aprsme.PacketConsumerTest do
   alias Aprsme.Packet
   alias Aprsme.PacketConsumer
   alias Aprsme.PacketPipeline.BatchBuffer
+  alias Aprsme.PacketPipeline.PacketInsert
   alias Aprsme.PacketPipeline.Writer
   alias Aprsme.SpatialPubSub
 
@@ -1628,11 +1629,11 @@ defmodule Aprsme.PacketConsumerTest do
     test "a transient database error retries the insert and the row is stored" do
       test_pid = self()
       # Raise once, then delegate to the real insert.
-      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
+      Process.put(:packet_insert_fun, fn attrs, timeout ->
         send(test_pid, :insert_attempt)
 
         if Process.get(:insert_fun_raised) do
-          Repo.insert_all(schema, attrs, opts)
+          PacketInsert.insert(attrs, timeout)
         else
           Process.put(:insert_fun_raised, true)
           raise DBConnection.ConnectionError, "connection not available"
@@ -1650,7 +1651,7 @@ defmodule Aprsme.PacketConsumerTest do
     test "retries are bounded, then the chunk drops with telemetry" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+      Process.put(:packet_insert_fun, fn _attrs, _timeout ->
         send(test_pid, :insert_attempt)
         raise DBConnection.ConnectionError, "connection not available"
       end)
@@ -1679,7 +1680,7 @@ defmodule Aprsme.PacketConsumerTest do
       test_pid = self()
       Process.put(:packet_insert_retry_deadline_ms, 10)
 
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+      Process.put(:packet_insert_fun, fn _attrs, _timeout ->
         send(test_pid, :insert_attempt)
         Process.sleep(20)
         raise DBConnection.ConnectionError, "checked out the connection for longer than 60000ms"
@@ -1698,7 +1699,7 @@ defmodule Aprsme.PacketConsumerTest do
       # timeout already reach past a 300ms deadline.
       Process.put(:packet_insert_retry_deadline_ms, 300)
 
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+      Process.put(:packet_insert_fun, fn _attrs, _timeout ->
         send(test_pid, :insert_attempt)
         raise DBConnection.ConnectionError, "connection not available"
       end)
@@ -1712,11 +1713,11 @@ defmodule Aprsme.PacketConsumerTest do
     test "a retry's statement timeout is cut to what is left of the deadline" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
-        send(test_pid, {:insert_timeout, opts[:timeout]})
+      Process.put(:packet_insert_fun, fn attrs, timeout ->
+        send(test_pid, {:insert_timeout, timeout})
 
         if Process.get(:insert_fun_raised) do
-          Repo.insert_all(schema, attrs, opts)
+          PacketInsert.insert(attrs, timeout)
         else
           Process.put(:insert_fun_raised, true)
           raise DBConnection.ConnectionError, "connection not available"
@@ -1734,7 +1735,7 @@ defmodule Aprsme.PacketConsumerTest do
     test "a missing partition is not retried and drops as :missing_partition" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+      Process.put(:packet_insert_fun, fn _attrs, _timeout ->
         send(test_pid, :insert_attempt)
 
         raise %Postgrex.Error{

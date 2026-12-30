@@ -4,13 +4,13 @@ defmodule Aprsme.PacketPipeline.Writer do
   subscribers.
   The interface is deliberately small: `process_batch/1` takes raw parser
   packets, runs them through `Aprsme.PacketIngest`, chunks by the configured
-  batch size, and for each chunk does `Repo.insert_all` + broadcast. Batch
+  batch size, and for each chunk does `PacketInsert.insert` + broadcast. Batch
   insert failure falls back to per-row inserts so one bad row cannot sink the
   chunk; broadcasts go through the supervised task pool unless the pool sheds
   them, in which case they run inline.
 
-  Only rows PostgreSQL actually inserted are broadcast — `on_conflict:
-  :nothing` makes replays indistinguishable from inserts unless the returned
+  Only rows PostgreSQL actually inserted are broadcast — `ON CONFLICT DO
+  NOTHING` makes replays indistinguishable from inserts unless the returned
   primary keys are consulted.
   """
 
@@ -18,32 +18,15 @@ defmodule Aprsme.PacketPipeline.Writer do
   alias Aprsme.LogSanitizer
   alias Aprsme.PacketIngest
   alias Aprsme.PacketPipeline.Config
+  alias Aprsme.PacketPipeline.PacketInsert
   alias Aprsme.Packets
   alias Aprsme.Packets.WeatherStations
-  alias Aprsme.Repo
   alias Phoenix.PubSub
 
   require Logger
 
-  # PostgreSQL insert options tuned for synchronous_commit=off.
-  # `returning` yields the composite primary key of the rows that were actually
-  # inserted. `on_conflict: :nothing` silently skips replays, so this is the only
-  # way to broadcast exactly the packets that became new database rows.
-  @insert_opts [
-    returning: [:id, :received_at],
-    on_conflict: :nothing,
-    conflict_target: [:id, :received_at],
-    timeout: 60_000
-  ]
-
-  # Per-row fallback options: the returned count alone distinguishes a real
-  # insert from a conflict that was skipped.
-  @individual_insert_opts [
-    returning: false,
-    on_conflict: :nothing,
-    conflict_target: [:id, :received_at],
-    timeout: 60_000
-  ]
+  # Statement timeout for an insert that is not a retry.
+  @insert_timeout_ms 60_000
 
   # A fast database-level failure (connection reset during a failover, pool
   # queue timeout) drops the whole chunk on the floor unless the same insert
@@ -235,7 +218,7 @@ defmodule Aprsme.PacketPipeline.Writer do
   end
 
   defp insert_chunk_with_retry(insert_attrs, attempt, deadline) do
-    insert_all(insert_attrs, attempt_opts(attempt, deadline))
+    insert(insert_attrs, attempt_timeout(attempt, deadline))
   rescue
     error ->
       backoff = @insert_retry_base_ms * attempt + :rand.uniform(@insert_retry_base_ms)
@@ -258,11 +241,10 @@ defmodule Aprsme.PacketPipeline.Writer do
   # The first attempt keeps the normal statement timeout. A retry may only
   # use what is left of the deadline, so one stuck behind a lock cannot hold
   # the single consumer for the full 60s.
-  defp attempt_opts(1, _deadline), do: @insert_opts
+  defp attempt_timeout(1, _deadline), do: @insert_timeout_ms
 
-  defp attempt_opts(_attempt, deadline) do
-    remaining = deadline - System.monotonic_time(:millisecond)
-    Keyword.put(@insert_opts, :timeout, max(remaining, @min_retry_timeout_ms))
+  defp attempt_timeout(_attempt, deadline) do
+    max(deadline - System.monotonic_time(:millisecond), @min_retry_timeout_ms)
   end
 
   # Row errors go to the per-row salvage path, and a missing partition will
@@ -281,10 +263,10 @@ defmodule Aprsme.PacketPipeline.Writer do
   # Indirection point for tests: :packet_insert_fun in the process dictionary
   # overrides the real insert so a test can raise a transient database error
   # without a real failover. Process-local, so async tests cannot leak it.
-  defp insert_all(attrs, opts) do
+  defp insert(attrs, timeout) do
     case Process.get(:packet_insert_fun) do
-      nil -> Repo.insert_all(Aprsme.Packet, attrs, opts)
-      fun when is_function(fun, 3) -> fun.(Aprsme.Packet, attrs, opts)
+      nil -> PacketInsert.insert(attrs, timeout)
+      fun when is_function(fun, 2) -> fun.(attrs, timeout)
     end
   end
 
@@ -301,7 +283,7 @@ defmodule Aprsme.PacketPipeline.Writer do
   defp emit_dropped(_count, _reason), do: :ok
 
   # Broadcast only the rows PostgreSQL reported as inserted. Rows skipped by
-  # `on_conflict: :nothing` are replays of an already stored packet and must not
+  # `ON CONFLICT DO NOTHING` are replays of an already stored packet and must not
   # be published as new packets.
   defp broadcast_inserted(rows, inserted_rows, cluster_active, test_env) do
     inserted_keys = MapSet.new(inserted_rows, &PacketIngest.packet_key/1)
@@ -317,9 +299,8 @@ defmodule Aprsme.PacketPipeline.Writer do
   end
 
   # Fall back to inserting packets one at a time when the batch insert fails.
-  # Per-row `insert_all` is used instead of `Repo.insert/2` because its returned
-  # count distinguishes a real insert from a skipped conflict — `Repo.insert/2`
-  # with `on_conflict: :nothing` answers `{:ok, struct}` either way.
+  # Each row goes through the same statement as the batch; its returned count
+  # distinguishes a real insert from a skipped conflict.
   # Returns {inserted_count, conflict_count, broadcast_infos_for_inserted_rows,
   # insert_attrs_of_stored_rows}, where stored rows are the inserted ones plus
   # conflicts (already in `packets`); rows whose insert raised are excluded.
@@ -329,7 +310,7 @@ defmodule Aprsme.PacketPipeline.Writer do
     {inserted, conflicts, bcasts_rev, stored_rev} =
       Enum.reduce(rows, {0, 0, [], []}, fn {_key, insert_attrs, bcast}, {inserted, conflicts, bcasts, stored} ->
         try do
-          case insert_all([insert_attrs], @individual_insert_opts) do
+          case insert([insert_attrs], @insert_timeout_ms) do
             {0, _} -> {inserted, conflicts + 1, bcasts, [insert_attrs | stored]}
             {_inserted_count, _} -> {inserted + 1, conflicts, [bcast | bcasts], [insert_attrs | stored]}
           end

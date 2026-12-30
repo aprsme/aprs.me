@@ -7,6 +7,7 @@ defmodule Aprsme.PacketPipeline.WriterTest do
 
   alias Aprsme.BroadcastTaskSupervisor
   alias Aprsme.Packet
+  alias Aprsme.PacketPipeline.PacketInsert
   alias Aprsme.PacketPipeline.Writer
 
   defp event(sender, attrs \\ %{}) do
@@ -178,17 +179,17 @@ defmodule Aprsme.PacketPipeline.WriterTest do
 
       # The batch statement is rejected; per row: FB-A and FB-D insert, FB-B is a
       # conflict, FB-C raises a row error.
-      Process.put(:packet_insert_fun, fn _schema, attrs, opts ->
-        case {opts[:returning], attrs} do
-          {false, [%{sender: "FB-B"}]} ->
-            {0, nil}
+      Process.put(:packet_insert_fun, fn attrs, _timeout ->
+        case attrs do
+          [%{sender: "FB-B"}] ->
+            {0, []}
 
-          {false, [%{sender: "FB-C"}]} ->
+          [%{sender: "FB-C"}] ->
             raise ArgumentError, "bad row"
 
-          {false, [%{sender: sender}]} ->
+          [%{sender: sender}] ->
             send(test_pid, {:inserted, sender})
-            {1, nil}
+            {1, []}
 
           _batch ->
             raise ArgumentError, "bad batch"
@@ -209,7 +210,7 @@ defmodule Aprsme.PacketPipeline.WriterTest do
     end
 
     test "a database-wide failure drops the chunk and counts every row as an error" do
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts -> raise "database is gone" end)
+      Process.put(:packet_insert_fun, fn _attrs, _timeout -> raise "database is gone" end)
 
       capture_log(fn -> assert Writer.process_batch([event("DB-1"), event("DB-2")]) == {0, 2} end)
     end
@@ -219,11 +220,11 @@ defmodule Aprsme.PacketPipeline.WriterTest do
     test "waits at least the base backoff before the second attempt" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
+      Process.put(:packet_insert_fun, fn attrs, timeout ->
         send(test_pid, {:attempt, System.monotonic_time(:millisecond)})
 
         if Process.get(:already_failed) do
-          Repo.insert_all(schema, attrs, opts)
+          PacketInsert.insert(attrs, timeout)
         else
           Process.put(:already_failed, true)
           raise DBConnection.ConnectionError, "connection not available"
@@ -243,7 +244,7 @@ defmodule Aprsme.PacketPipeline.WriterTest do
     test "gives up after three attempts and drops the chunk" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn _schema, _attrs, _opts ->
+      Process.put(:packet_insert_fun, fn _attrs, _timeout ->
         send(test_pid, :attempt)
         raise DBConnection.ConnectionError, "connection not available"
       end)
@@ -258,7 +259,7 @@ defmodule Aprsme.PacketPipeline.WriterTest do
     test "backs off longer before each further attempt" do
       test_pid = self()
 
-      Process.put(:packet_insert_fun, fn schema, attrs, opts ->
+      Process.put(:packet_insert_fun, fn attrs, timeout ->
         send(test_pid, {:attempt, System.monotonic_time(:millisecond)})
         failures = Process.get(:failures, 0)
 
@@ -266,7 +267,7 @@ defmodule Aprsme.PacketPipeline.WriterTest do
           Process.put(:failures, failures + 1)
           raise DBConnection.ConnectionError, "connection not available"
         else
-          Repo.insert_all(schema, attrs, opts)
+          PacketInsert.insert(attrs, timeout)
         end
       end)
 
