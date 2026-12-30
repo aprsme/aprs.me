@@ -41,7 +41,7 @@ defmodule AprsmeWeb.MapLive.WeatherQueries do
   # `Aprsme.Packet.put_has_weather/1` sets `has_weather` for every packet that
   # ends up with a weather column populated, whatever shape the parser used, so
   # the flag covers exactly the rows the old 11-way `IS NOT NULL` disjunction
-  # matched. `upper(sender)` matches the `idx_packets_upper_sender` expression
+  # matched. `upper(sender)` matches the `idx_packets_upper_sender_pattern_time` expression
   # index, making this an index-only probe instead of a scan over every packet
   # from the station.
   defp build_weather_check_query(callsign) do

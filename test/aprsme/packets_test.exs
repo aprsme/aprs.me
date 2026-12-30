@@ -1780,6 +1780,18 @@ defmodule Aprsme.PacketsTest do
     end
   end
 
+  describe "get_other_ssids/1 matching on sender" do
+    test "takes only the base and its SSIDs, in any case, and never treats % or _ as wildcards" do
+      for sender <- ["FAM", "fam-7", "FAM-9", "FAMILY-1", "XFAM-2"] do
+        PacketsFixtures.packet_fixture(%{sender: sender})
+      end
+
+      assert "fam-9" |> Packets.get_other_ssids() |> Enum.map(& &1.callsign) |> Enum.sort() == ["FAM", "fam-7"]
+      assert Packets.get_other_ssids("F_M") == []
+      assert Packets.get_other_ssids("F%") == []
+    end
+  end
+
   describe "get_other_ssids/1 half-positioned packets" do
     test "a packet with a latitude but no longitude is not used as the station position" do
       now = DateTime.utc_now()
