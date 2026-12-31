@@ -21,12 +21,16 @@ defmodule Aprsme.Repo.Migrations.DropReplacedPacketIndexes do
 
   # Rollback only: building on the parent blocks writes while it runs.
   def down do
-    execute("CREATE INDEX IF NOT EXISTS idx_packets_upper_sender ON packets (upper(sender::text), received_at DESC)")
+    execute(
+      "CREATE INDEX IF NOT EXISTS idx_packets_upper_sender ON packets (upper(sender::text), received_at DESC)"
+    )
 
     execute(
       "CREATE INDEX IF NOT EXISTS idx_packets_upper_sender_pattern ON packets (upper(sender::text) text_pattern_ops)"
     )
 
-    execute("CREATE INDEX IF NOT EXISTS idx_packets_base_callsign_time ON packets (base_callsign, received_at DESC)")
+    execute(
+      "CREATE INDEX IF NOT EXISTS idx_packets_base_callsign_time ON packets (base_callsign, received_at DESC)"
+    )
   end
 end
