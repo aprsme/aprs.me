@@ -477,21 +477,57 @@ defmodule Aprsme.Packets do
   """
   @spec upsert_stations([map()]) :: :ok
   def upsert_stations(attrs_list) when is_list(attrs_list) do
-    stations =
-      attrs_list
-      |> Enum.filter(&(is_binary(&1[:sender]) and match?(%DateTime{}, &1[:received_at])))
-      |> Enum.group_by(fn attrs -> String.upcase(attrs[:sender]) end)
-      |> Enum.map(fn {sender, list} -> station_row(sender, list) end)
+    attrs_list |> station_rows() |> write_station_rows()
+  end
 
-    if stations != [] do
-      run_station_upsert(stations)
-    end
+  @doc "Reduces packet insert attrs to one `stations` row per sender."
+  @spec station_rows([map()]) :: %{String.t() => map()}
+  def station_rows(attrs_list) do
+    attrs_list
+    |> Enum.filter(&(is_binary(&1[:sender]) and match?(%DateTime{}, &1[:received_at])))
+    |> Enum.group_by(fn attrs -> String.upcase(attrs[:sender]) end)
+    |> Map.new(fn {sender, list} -> {sender, station_row(sender, list)} end)
+  end
 
+  @doc "Merges two `station_rows/1` results, keeping the newest value of each field."
+  @spec merge_station_rows(%{String.t() => map()}, %{String.t() => map()}) :: %{String.t() => map()}
+  def merge_station_rows(older, newer) do
+    Map.merge(older, newer, fn _sender, a, b -> merge_station_row(a, b) end)
+  end
+
+  @doc "Writes `station_rows/1` rows to `stations`."
+  @spec write_station_rows(%{String.t() => map()}) :: :ok
+  def write_station_rows(rows) when map_size(rows) == 0, do: :ok
+
+  def write_station_rows(rows) do
+    run_station_upsert(Map.values(rows))
     :ok
   rescue
     error ->
       Logger.warning("Station upsert failed: #{inspect(error)}")
       :ok
+  end
+
+  defp merge_station_row(a, b) do
+    newest = if DateTime.before?(b.last_seen, a.last_seen), do: a, else: b
+    position = newer_by(a, b, :position_seen_at)
+
+    %{
+      newest
+      | lat: position.lat,
+        lon: position.lon,
+        position_seen_at: position.position_seen_at,
+        weather_seen_at: newer_by(a, b, :weather_seen_at).weather_seen_at
+    }
+  end
+
+  # The row whose `field` time is later, preferring `b` on a tie; nil is oldest.
+  defp newer_by(a, b, field) do
+    case {Map.fetch!(a, field), Map.fetch!(b, field)} do
+      {nil, _} -> b
+      {_, nil} -> a
+      {at_a, at_b} -> if DateTime.before?(at_b, at_a), do: a, else: b
+    end
   end
 
   defp station_row(sender, list) do

@@ -13,6 +13,7 @@ defmodule AprsmeWeb.InfoLive.Show do
   alias Aprsme.EncodingUtils
   alias Aprsme.GeoUtils
   alias Aprsme.Packets
+  alias Aprsme.Packets.HeardStations
   alias Aprsme.Repo
   alias AprsmeWeb.AprsSymbol
   alias AprsmeWeb.Live.Shared.PacketBuffer
@@ -397,65 +398,6 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
-  # SQL (a LATERAL subquery body over `p.path`) yielding exactly one row: the
-  # station that heard the packet directly, or NULL when nobody did.
-  #
-  # `*` marks the last hop used, so the used part of the path is everything up
-  # to the last `*`. Aliases and APRS-IS plumbing are not stations: WIDEn-N,
-  # TRACEn-N, RELAY, ECHO, HOP, DMR, TCPIP, NOGATE, RFONLY and qAx. Taking the
-  # first starred element instead credits `WIDE1` for `DIGI,WIDE1*,WIDE2-1`.
-  # Keep the alias list in step with `AprsmeWeb.MapLive.RfPath`.
-  #
-  # When the used part holds no real digipeater, the packet may still have been
-  # heard directly: the q-constructs qAR, qAr and qAo mark an RF-gated packet,
-  # and the element after them is the igate that received it
-  # (`WIDE1-1,WIDE2-1,qAR,N5XYZ-10` credits N5XYZ-10). q-constructs are case
-  # sensitive, so they are matched exactly.
-  #
-  # qAO has two producers. Receive-only igates use it for everything they gate
-  # from RF, but APRS-IS also stamps it on packets from a client-only port that
-  # were never gated (`HGXFFW>APRS,qAO,AE5PL-WX`). The injector form carries no
-  # RF path, so qAO credits the igate only when some element before it, other
-  # than TCPIP, NOGATE, RFONLY or a q-construct, shows the packet travelled
-  # over the air (`WIDE1-1,WIDE2-1,qAO,SK4EA-1`). qAC and qAS are server-side
-  # constructs and credit nobody.
-  #
-  # Callers must also exclude `fh.hop = upper(p.sender)`, or a station's own
-  # packets (`9Y4R-11>APDW15,qAR,9Y4R-11`) credit it as having heard itself.
-  @first_used_hop """
-  SELECT COALESCE(digi.hop, igate.hop) AS hop
-  FROM (SELECT 1) AS one_row
-    LEFT JOIN LATERAL (
-      SELECT upper(replace(t.element, '*', '')) AS hop
-      FROM regexp_split_to_table(substring(p.path from '^(.*\\*)'), ',')
-             WITH ORDINALITY AS t(element, idx)
-      WHERE upper(replace(t.element, '*', '')) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
-        AND upper(replace(t.element, '*', '')) !~ '^(WIDE|TRACE|RELAY|ECHO|HOP|DMR)[0-9]*(-[0-9]+)?$'
-        AND upper(replace(t.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})'
-      ORDER BY t.idx
-      LIMIT 1
-    ) digi ON true
-    LEFT JOIN LATERAL (
-      SELECT upper(e.next_element) AS hop
-      FROM (
-        SELECT element, idx,
-               lead(element) OVER (ORDER BY idx) AS next_element
-        FROM regexp_split_to_table(p.path, ',')
-               WITH ORDINALITY AS e(element, idx)
-      ) e
-      WHERE (e.element IN ('qAR', 'qAr', 'qAo')
-             OR (e.element = 'qAO' AND EXISTS (
-                   SELECT 1
-                   FROM regexp_split_to_table(p.path, ',') WITH ORDINALITY AS rf(element, idx)
-                   WHERE rf.idx < e.idx
-                     AND rf.element != ''
-                     AND upper(replace(rf.element, '*', '')) !~ '^(TCPIP|NOGATE|RFONLY|Q[A-Z]{2})')))
-        AND upper(e.next_element) ~ '^[A-Z0-9]+(-[0-9]{1,2})?$'
-      ORDER BY e.idx
-      LIMIT 1
-    ) igate ON true
-  """
-
   # The aggregates promise "the last month" but the partitioned packets
   # table only retains packet_retention_days, so the window clamps to what
   # actually exists.
@@ -468,7 +410,7 @@ defmodule AprsmeWeb.InfoLive.Show do
     one_month_ago = history_cutoff()
 
     # Stations that heard this callsign directly: the first real digipeater that
-    # relayed each packet. See @first_used_hop for how it is picked from the path.
+    # relayed each packet. See HeardStations.first_used_hop_sql/0 for how it is picked.
     query = """
     WITH parsed_paths AS (
       SELECT
@@ -481,7 +423,7 @@ defmodule AprsmeWeb.InfoLive.Show do
         p.location,
         fh.hop as first_digipeater
       FROM packets p
-      LEFT JOIN LATERAL (#{@first_used_hop}) fh ON true
+      LEFT JOIN LATERAL (#{HeardStations.first_used_hop_sql()}) fh ON true
       WHERE upper(p.sender::text) = $1
         AND fh.hop IS DISTINCT FROM upper(p.sender::text)
         AND p.received_at >= $2
@@ -566,91 +508,28 @@ defmodule AprsmeWeb.InfoLive.Show do
     end
   end
 
+  # Stations this callsign heard directly, from the daily rows
+  # `Aprsme.Packets.HeardStations` maintains at ingest.
   defp get_stations_heard_by(callsign, locale) do
-    # Get packets from the last month where this callsign heard other stations on RF
-    one_month_ago = history_cutoff()
+    since = DateTime.to_date(history_cutoff())
 
-    # Stations this callsign heard directly: packets whose first real digipeater
-    # (see @first_used_hop) is this callsign.
     query = """
-    WITH digipeater_location AS (
-      -- Get the most recent location for the digipeater (cached once)
-      SELECT location::geography as dig_loc
-      FROM packets
-      WHERE upper(sender::text) = $1
-        AND location IS NOT NULL
-      ORDER BY received_at DESC
-      LIMIT 1
-    ),
-    parsed_paths AS (
-      SELECT
-        p.id,
-        p.sender,
-        p.path,
-        p.received_at,
-        p.lat,
-        p.lon,
-        p.location,
-        fh.hop as first_digipeater
-      FROM packets p
-      CROSS JOIN LATERAL (#{@first_used_hop}) fh
-      -- position() is a cheap literal prefilter that keeps the bound callsign
-      -- out of any regex engine (a metacharacter payload can never broaden the
-      -- month-wide path scan); the exact decision is fh.hop = $1 below, which
-      -- also stops W5ABC matching inside KW5ABC.
-      WHERE position($1 in upper(p.path)) > 0
-        AND fh.hop = $1
-        AND fh.hop IS DISTINCT FROM upper(p.sender::text)
-        AND p.received_at >= $2
-        AND p.path IS NOT NULL
-        AND p.path != ''
-        AND p.path !~ '^TCPIP'
-        AND p.path !~ ',TCPIP'
-        AND p.lat IS NOT NULL
-        AND p.lon IS NOT NULL
-    ),
-    station_stats AS (
-      SELECT
-        sender as station,
-        MIN(received_at) as first_heard,
-        MAX(received_at) as last_heard,
-        COUNT(*) as packet_count
-      FROM parsed_paths
-      WHERE first_digipeater = $1
-      GROUP BY sender
-    ),
-    longest_paths AS (
-      -- Find the longest path packet for each station in a single pass
-      SELECT DISTINCT ON (pp.sender)
-        pp.sender,
-        pp.id as longest_path_packet_id,
-        pp.received_at as longest_path_time,
-        CASE
-          WHEN pp.location IS NOT NULL AND dl.dig_loc IS NOT NULL THEN
-            ST_Distance(pp.location::geography, dl.dig_loc) / 1000.0
-          ELSE NULL
-        END as longest_distance_km
-      FROM parsed_paths pp
-      CROSS JOIN digipeater_location dl
-      WHERE pp.first_digipeater = $1
-      ORDER BY pp.sender,
-               ST_Distance(pp.location::geography, dl.dig_loc) DESC NULLS LAST,
-               pp.received_at DESC
-    )
     SELECT
-      ss.station,
-      ss.first_heard,
-      ss.last_heard,
-      ss.packet_count,
-      lp.longest_path_time,
-      lp.longest_distance_km
-    FROM station_stats ss
-    LEFT JOIN longest_paths lp ON lp.sender = ss.station
-    ORDER BY ss.last_heard DESC
+      station,
+      MIN(first_heard) AS first_heard,
+      MAX(last_heard) AS last_heard,
+      SUM(packet_count)::bigint AS packet_count,
+      (array_agg(longest_path_at ORDER BY longest_km DESC NULLS LAST, longest_path_at DESC))[1],
+      MAX(longest_km)
+    FROM digipeater_heard
+    WHERE digipeater = $1
+      AND day >= $2
+    GROUP BY station
+    ORDER BY last_heard DESC
     LIMIT 50
     """
 
-    case query_with_statement_timeout(query, [callsign, one_month_ago]) do
+    case query_with_statement_timeout(query, [callsign, since]) do
       {:ok, result} ->
         result.rows
         |> Enum.map(fn row -> map_station_heard_row(row, locale) end)
