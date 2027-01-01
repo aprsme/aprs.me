@@ -98,7 +98,7 @@ defmodule Aprsme.PacketIngest do
   `{pk_key, insert_attrs, broadcast_info}` and `pk_key` is the composite
   primary key `{id, received_at_unix_second}`. Rows are deduplicated on that
   key: the first occurrence wins and later duplicates are dropped so one key
-  never reaches `Repo.insert_all` twice in the same statement.
+  never reaches the insert twice in the same statement.
   """
   @spec classify(list(map())) :: {list(row()), non_neg_integer()}
   def classify(packets) do
