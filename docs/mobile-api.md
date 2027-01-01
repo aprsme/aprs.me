@@ -324,7 +324,7 @@ Search for callsigns matching a pattern.
 ```
 
 Only stations heard within the last 24 hours are returned. `last_seen` is the
-station's newest packet of any type. `lat`/`lon` come from its newest
+station's newest packet of any type, and can trail it by up to 5 minutes. `lat`/`lon` come from its newest
 positioned packet in that window (a later status or message frame does not
 hide it), skipping known no-GPS-fix defaults such as `0, 0`. They are `null`
 when the station reported no usable position, so a status-only station or

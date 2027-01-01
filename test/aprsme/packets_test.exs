@@ -792,6 +792,36 @@ defmodule Aprsme.PacketsTest do
       assert %{lat: 31.0, lon: -91.0} = station_row("UPS-3")
     end
 
+    test "a stationary station is rewritten only once its stored times are 5 minutes old" do
+      upsert = fn seconds_ago, extra ->
+        Packets.upsert_stations([
+          Map.merge(%{sender: "UPS-5", received_at: ago(seconds_ago), lat: 30.0, lon: -90.0}, extra)
+        ])
+      end
+
+      version = fn -> Repo.query!("SELECT ctid::text, xmax::text FROM stations WHERE sender = 'UPS-5'").rows end
+
+      first = ago(900)
+      :ok = upsert.(900, %{})
+      untouched = version.()
+
+      :ok = upsert.(700, %{})
+      # Neither rewritten nor row-locked.
+      assert version.() == untouched
+      assert DateTime.compare(station_row("UPS-5").last_seen, first) == :eq
+
+      :ok = upsert.(600, %{has_weather: true})
+      assert station_row("UPS-5").weather_seen_at
+
+      :ok = upsert.(590, %{lat: 30.5})
+      assert station_row("UPS-5").lat == 30.5
+
+      later = ago(200)
+      :ok = upsert.(200, %{lat: 30.5})
+      assert DateTime.compare(station_row("UPS-5").last_seen, later) == :eq
+      assert DateTime.compare(station_row("UPS-5").position_seen_at, later) == :eq
+    end
+
     test "object, item and no-GPS-fix packets do not move the station" do
       :ok =
         Packets.upsert_stations([
