@@ -702,9 +702,7 @@ defmodule Aprsme.Packets do
 
   defp packets_for_callsign_query(source, true, base, limit) do
     from p in source,
-      where:
-        fragment("upper(?)", p.sender) == ^base or
-          fragment("upper(?::text) LIKE ?", p.sender, ^(base <> "-%")),
+      where: ^station_family(base),
       order_by: [desc: p.received_at],
       limit: ^limit
   end
@@ -716,9 +714,20 @@ defmodule Aprsme.Packets do
       limit: ^limit
   end
 
+  # A base callsign's own packets and those of every SSID under it, in the form
+  # the `upper(sender)` index serves.
+  defp station_family(base) do
+    pattern = String.replace(base, ["\\", "%", "_"], &("\\" <> &1)) <> "-%"
+
+    dynamic(
+      [p],
+      fragment("upper(?::text)", p.sender) == ^base or fragment("upper(?::text) LIKE ?", p.sender, ^pattern)
+    )
+  end
+
   # `Callsign.valid_prefix?/1` already guarantees the prefix carries no LIKE
   # metacharacter, so it goes into the pattern verbatim. The prefix LIKE in
-  # `get_callsign_history/3` is the part `idx_packets_upper_sender_pattern`
+  # `get_callsign_history/3` is the part `idx_packets_upper_sender_pattern_time`
   # serves; this clause only narrows its output back to the station itself
   # plus its SSIDs, which is what the dropped `base_callsign` branch did.
   defp restrict_to_station(query, callsign, prefix) do
@@ -783,7 +792,7 @@ defmodule Aprsme.Packets do
   @doc """
   Gets the most recent weather packet for a callsign.
 
-  Matches the sender case-insensitively so `idx_packets_upper_sender` serves
+  Matches the sender case-insensitively so `idx_packets_upper_sender_pattern_time` serves
   the lookup; the `has_weather` flag is a residual filter on the few rows the
   index returns.
   """
@@ -815,7 +824,8 @@ defmodule Aprsme.Packets do
   """
   @spec get_other_ssids(String.t()) :: list(map())
   def get_other_ssids(callsign) when is_binary(callsign) do
-    base_callsign = Callsign.extract_base(callsign)
+    family = station_family(Callsign.extract_base(callsign))
+    own_sender = Callsign.normalize(callsign)
     one_hour_ago = DateTime.shift(DateTime.utc_now(), hour: -1)
 
     # DISTINCT ON forces `ORDER BY sender` first, so applying `limit` there keeps
@@ -823,9 +833,9 @@ defmodule Aprsme.Packets do
     # Pick each sender's latest packet in the subquery, then rank by recency.
     latest =
       from p in Packet,
-        where: p.base_callsign == ^base_callsign,
+        where: ^family,
         where: p.received_at >= ^one_hour_ago,
-        where: p.sender != ^callsign,
+        where: fragment("upper(?::text)", p.sender) != ^own_sender,
         distinct: [asc: p.sender],
         order_by: [desc: p.received_at],
         select: %{
@@ -846,11 +856,11 @@ defmodule Aprsme.Packets do
     positions =
       exclude_bogus_positions(
         from(p in Packet,
-          where: p.base_callsign == ^base_callsign,
+          where: ^family,
           where: p.is_object == false,
           where: p.is_item == false,
           where: p.received_at >= ^one_hour_ago,
-          where: p.sender != ^callsign,
+          where: fragment("upper(?::text)", p.sender) != ^own_sender,
           where: not is_nil(p.lat) and not is_nil(p.lon),
           distinct: [asc: p.sender],
           order_by: [desc: p.received_at],

@@ -101,6 +101,22 @@ defmodule Aprsme.MigrationValidationTest do
     idx_packets_upper_base_callsign idx_packets_weather
   ]
 
+  describe "merged sender index" do
+    test "one pattern index with received_at replaces the sender and base callsign indexes" do
+      %{rows: rows} =
+        Repo.query!("""
+        SELECT indexname, indexdef
+        FROM pg_indexes
+        WHERE tablename = 'packets'
+          AND schemaname = 'public'
+          AND indexname ~ '^idx_packets_(upper_sender|base_callsign)'
+        """)
+
+      assert [["idx_packets_upper_sender_pattern_time", definition]] = rows
+      assert definition =~ "upper((sender)::text) text_pattern_ops, received_at DESC"
+    end
+  end
+
   describe "index diet" do
     test "the append-friendly unique index exists on the parent and every partition" do
       {:ok, %{rows: [[definition]]}} =

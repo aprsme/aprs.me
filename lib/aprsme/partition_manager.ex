@@ -440,7 +440,7 @@ defmodule Aprsme.PartitionManager do
   # `W5ISP%`-style parameters, in order. The base callsign is always a prefix
   # of the sender (sender minus the -SSID suffix), so a sender prefix match
   # covers it, and the predicate is served by the
-  # `idx_packets_upper_sender_pattern` index instead of seq-scanning the
+  # `idx_packets_upper_sender_pattern_time` index instead of seq-scanning the
   # expiring partition as ILIKE did.
   defp protected_where_clause(callsigns) do
     {clauses, params} =
