@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Mobile callsign search: `last_seen` can now trail a station's newest packet by up to 5 minutes, because unchanged stations are no longer rewritten for every packet
+
 ### Fixed
 - Map: zooming in past level 11 no longer throws in Leaflet's `zoomend` (the trail layer is now a `FeatureGroup`), which had cancelled `moveend` and tripped the error boundary
 - Map: a tracked station keeps its trail line at zoom <= 8 after the history load; Locate, `set_location` and URL navigation apply the same zoom-band transitions as a user zoom (loading history for the destination viewport, and `set_location` now updates the URL); live packets refresh the heat map and tracked trail line below zoom 11; clearing or changing the tracked callsign reloads history; `?trail=N` reaches the client on load; `remove_marker` resolves callsign keys; popup links are URL-encoded; a crashed packet batcher no longer takes the map down

@@ -455,6 +455,11 @@ defmodule Aprsme.Packets do
   @newer_position "EXCLUDED.position_seen_at IS NOT NULL AND " <>
                     "(stations.position_seen_at IS NULL OR EXCLUDED.position_seen_at >= stations.position_seen_at)"
 
+  # How far a stored `last_seen`, `position_seen_at` or `weather_seen_at` may
+  # trail the newest packet. Rewriting a row on every packet cost far more than
+  # the readers of those columns (24-hour search, retention cutoffs) can see.
+  @station_refresh_seconds 300
+
   @doc """
   Upserts one row per station into `stations` from packet insert attrs.
 
@@ -466,6 +471,11 @@ defmodule Aprsme.Packets do
       packet, and only replace the stored position when they are newer than
       it, so chunks committed out of order cannot move a position backwards;
     * `weather_seen_at` is the newest weather packet's time.
+
+  An existing row is written only when the position changes, a first position
+  or weather report arrives, or one of its timestamps is at least
+  #{@station_refresh_seconds} seconds behind, so the stored times can lag by
+  that much.
 
   Reads bound `position_seen_at` and `weather_seen_at` by the packet
   retention window, and `Aprsme.PartitionManager` prunes rows whose
@@ -565,6 +575,9 @@ defmodule Aprsme.Packets do
   # Repo.query/2 answers {:error, _} for SQL failures rather than raising, so
   # match on the result; the rescue above only covers raised exceptions.
   #
+  # Rows with nothing to change are filtered out by the join, not by a `WHERE`
+  # on `DO UPDATE`: that would still lock, and WAL-log, every conflicting row.
+  #
   # ORDER BY 1 writes the batch in sender order. Two pods upsert overlapping
   # batches, and without one shared order each takes the same row locks in a
   # different sequence: Postgres then breaks the cycle with a deadlock after
@@ -572,8 +585,19 @@ defmodule Aprsme.Packets do
   defp run_station_upsert(stations) do
     sql = """
     INSERT INTO stations (sender, base_callsign, last_seen, lat, lon, position_seen_at, weather_seen_at)
-    SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::float8[], $5::float8[],
-                         $6::timestamptz[], $7::timestamptz[])
+    SELECT new.* FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::float8[], $5::float8[],
+                             $6::timestamptz[], $7::timestamptz[])
+      AS new(sender, base_callsign, last_seen, lat, lon, position_seen_at, weather_seen_at)
+    LEFT JOIN stations old ON old.sender = new.sender
+    WHERE old.sender IS NULL
+      OR new.last_seen >= old.last_seen + make_interval(secs => #{@station_refresh_seconds})
+      OR (new.position_seen_at IS NOT NULL AND (
+            old.position_seen_at IS NULL
+            OR new.position_seen_at >= old.position_seen_at + make_interval(secs => #{@station_refresh_seconds})
+            OR (new.position_seen_at >= old.position_seen_at AND (new.lat, new.lon) IS DISTINCT FROM (old.lat, old.lon))))
+      OR (new.weather_seen_at IS NOT NULL AND (
+            old.weather_seen_at IS NULL
+            OR new.weather_seen_at >= old.weather_seen_at + make_interval(secs => #{@station_refresh_seconds})))
     ORDER BY 1
     ON CONFLICT (sender) DO UPDATE SET
       last_seen = GREATEST(stations.last_seen, EXCLUDED.last_seen),
