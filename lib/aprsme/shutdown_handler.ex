@@ -175,7 +175,8 @@ defmodule Aprsme.ShutdownHandler do
   # The pool goes first: stopping the producer first would cancel every
   # consumer subscription, the pool would restart consumers that cannot
   # subscribe to a missing producer, and the restart would escalate to the
-  # pipeline supervisor, which recreates the producer mid-drain.
+  # pipeline supervisor, which recreates the producer mid-drain. The station
+  # buffer goes last so it flushes what both of them recorded.
   defp stop_ingestion do
     if is_pid(Process.whereis(Aprsme.Is)) do
       Aprsme.Is.disconnect_for_shutdown()
@@ -185,12 +186,13 @@ defmodule Aprsme.ShutdownHandler do
   end
 
   @doc false
-  # Exposed for tests: stops the consumer pool, then the producer, under the
-  # given pipeline supervisor.
+  # Exposed for tests: stops the consumer pool, the producer, then the station
+  # buffer under the given pipeline supervisor.
   @spec stop_pipeline(Supervisor.supervisor()) :: :ok
   def stop_pipeline(supervisor) do
     terminate_child(supervisor, Aprsme.PacketConsumerPool)
     terminate_child(supervisor, Aprsme.PacketProducer)
+    terminate_child(supervisor, Aprsme.PacketPipeline.StationBuffer)
     :ok
   end
 

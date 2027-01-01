@@ -236,10 +236,11 @@ defmodule Aprsme.PartitionManager do
     )
   end
 
-  # `stations` holds one row per sender ever heard, and `weather_stations` one
-  # row per base callsign's newest positioned weather packet; drop the rows
-  # whose packets have all aged out so both tables stay bounded by retention,
-  # as the per-packet queries they replaced were.
+  # `stations` holds one row per sender ever heard, `weather_stations` one row
+  # per base callsign's newest positioned weather packet and `digipeater_heard`
+  # one per digipeater, station and day; drop the rows whose packets have all
+  # aged out so the tables stay bounded by retention, as the per-packet queries
+  # they replaced were.
   defp prune_stations do
     cutoff = PreparedQueries.retention_cutoff()
 
@@ -253,6 +254,11 @@ defmodule Aprsme.PartitionManager do
       {:ok, %{num_rows: 0}} -> :ok
       {:ok, %{num_rows: n}} -> Logger.info("Pruned #{n} weather station(s) not heard since #{cutoff}")
       {:error, error} -> Logger.error("Weather station prune failed: #{inspect(error)}")
+    end
+
+    case Repo.query("DELETE FROM digipeater_heard WHERE day < $1", [DateTime.to_date(cutoff)]) do
+      {:ok, _} -> :ok
+      {:error, error} -> Logger.error("Heard-station prune failed: #{inspect(error)}")
     end
   end
 

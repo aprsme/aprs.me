@@ -357,8 +357,9 @@ defmodule AprsmeWeb.InfoLive.ShowHelpersTest do
     end
 
     test "stations heard by a digipeater with a known position carry a distance", %{conn: conn} do
-      seed_path("HBSRC3", "HBDIG3*,WIDE2-1", "33.5", "-96.8")
+      # Distances are measured at ingest, so the digipeater reports first.
       seed_path("HBDIG3", "", "33.0", "-96.0")
+      seed_path("HBSRC3", "HBDIG3*,WIDE2-1", "33.5", "-96.8")
 
       assert [row] = connected_assigns(conn, "HBDIG3").stations_heard_by
 

@@ -27,10 +27,11 @@ defmodule Aprsme.PacketPipelineSupervisorTest do
       assert %{strategy: :rest_for_one} = sup_flags
     end
 
-    test "returns two child specs" do
+    test "starts the station buffer first so it outlives the consumers" do
       {:ok, {_sup_flags, children}} = PacketPipelineSupervisor.init([])
 
-      assert length(children) == 2
+      assert [Aprsme.PacketPipeline.StationBuffer, Aprsme.PacketProducer, Aprsme.PacketConsumerPool] =
+               Enum.map(children, & &1.id)
     end
 
     test "includes PacketProducer with default max_buffer_size of 1000" do
