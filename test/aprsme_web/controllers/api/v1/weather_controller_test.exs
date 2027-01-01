@@ -35,9 +35,12 @@ defmodule AprsmeWeb.Api.V1.WeatherControllerTest do
         has_weather: false
       })
 
-      # Should be excluded because it falls outside the search radius.
+      # Should be excluded because it falls outside the search radius. It needs
+      # its own base callsign: `weather_stations` keeps only the newest packet
+      # per base, so another TEST-* station would replace TEST-1 whenever the
+      # clock ticks over a second between the two inserts.
       packet_fixture(%{
-        sender: "TEST-3",
+        sender: "FARWX-1",
         data_type: "weather",
         lat: Decimal.new("40.0"),
         lon: Decimal.new("-120.0"),

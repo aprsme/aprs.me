@@ -1,6 +1,7 @@
 defmodule AprsmeWeb.MobileChannelTest do
   use AprsmeWeb.ChannelCase, async: true
 
+  import Aprsme.RateWindow
   import ExUnit.CaptureLog
 
   alias Aprsme.Packet
@@ -370,6 +371,8 @@ defmodule AprsmeWeb.MobileChannelTest do
     end
 
     test "update_bounds is rate limited after sustained panning", %{socket: socket} do
+      avoid_rate_window_rollover()
+
       ref =
         push(socket, "subscribe_bounds", %{
           "north" => 33.2,
@@ -1463,6 +1466,8 @@ defmodule AprsmeWeb.MobileChannelTest do
   # The unsubscribe budget (120 releases per 60s, keyed on the socket) is
   # charged only when a frame has something to release; idle frames are free.
   describe "unsubscribe rate limiting" do
+    setup :avoid_rate_window_rollover
+
     test "idle unsubscribe frames are free and leave the budget for a real one", %{socket: socket} do
       ref =
         push(socket, "subscribe_bounds", %{
@@ -1649,6 +1654,8 @@ defmodule AprsmeWeb.MobileChannelTest do
   end
 
   describe "rate limiting" do
+    setup :avoid_rate_window_rollover
+
     setup %{socket: socket} do
       # Subscribe and wait for historical batch pushes, then drain the mailbox
       ref =

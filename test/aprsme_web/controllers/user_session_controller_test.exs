@@ -2,6 +2,7 @@ defmodule AprsmeWeb.UserSessionControllerTest do
   use AprsmeWeb.ConnCase, async: true
 
   import Aprsme.AccountsFixtures
+  import Aprsme.RateWindow
 
   setup do
     %{user: user_fixture()}
@@ -172,6 +173,8 @@ defmodule AprsmeWeb.UserSessionControllerTest do
   end
 
   describe "end-to-end rate limit on auth route" do
+    setup :avoid_rate_window_rollover
+
     test "POST /users/log_in returns 429 after exceeding auth rate limit", %{conn: conn, user: user} do
       # The :auth pipeline limits to 20 requests per minute with prefix "auth_rate_limit"
       results =

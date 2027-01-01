@@ -331,3 +331,31 @@ jobs:
               git push origin HEAD:main
             }
           fi
+
+  # A merge that fails any gate leaves production on the old image, and the
+  # pull request still reads as merged. Mention whoever merged it so the missing
+  # deploy reaches a person. always() also covers cancelled and timed-out jobs.
+  notify-deploy-failure:
+    name: Report a merge that did not deploy
+    runs-on: ubuntu-latest
+    needs: [quality, dialyzer, deploy-production]
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      needs.deploy-production.result != 'success'
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Comment on the merged pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGED_BY: ${{ github.event.pull_request.merged_by.login }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: "tests: ${{ needs.quality.result }}, dialyzer: ${{ needs.dialyzer.result }}, deploy: ${{ needs.deploy-production.result }}"
+        run: |
+          gh pr comment "$PR_NUMBER" --body "@${MERGED_BY} this merge was **not deployed** to production (${RESULTS}). Re-run the failed jobs: ${RUN_URL}"
